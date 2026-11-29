@@ -28,6 +28,22 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Pull requests may fill the cache too; otherwise every run downloads everything again.
+          cache-read-only: false
+
+      # Maven Central rate-limits CI runners (429). Google's mirror of Maven Central comes first; anything it lacks
+      # still comes from Maven Central. An init script reaches the included backend build as well.
+      - name: Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.init.gradle.kts <<'EOF'
+          val mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings {
+              pluginManagement.repositories.maven { url = uri(mirror) }
+              dependencyResolutionManagement.repositories.maven { url = uri(mirror) }
+          }
+          EOF
 
       - name: Android SDK packages
         run: |
@@ -127,6 +143,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         if: steps.key.outputs.present == 'true'
+
+      - name: Maven Central mirror
+        if: steps.key.outputs.present == 'true'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.init.gradle.kts <<'EOF'
+          val mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings {
+              pluginManagement.repositories.maven { url = uri(mirror) }
+              dependencyResolutionManagement.repositories.maven { url = uri(mirror) }
+          }
+          EOF
 
       - name: Android SDK packages
         if: steps.key.outputs.present == 'true'
