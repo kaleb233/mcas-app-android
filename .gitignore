@@ -1,0 +1,19 @@
+# Gradle and build output
+.gradle/
+.kotlin/
+build/
+/captures/
+
+# Local settings (SDK path) and IDE files
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys never belong in the repository (CI secrets only)
+*.jks
+*.keystore
+keystore.properties
+
+# Screenshot test output other than the reference images
+**/build/outputs/roborazzi/
