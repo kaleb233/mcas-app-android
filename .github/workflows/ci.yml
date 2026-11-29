@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Lint, tests, screenshots, preview APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+
+      # Previews are signed with their own stable key so that one preview installs over the last. Without the
+      # secrets (forks) the debug key is used.
+      - name: Preview signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PREVIEW_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/preview.jks"
+            echo "MCAS_KEYSTORE_FILE=$RUNNER_TEMP/preview.jks" >> "$GITHUB_ENV"
+          else
+            echo "No preview key configured – the preview APK is signed with the debug key."
+          fi
+
+      - name: Lint, unit and screenshot tests, preview APK
+        env:
+          MCAS_KEYSTORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
+          MCAS_KEY_ALIAS: ${{ secrets.PREVIEW_KEY_ALIAS }}
+          MCAS_KEY_PASSWORD: ${{ secrets.PREVIEW_KEY_PASSWORD }}
+        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug assemblePreview
+
+      - name: Screenshot differences and reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/outputs/roborazzi
+            app/build/reports
+            designsystem/build/reports
+          if-no-files-found: ignore
+
+      - name: Preview APK
+        id: apk
+        run: |
+          APK="mcas-preview-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/preview/app-preview.apk "$APK"
+          sha256sum "$APK" | tee "$APK.sha256"
+          echo "name=$APK" >> "$GITHUB_OUTPUT"
+          echo "Preview APK \`$APK\` – SHA-256 \`$(cut -d' ' -f1 "$APK.sha256")\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: |
+            ${{ steps.apk.outputs.name }}
+            ${{ steps.apk.outputs.name }}.sha256
+
+  release:
+    name: Signed release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Release signing key
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No release key configured – skipping the release."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "MCAS_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine version
+        if: steps.key.outputs.present == 'true'
+        id: version
+        run: |
+          LAST=$(git tag -l 'v0.1.*' --sort=-v:refname | head -n1)
+          if [ -z "$LAST" ]; then N=1; else N=$(( ${LAST##*.} + 1 )); fi
+          echo "MCAS_VERSION_CODE=$N" >> "$GITHUB_ENV"
+          echo "version=v0.1.$N" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.present == 'true'
+
+      - name: Android SDK packages
+        if: steps.key.outputs.present == 'true'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+
+      - name: Build the release APK
+        if: steps.key.outputs.present == 'true'
+        env:
+          MCAS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          MCAS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          MCAS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Tag and create release
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          APK="mcas-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          git tag "$VERSION"
+          git push origin "$VERSION"
+          gh release create "$VERSION" "$APK" "$APK.sha256" --title "$VERSION" --generate-notes
