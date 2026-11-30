@@ -5,6 +5,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalResources
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogColors
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogControls
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogFeedback
@@ -13,18 +15,23 @@ import io.github.kaleb233.mcas.designsystem.catalog.CatalogTypography
 import io.github.kaleb233.mcas.designsystem.component.OverlayFrame
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.preview.Samples
+import io.github.kaleb233.mcas.ui.ACTIVE_DESTINATIONS
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
+import io.github.kaleb233.mcas.ui.EntryKind
+import io.github.kaleb233.mcas.ui.entry.EntryActions
+import io.github.kaleb233.mcas.ui.entry.EntrySheet
+import io.github.kaleb233.mcas.ui.entry.EntryUiState
+import io.github.kaleb233.mcas.ui.entry.Issue
 import io.github.kaleb233.mcas.ui.screens.AppMode
-import io.github.kaleb233.mcas.ui.screens.DrinkSheet
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
+import io.github.kaleb233.mcas.ui.screens.LicensesScreen
+import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
-import io.github.kaleb233.mcas.ui.screens.ReactionSheet
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
-import io.github.kaleb233.mcas.ui.screens.SymptomSheet
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import org.junit.Test
 import kotlin.math.roundToInt
@@ -35,8 +42,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Every screen of the design review in the whole matrix (ADR 0019). Reference images live in
- * `src/test/screenshots/<screen>/<variant>.png`; `recordRoborazziDebug` writes them, `verifyRoborazziDebug` compares.
+ * Every screen in the whole matrix (ADR 0019). Reference images live in `src/test/screenshots/<screen>/<variant>.png`;
+ * `recordRoborazziDebug` writes them, `verifyRoborazziDebug` compares.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -65,33 +72,74 @@ class ScreenshotTest(private val variant: Variant) {
 
     /** The catalogue's sample texts are fixed German: one language, small phone, the page's full length. */
     private fun catalog(name: String, heightDp: Int, content: @Composable () -> Unit) {
-        if (variant.language != "de" || variant.size != PhoneSize.Small) return
+        if (variant.language != "de" || variant.size != PhoneSize.Small || variant.fontScale > 1.5f) return
         capture("catalog_$name/${variant.name}", variant.qualifiers((heightDp * variant.fontScale).roundToInt())) { content() }
+    }
+
+    /** A whole long page in one picture, for the review (two variants are enough). */
+    private fun full(name: String, heightDp: Int, content: @Composable (Samples) -> Unit) {
+        if (variant.name != "light_de_small" && variant.name != "dark_en_small") return
+        capture("${name}_full/${variant.name}", variant.qualifiers(heightDp)) { content(it) }
+    }
+
+    @Composable
+    private fun Today(samples: Samples) = AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+        TodayScreen(samples.today(), zone = Samples.ZONE)
+    }
+
+    private fun sheet(name: String, state: (Samples) -> EntryUiState) = shot(name) { samples, _ ->
+        OverlayFrame({ Today(samples) }) { EntrySheet(state(samples), EntryActions(), zone = Samples.ZONE) }
     }
 
     @Test fun setupMode() = shot("setup_mode", long = true) { _, scroll -> SetupModeScreen(AppMode.Client, scroll = scroll) }
 
     @Test fun pairing() = shot("pairing", long = true) { samples, scroll -> PairScreen(samples.pair(), scroll = scroll) }
 
+    @Test fun pairingProblem() = shot("pairing_problem", long = true) { samples, scroll ->
+        PairScreen(samples.pair(problem = Problem.CertificateUntrusted), scroll = scroll)
+    }
+
+    @Test fun pairingConfirm() = shot("pairing_confirm") { samples, scroll -> PairScreen(samples.pair(confirm = true), scroll = scroll) }
+
     @Test fun today() = shot("today", long = true) { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), scroll = scroll) }
+        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) { TodayScreen(samples.today(), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun todayFull() = full("today", 1900) { samples ->
+        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) { TodayScreen(samples.today(), zone = Samples.ZONE) }
     }
 
     @Test fun todayEmptyOffline() = shot("today_empty_offline") { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(offline = true, empty = true), scroll = scroll) }
+        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+            TodayScreen(samples.today(offline = true, empty = true), scroll = scroll, zone = Samples.ZONE)
+        }
     }
 
-    @Test fun drinkSheet() = shot("sheet_drink") { samples, _ ->
-        OverlayFrame({ AppScaffold(Destination.Today, {}) { TodayScreen(samples.today()) } }) { DrinkSheet(samples.drink()) }
+    @Test fun todayUnreachable() = shot("today_unreachable") { samples, scroll ->
+        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+            TodayScreen(samples.today(problem = Problem.HostNotFound, loading = true), scroll = scroll, zone = Samples.ZONE)
+        }
     }
 
-    @Test fun symptomSheet() = shot("sheet_symptom") { samples, _ ->
-        OverlayFrame({ AppScaffold(Destination.Today, {}) { TodayScreen(samples.today()) } }) { SymptomSheet(samples.symptoms()) }
-    }
+    @Test fun drinkSheet() = sheet("sheet_drink") { it.entry(EntryKind.Drink) }
 
-    @Test fun reactionSheet() = shot("sheet_reaction") { samples, _ ->
-        OverlayFrame({ AppScaffold(Destination.Today, {}) { TodayScreen(samples.today()) } }) { ReactionSheet(samples.reactionDraft()) }
-    }
+    @Test fun drinkSheetEdit() = sheet("sheet_drink_edit") { it.entry(EntryKind.Drink, editing = true) }
+
+    @Test fun drinkSheetUnknown() = sheet("sheet_drink_unknown") { it.entry(EntryKind.Drink, unknown = true, problem = Problem.Timeout(true)) }
+
+    @Test fun mealSheet() = sheet("sheet_meal") { it.entry(EntryKind.Meal) }
+
+    @Test fun medicationSheet() = sheet("sheet_medication") { it.entry(EntryKind.Medication) }
+
+    @Test fun tagSheet() = sheet("sheet_tag") { it.entry(EntryKind.Tag) }
+
+    @Test fun nightSheet() = sheet("sheet_night") { it.entry(EntryKind.Night) }
+
+    @Test fun symptomSheet() = sheet("sheet_symptom") { it.entry(EntryKind.Symptom) }
+
+    @Test fun reactionSheet() = sheet("sheet_reaction") { it.entry(EntryKind.Reaction) }
+
+    @Test fun vitalsSheet() = sheet("sheet_vitals") { it.entry(EntryKind.Vitals, issues = setOf(Issue.BloodPressurePair)) }
 
     @Test fun history() = shot("history", long = true) { samples, scroll ->
         AppScaffold(Destination.History, {}) { HistoryScreen(samples.history(), scroll = scroll) }
@@ -104,8 +152,21 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun emergencyCard() = shot("emergency_card", long = true) { samples, scroll -> EmergencyCardScreen(samples.profile(), scroll = scroll) }
 
     @Test fun more() = shot("more", long = true) { samples, scroll ->
-        AppScaffold(Destination.More, {}) { MoreScreen(samples.more(), scroll = scroll) }
+        AppScaffold(Destination.More, {}, destinations = ACTIVE_DESTINATIONS) {
+            MoreScreen(samples.more(), scroll = scroll, appVersion = "0.1.2", actions = MoreActions(setLanguage = {}))
+        }
     }
+
+    @Test fun moreProblems() = shot("more_problems", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}, destinations = ACTIVE_DESTINATIONS) {
+            MoreScreen(
+                samples.more(live = LiveState.Waiting(Problem.Unreachable, 5_000), problem = Problem.Unreachable, clockOff = true),
+                scroll = scroll, appVersion = "0.1.2",
+            )
+        }
+    }
+
+    @Test fun licenses() = shot("licenses") { _, _ -> LicensesScreen(onBack = {}) }
 
     @Test fun catalogColors() = catalog("colors", 900) { CatalogColors() }
 
