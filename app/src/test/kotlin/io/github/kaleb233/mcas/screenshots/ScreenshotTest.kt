@@ -15,7 +15,6 @@ import io.github.kaleb233.mcas.designsystem.catalog.CatalogTypography
 import io.github.kaleb233.mcas.designsystem.component.OverlayFrame
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.preview.Samples
-import io.github.kaleb233.mcas.ui.ACTIVE_DESTINATIONS
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
 import io.github.kaleb233.mcas.ui.EntryKind
@@ -24,12 +23,18 @@ import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryUiState
 import io.github.kaleb233.mcas.ui.entry.Issue
 import io.github.kaleb233.mcas.ui.screens.AppMode
+import io.github.kaleb233.mcas.ui.catalog.CatalogItemState
+import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
+import io.github.kaleb233.mcas.ui.catalog.CatalogSheetActions
+import io.github.kaleb233.mcas.ui.catalog.CatalogType
+import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
 import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
@@ -83,7 +88,7 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Composable
-    private fun Today(samples: Samples) = AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+    private fun Today(samples: Samples) = AppScaffold(Destination.Today, {}) {
         TodayScreen(samples.today(), zone = Samples.ZONE)
     }
 
@@ -102,21 +107,21 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun pairingConfirm() = shot("pairing_confirm") { samples, scroll -> PairScreen(samples.pair(confirm = true), scroll = scroll) }
 
     @Test fun today() = shot("today", long = true) { samples, scroll ->
-        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) { TodayScreen(samples.today(), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), scroll = scroll, zone = Samples.ZONE) }
     }
 
     @Test fun todayFull() = full("today", 1900) { samples ->
-        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) { TodayScreen(samples.today(), zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), zone = Samples.ZONE) }
     }
 
     @Test fun todayEmptyOffline() = shot("today_empty_offline") { samples, scroll ->
-        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+        AppScaffold(Destination.Today, {}) {
             TodayScreen(samples.today(offline = true, empty = true), scroll = scroll, zone = Samples.ZONE)
         }
     }
 
     @Test fun todayUnreachable() = shot("today_unreachable") { samples, scroll ->
-        AppScaffold(Destination.Today, {}, destinations = ACTIVE_DESTINATIONS) {
+        AppScaffold(Destination.Today, {}) {
             TodayScreen(samples.today(problem = Problem.HostNotFound, loading = true), scroll = scroll, zone = Samples.ZONE)
         }
     }
@@ -146,19 +151,57 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Test fun reactions() = shot("reactions", long = true) { samples, scroll ->
-        AppScaffold(Destination.Reactions, {}) { ReactionsScreen(samples.reactions(), scroll = scroll) }
+        AppScaffold(Destination.Reactions, {}) { ReactionsScreen(samples.reactions(), scroll = scroll, zone = Samples.ZONE) }
     }
 
-    @Test fun emergencyCard() = shot("emergency_card", long = true) { samples, scroll -> EmergencyCardScreen(samples.profile(), scroll = scroll) }
+    @Test fun reaction() = shot("reaction", long = true) { samples, scroll ->
+        AppScaffold(Destination.Reactions, {}) { ReactionScreen(samples.reaction(), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun reactionFull() = full("reaction", 2300) { samples ->
+        AppScaffold(Destination.Reactions, {}) { ReactionScreen(samples.reaction(), zone = Samples.ZONE) }
+    }
+
+    @Test fun emergencyCard() = shot("emergency_card", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.card(), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun emergencyCardFull() = full("emergency_card", 2100) { samples ->
+        AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.card(), zone = Samples.ZONE) }
+    }
+
+    @Test fun emergencyCardEmpty() = shot("emergency_card_empty") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { EmergencyCardScreen(samples.card(empty = true), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun foods() = shot("list_foods", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { CatalogScreen(samples.catalogList(CatalogType.Foods, showArchived = true), scroll = scroll) }
+    }
+
+    @Test fun symptoms() = shot("list_symptoms", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { CatalogScreen(samples.catalogList(CatalogType.Symptoms), scroll = scroll) }
+    }
+
+    private fun item(name: String, state: (Samples) -> CatalogItemState) = shot(name) { samples, _ ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { CatalogScreen(samples.catalogList(state(samples).type)) } }) {
+            CatalogSheet(state(samples), CatalogSheetActions())
+        }
+    }
+
+    @Test fun foodItem() = item("item_food") { it.catalogItem(CatalogType.Foods) }
+
+    @Test fun medicationItem() = item("item_medication") { it.catalogItem(CatalogType.Medications, inUse = true) }
+
+    @Test fun tagItem() = item("item_tag") { it.catalogItem(CatalogType.Tags) }
 
     @Test fun more() = shot("more", long = true) { samples, scroll ->
-        AppScaffold(Destination.More, {}, destinations = ACTIVE_DESTINATIONS) {
+        AppScaffold(Destination.More, {}) {
             MoreScreen(samples.more(), scroll = scroll, appVersion = "0.1.2", actions = MoreActions(setLanguage = {}))
         }
     }
 
     @Test fun moreProblems() = shot("more_problems", long = true) { samples, scroll ->
-        AppScaffold(Destination.More, {}, destinations = ACTIVE_DESTINATIONS) {
+        AppScaffold(Destination.More, {}) {
             MoreScreen(
                 samples.more(live = LiveState.Waiting(Problem.Unreachable, 5_000), problem = Problem.Unreachable, clockOff = true),
                 scroll = scroll, appVersion = "0.1.2",
