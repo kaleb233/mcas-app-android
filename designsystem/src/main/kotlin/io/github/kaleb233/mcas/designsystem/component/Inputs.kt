@@ -25,14 +25,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.EnergyColors
@@ -64,20 +69,35 @@ fun LabeledField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     leadingIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    /** Integers only (amounts, pulse) instead of decimals. */
+    integer: Boolean = false,
+    /** Called when the field gains or loses focus – check-in fields save when the person leaves them. */
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FieldLabel(label)
+        val focusManager = LocalFocusManager.current
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (onFocusChange != null) Modifier.onFocusChanged { onFocusChange(it.isFocused) } else Modifier),
+            enabled = enabled,
             placeholder = placeholder?.let { { Text(it) } },
             suffix = suffix?.let { { Text(it) } },
             leadingIcon = leadingIcon?.let { { Icon(it, null, modifier = Modifier.size(20.dp)) } },
             isError = error != null,
             singleLine = singleLine,
             minLines = minLines,
-            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = when {
+                    integer -> KeyboardType.Number
+                    number -> KeyboardType.Decimal
+                    else -> KeyboardType.Text
+                },
+                imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             shape = MaterialTheme.shapes.medium,
             textStyle = MaterialTheme.typography.bodyLarge,
             colors = OutlinedTextFieldDefaults.colors(
@@ -95,29 +115,46 @@ fun LabeledField(
 
 /** A field that opens a picker (time, date, select): shows the value, a trailing icon and reacts to a tap. */
 @Composable
-fun PickerField(label: String, value: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector = TablerIcons.ChevronDown) {
+fun PickerField(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = TablerIcons.ChevronDown,
+    enabled: Boolean = true,
+    error: String? = null,
+) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FieldLabel(label)
         Surface(
             onClick = onClick,
+            enabled = enabled,
             shape = MaterialTheme.shapes.medium,
             color = McasTheme.extra.card,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            border = BorderStroke(1.dp, if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (enabled) 1f else 0.6f),
         ) {
             Row(Modifier.padding(horizontal = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
                 Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
+        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 
 /** A setting or flag: title, description and switch in one tappable row. */
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, description: String? = null) {
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    enabled: Boolean = true,
+) {
     Row(
-        modifier.fillMaxWidth().clickable(role = Role.Switch) { onCheckedChange(!checked) }.padding(vertical = 4.dp),
+        modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -127,7 +164,7 @@ fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -226,10 +263,15 @@ fun DateSwitcher(
     nextEnabled: Boolean = true,
     previousLabel: String? = null,
     nextLabel: String? = null,
+    /** Opens a date picker when the date itself is tapped. */
+    onDateClick: (() -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onPrevious) { Icon(TablerIcons.ChevronLeft, previousLabel) }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.weight(1f).then(if (onDateClick != null) Modifier.clickable(role = Role.Button, onClick = onDateClick) else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(date, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             if (todayLabel != null) Text(todayLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -78,20 +80,24 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, a
 @Composable
 fun ConnectionBanner(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     val colors = McasTheme.tone(Tone.Yellow)
-    Row(
-        modifier.fillMaxWidth().background(colors.light).padding(horizontal = Spacing.md, vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        Icon(TablerIcons.WifiOff, null, tint = colors.onLight, modifier = Modifier.size(18.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onLight, modifier = Modifier.weight(1f))
-        if (action != null) {
-            Text(
-                action,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onLight,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(4.dp),
-            )
+    BoxWithConstraints(modifier.fillMaxWidth().background(colors.light)) {
+        // The action keeps its width, but never more than 40 %: a very large font must not squeeze the message.
+        val actionMax = maxWidth * 0.4f
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Icon(TablerIcons.WifiOff, null, tint = colors.onLight, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onLight, modifier = Modifier.weight(1f))
+            if (action != null) {
+                Text(
+                    action,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onLight,
+                    modifier = Modifier.widthIn(max = actionMax).clickable(role = Role.Button, onClick = onAction).padding(4.dp),
+                )
+            }
         }
     }
 }
