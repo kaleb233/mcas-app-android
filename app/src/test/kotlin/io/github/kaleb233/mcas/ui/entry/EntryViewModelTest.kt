@@ -154,6 +154,26 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `send again after a delete without an answer repeats the delete, never a change`() = runTest {
+        val stored = drinkDto(DrinkInput(day.toString(), TestData.NOW, volumeMl = 250, id = "drink-1"), rev = 7)
+        api.on(Endpoints.day) { emptyDay().copy(drinks = listOf(stored)) }
+        val outcomes = ArrayDeque<Any>(listOf(McasException(Problem.Timeout(outcomeUnknown = true))))
+        api.on(Endpoints.drinks.delete) { outcomes.removeFirstOrNull() ?: Unit }
+        val vm = open(EntryKind.Drink, id = "drink-1")
+        vm.delete()
+        vm.delete()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unknown)
+
+        vm.save() // the sheet's "send again"
+        advanceUntilIdle()
+        assertEquals(2, api.callsTo(Endpoints.drinks.delete).size)
+        assertEquals(emptyList(), api.callsTo(Endpoints.drinks.update))
+        assertTrue(vm.state.value.done)
+        assertEquals(listOf<Notice>(Notice.Deleted()), notices)
+    }
+
+    @Test
     fun `an entry deleted elsewhere closes the sheet with a hint`() = runTest {
         val stored = drinkDto(DrinkInput(day.toString(), TestData.NOW, volumeMl = 250, id = "drink-1"))
         api.on(Endpoints.day) { emptyDay().copy(drinks = listOf(stored)) }

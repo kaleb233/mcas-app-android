@@ -38,6 +38,28 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import io.github.kaleb233.mcas.ui.card.EmergencyCardViewModel
+import io.github.kaleb233.mcas.ui.catalog.CatalogItemViewModel
+import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
+import io.github.kaleb233.mcas.ui.catalog.CatalogSheetActions
+import io.github.kaleb233.mcas.ui.catalog.CatalogType
+import io.github.kaleb233.mcas.ui.catalog.CatalogViewModel
+import io.github.kaleb233.mcas.ui.history.HistoryViewModel
+import io.github.kaleb233.mcas.ui.reactions.ReactionViewModel
+import io.github.kaleb233.mcas.ui.reactions.ReactionsViewModel
+import io.github.kaleb233.mcas.ui.screens.CardActions
+import io.github.kaleb233.mcas.ui.screens.CatalogActions
+import io.github.kaleb233.mcas.ui.screens.CatalogScreen
+import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
+import io.github.kaleb233.mcas.ui.screens.HistoryActions
+import io.github.kaleb233.mcas.ui.screens.HistoryScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionActions
+import io.github.kaleb233.mcas.ui.screens.ReactionScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionsActions
+import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import com.mcas.core.PairingLink
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
@@ -84,6 +106,26 @@ object MoreRoute
 @Serializable
 object LicensesRoute
 
+@Serializable
+object HistoryRoute
+
+@Serializable
+object ReactionsRoute
+
+/** One reaction; [date] is its day (the list endpoint is asked for the days around it). */
+@Serializable
+data class ReactionRoute(val id: String, val date: String)
+
+@Serializable
+data class CatalogRoute(val type: String)
+
+/** One catalogue entry: a new one of [type], or the entry [id] to edit. */
+@Serializable
+data class CatalogItemRoute(val type: String, val id: String? = null)
+
+@Serializable
+object EmergencyCardRoute
+
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
 data class EntryRoute(val kind: String, val date: String, val id: String? = null)
@@ -95,6 +137,8 @@ class Platform(
     val language: () -> LanguageChoice,
     /** Null before Android 13: the app follows the phone's language. */
     val setLanguage: ((LanguageChoice) -> Unit)?,
+    /** Opens the phone app with a number (emergency card); never calls by itself. */
+    val dial: (String) -> Unit = {},
 )
 
 /** Setup while unpaired, the journal once paired (ADR 0016: client mode). */
@@ -174,11 +218,10 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             onLinkUsed()
         }
     }
+    // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
+    var tab by rememberSaveable { mutableStateOf(Destination.Today) }
     val back by nav.currentBackStackEntryAsState()
-    val selected = when {
-        back?.destination?.route?.contains("MoreRoute") == true -> Destination.More
-        else -> Destination.Today
-    }
+    LaunchedEffect(back) { back?.destination?.let(::tabOf)?.let { tab = it } }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             invalid?.let {
@@ -188,7 +231,14 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                     PrimaryButton(stringResource(R.string.pairing_invalid_action), { scope.launch { graph.session.forget() } }, Modifier.fillMaxWidth().padding(top = Spacing.xs))
                 }
             }
-            AppScaffold(selected, { destination -> navigateTo(nav, destination) }, Modifier.weight(1f), destinations = ACTIVE_DESTINATIONS) {
+            AppScaffold(
+                tab,
+                { destination ->
+                    // The tab shown again: back to its start screen (from a reaction to the list, from the card to Today).
+                    if (destination == tab) nav.popBackStack(rootOf(destination), inclusive = false) else navigateTo(nav, destination)
+                },
+                Modifier.weight(1f),
+            ) {
                 NavHost(nav, startDestination = TodayRoute) {
                     composable<TodayRoute> {
                         val vm: TodayViewModel = viewModel { TodayViewModel(graph, createSavedStateHandle()) }
@@ -204,6 +254,64 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 open = { kind, id -> nav.navigate(EntryRoute(kind.name, data.date.toString(), id)) },
                                 checkIn = vm::setCheckIn,
                                 retry = vm::refresh,
+                                openCard = { nav.navigate(EmergencyCardRoute) },
+                            ),
+                        )
+                    }
+                    composable<HistoryRoute> {
+                        val vm: HistoryViewModel = viewModel { HistoryViewModel(graph, createSavedStateHandle()) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        // The Today tab's view model: "open day" switches it to that day.
+                        val todayEntry = remember(it) { nav.getBackStackEntry<TodayRoute>() }
+                        val today: TodayViewModel = viewModel(todayEntry) { TodayViewModel(graph, createSavedStateHandle()) }
+                        LaunchedEffect(Unit) { vm.shown() }
+                        HistoryScreen(
+                            data,
+                            actions = HistoryActions(
+                                previousMonth = vm::previousMonth,
+                                nextMonth = vm::nextMonth,
+                                select = vm::select,
+                                openDay = { date ->
+                                    today.setDate(date)
+                                    navigateTo(nav, Destination.Today)
+                                },
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
+                    composable<ReactionsRoute> {
+                        val vm: ReactionsViewModel = viewModel { ReactionsViewModel(graph, createSavedStateHandle()) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(Unit) { vm.shown() }
+                        ReactionsScreen(
+                            data,
+                            zone = graph.zone(),
+                            actions = ReactionsActions(
+                                setRange = vm::setRange,
+                                open = { item -> nav.navigate(ReactionRoute(item.episode.id, item.episode.date)) },
+                                add = { nav.navigate(EntryRoute(EntryKind.Reaction.name, graph.today().toString())) },
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
+                    composable<ReactionRoute> { entry ->
+                        val route = entry.toRoute<ReactionRoute>()
+                        val vm: ReactionViewModel = viewModel { ReactionViewModel(graph, createSavedStateHandle(), route.id, LocalDate.parse(route.date)) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(Unit) { vm.shown() }
+                        // Deleted here or elsewhere: back to the list (the sheet or a notice has said so).
+                        LaunchedEffect(data.gone) { if (data.gone) nav.popBackStack() }
+                        ReactionScreen(
+                            data,
+                            zone = graph.zone(),
+                            actions = ReactionActions(
+                                back = { nav.popBackStack() },
+                                edit = { data.summary?.episode?.let { nav.navigate(EntryRoute(EntryKind.Reaction.name, it.date, it.id)) } },
+                                setHours = vm::setHours,
+                                toggleFood = vm::toggleFood,
+                                toggleTag = vm::toggleTag,
+                                sendAgain = vm::sendAgain,
+                                retry = vm::refresh,
                             ),
                         )
                     }
@@ -215,12 +323,39 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             appVersion = graph.appVersion,
                             language = platform.language(),
                             actions = MoreActions(
+                                openCard = { nav.navigate(EmergencyCardRoute) },
+                                openCatalog = { type -> nav.navigate(CatalogRoute(type.name)) },
                                 setTheme = vm::setTheme,
                                 setLanguage = platform.setLanguage,
                                 disconnect = vm::disconnect,
                                 retryLive = { vm.retryLive() },
                                 openLicenses = { nav.navigate(LicensesRoute) },
                             ),
+                        )
+                    }
+                    composable<CatalogRoute> { entry ->
+                        val type = CatalogType.valueOf(entry.toRoute<CatalogRoute>().type)
+                        val vm: CatalogViewModel = viewModel { CatalogViewModel(graph, createSavedStateHandle(), type) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        CatalogScreen(
+                            state,
+                            actions = CatalogActions(
+                                back = { nav.popBackStack() },
+                                add = { nav.navigate(CatalogItemRoute(type.name)) },
+                                open = { id -> nav.navigate(CatalogItemRoute(type.name, id)) },
+                                setQuery = vm::setQuery,
+                                setShowArchived = vm::setShowArchived,
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
+                    composable<EmergencyCardRoute> {
+                        val vm: EmergencyCardViewModel = viewModel { EmergencyCardViewModel(graph) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        EmergencyCardScreen(
+                            data,
+                            zone = graph.zone(),
+                            actions = CardActions(back = { nav.popBackStack() }, dial = platform.dial, retry = vm::refresh),
                         )
                     }
                     composable<LicensesRoute> { LicensesScreen(onBack = { nav.popBackStack() }) }
@@ -248,6 +383,18 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             )
                         }
                     }
+                    dialog<CatalogItemRoute>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { entry ->
+                        val route = entry.toRoute<CatalogItemRoute>()
+                        val vm: CatalogItemViewModel = viewModel { CatalogItemViewModel(graph, createSavedStateHandle(), CatalogType.valueOf(route.type), route.id) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
+                        EntryDialog {
+                            CatalogSheet(
+                                state,
+                                CatalogSheetActions(edit = vm::edit, save = vm::save, delete = vm::delete, archive = vm::archive, close = vm::close),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -255,6 +402,15 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             McasSnackbar(data.visuals.message)
         }
     }
+}
+
+/** The tab a screen belongs to when it is the tab's own start screen; null for screens opened from a tab. */
+private fun tabOf(destination: NavDestination): Destination? = when {
+    destination.hasRoute<TodayRoute>() -> Destination.Today
+    destination.hasRoute<HistoryRoute>() -> Destination.History
+    destination.hasRoute<ReactionsRoute>() -> Destination.Reactions
+    destination.hasRoute<MoreRoute>() -> Destination.More
+    else -> null
 }
 
 /** The sheet over a dimmed screen, above the keyboard; a tap outside does not close it (typed data would be lost). */
@@ -268,12 +424,15 @@ private fun EntryDialog(content: @Composable () -> Unit) {
     }
 }
 
+private fun rootOf(destination: Destination): Any = when (destination) {
+    Destination.Today -> TodayRoute
+    Destination.History -> HistoryRoute
+    Destination.Reactions -> ReactionsRoute
+    Destination.More -> MoreRoute
+}
+
 private fun navigateTo(nav: NavHostController, destination: Destination) {
-    val route: Any = when (destination) {
-        Destination.More -> MoreRoute
-        else -> TodayRoute
-    }
-    nav.navigate(route) {
+    nav.navigate(rootOf(destination)) {
         popUpTo(TodayRoute) { saveState = true }
         launchSingleTop = true
         restoreState = true

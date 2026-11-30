@@ -1,5 +1,6 @@
 package io.github.kaleb233.mcas.data
 
+import androidx.lifecycle.SavedStateHandle
 import com.mcas.core.Ids
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.ErrorCodes
@@ -10,6 +11,7 @@ import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 
 enum class RowState {
     /** Not sent yet, or refused clearly (4xx): the data may still change. */
@@ -36,6 +38,38 @@ data class RowSave(
     val sentJson: String? = null,
     val editedAt: Long? = null,
 )
+
+/**
+ * The rows a screen saves, kept in its [SavedStateHandle] under [key] (ADR 0018): they survive Android stopping the
+ * app, so a request without an answer is sent again with exactly the same data.
+ */
+class RowBook(private val handle: SavedStateHandle, private val key: String = "rows") {
+    var rows: Map<String, RowSave> =
+        handle.get<String>(key)?.let { McasJson.decodeFromString(ListSerializer(RowSave.serializer()), it).associateBy(RowSave::key) }.orEmpty()
+        private set
+
+    /** A row was sent without an answer: only the same data may go out again. */
+    val unknown: Boolean get() = rows.values.any { it.state == RowState.Unknown }
+
+    /** Keys of rows already saved (in a save of several rows they cannot change any more). */
+    val doneKeys: Set<String> get() = rows.values.filter { it.state == RowState.Done }.map(RowSave::key).toSet()
+
+    fun persist(row: RowSave) {
+        rows = rows + (row.key to row)
+        handle[key] = McasJson.encodeToString(ListSerializer(RowSave.serializer()), rows.values.toList())
+    }
+
+    /**
+     * The row for [key]: a known row keeps id and creation time; one that was refused clearly gets [now] as its new
+     * edit time, one with an unknown outcome keeps everything (it is resent unchanged). [id] marks the change of an
+     * existing row; with [again], a row that is done starts over (the next change of the same row).
+     */
+    fun row(key: String, createdAt: Long, now: Long, id: String? = null, again: Boolean = false): RowSave {
+        val known = rows[key]?.takeUnless { again && it.state == RowState.Done }
+            ?: return RowSave(key = key, id = id ?: Ids.newId(), createdAt = createdAt, editedAt = if (id != null) now else null)
+        return if (known.state == RowState.Pending && known.editedAt != null) known.copy(editedAt = now) else known
+    }
+}
 
 sealed interface RowResult<out O> {
     data class Saved<O>(val answer: Answer<O>) : RowResult<O>

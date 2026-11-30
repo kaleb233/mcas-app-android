@@ -53,6 +53,25 @@ fun positionInlineLabel(position: String): Int = when (position) {
     else -> R.string.vitals_position_sitting_inline
 }
 
+fun toleranceLabel(tolerance: String): Int = when (tolerance) {
+    "SAFE" -> R.string.tolerance_safe
+    "DOSE_DEPENDENT" -> R.string.tolerance_dose_dependent
+    "AVOID" -> R.string.tolerance_avoid
+    "TESTING" -> R.string.tolerance_testing
+    else -> R.string.tolerance_unknown
+}
+
+fun medicationKindLabel(kind: String?): Int = when (kind) {
+    null -> R.string.medication_kind_none
+    "H1" -> R.string.medication_kind_h1
+    "H2" -> R.string.medication_kind_h2
+    "STABILIZER" -> R.string.medication_kind_stabilizer
+    "LEUKOTRIENE" -> R.string.medication_kind_leukotriene
+    "EMERGENCY" -> R.string.medication_kind_emergency
+    "SUPPLEMENT" -> R.string.medication_kind_supplement
+    else -> R.string.medication_kind_other
+}
+
 /** Field names in conflict reports (`X-Mcas-Conflicts`) as the sheet labels them. */
 fun conflictFieldLabel(field: String): Int? = when (field) {
     "timestamp", "startTime", "wakeTime" -> R.string.entry_time
@@ -79,5 +98,22 @@ fun conflictFieldLabel(field: String): Int? = when (field) {
     "systolic" -> R.string.vitals_systolic
     "diastolic" -> R.string.vitals_diastolic
     "spo2" -> R.string.vitals_spo2
+    "name" -> R.string.catalog_name
+    "category" -> R.string.catalog_category
+    "isActive" -> R.string.catalog_active
+    "tolerance" -> R.string.food_tolerance
+    "notes" -> R.string.food_notes
+    "histamineLevel" -> R.string.food_histamine_level
+    "isHistamineRich" -> R.string.food_histamine_rich
+    "isLiberator" -> R.string.food_liberator
+    "isDaoBlocker" -> R.string.food_dao_blocker
+    "isProteinRich" -> R.string.food_protein_rich
+    "unit" -> R.string.medication_unit
+    "defaultDose" -> R.string.medication_default_dose
+    "kind" -> R.string.medication_kind
+    "asNeeded" -> R.string.medication_as_needed
+    "brand" -> R.string.medication_brand
+    "excipients" -> R.string.medication_excipients
+    "organSystem" -> R.string.symptom_organ_system
     else -> null
 }

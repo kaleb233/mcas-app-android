@@ -30,6 +30,7 @@ import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
+import io.github.kaleb233.mcas.data.RowBook
 import io.github.kaleb233.mcas.data.RowResult
 import io.github.kaleb233.mcas.data.RowSave
 import io.github.kaleb233.mcas.data.RowState
@@ -44,7 +45,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import java.time.Instant
 import java.time.LocalDate
@@ -98,8 +98,7 @@ class EntryViewModel(
 
     /** When the sheet opened: the creation time of every new row it saves. */
     private val openedAt: Long = handle[OPENED_AT] ?: graph.clock().also { handle[OPENED_AT] = it }
-    private var rows: Map<String, RowSave> =
-        handle.get<String>(ROWS)?.let { McasJson.decodeFromString(ListSerializer(RowSave.serializer()), it).associateBy(RowSave::key) }.orEmpty()
+    private val book = RowBook(handle, ROWS)
     private var baseRev: Long? = handle[BASE_REV]
     private var suspectsJob: Job? = null
 
@@ -108,8 +107,8 @@ class EntryViewModel(
         _state.update {
             it.copy(
                 draft = saved,
-                unknown = rows.values.any { row -> row.state == RowState.Unknown },
-                savedKeys = rows.values.filter { row -> row.state == RowState.Done }.map(RowSave::key).toSet(),
+                unknown = book.unknown,
+                savedKeys = book.doneKeys,
             )
         }
         viewModelScope.launch { graph.session.connection?.catalog?.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
@@ -197,28 +196,17 @@ class EntryViewModel(
     }
 
     private fun persist(row: RowSave) {
-        rows = rows + (row.key to row)
-        handle[ROWS] = McasJson.encodeToString(ListSerializer(RowSave.serializer()), rows.values.toList())
-        _state.update {
-            it.copy(
-                unknown = rows.values.any { r -> r.state == RowState.Unknown },
-                savedKeys = rows.values.filter { r -> r.state == RowState.Done }.map(RowSave::key).toSet(),
-            )
-        }
+        book.persist(row)
+        _state.update { it.copy(unknown = book.unknown, savedKeys = book.doneKeys) }
     }
 
-    /**
-     * The row for [key]: known rows keep id and creation time; a change that was refused clearly gets the time of
-     * this attempt as its edit time, an unknown one keeps everything (it is resent unchanged).
-     */
-    private fun row(key: String, id: String? = null): RowSave {
-        val known = rows[key] ?: return RowSave(key = key, id = id ?: com.mcas.core.Ids.newId(), createdAt = openedAt, editedAt = if (id != null) graph.clock() else null)
-        return if (known.state == RowState.Pending && known.editedAt != null) known.copy(editedAt = graph.clock()) else known
-    }
+    private fun row(key: String, id: String? = null): RowSave = book.row(key, openedAt, graph.clock(), id)
 
     fun save() {
-        val draft = _state.value.draft ?: return
         if (_state.value.saving) return
+        // "Send again" after a delete without an answer repeats the delete, never a change.
+        if (book.rows[DELETE]?.state == RowState.Unknown) return sendDelete()
+        val draft = _state.value.draft ?: return
         val issues = try {
             validate(draft)
             emptySet()
@@ -238,11 +226,16 @@ class EntryViewModel(
     }
 
     fun delete() {
-        val id = entryId ?: return
+        if (entryId == null || _state.value.locked) return
         if (!_state.value.confirmingDelete) {
             _state.update { it.copy(confirmingDelete = true) }
             return
         }
+        sendDelete()
+    }
+
+    private fun sendDelete() {
+        val id = entryId ?: return
         val api = api ?: return
         val crud = crud(kind)
         _state.update { it.copy(saving = true, problem = null) }
@@ -307,7 +300,7 @@ class EntryViewModel(
             is TagDraft -> draft.tagIds
             is SymptomDraft -> draft.picked.filter { it.value > 0 }.keys.toList()
             else -> listOf(MAIN)
-        } + rows.values.filter { it.state == RowState.Unknown && it.key != DELETE }.map(RowSave::key)
+        } + book.rows.values.filter { it.state == RowState.Unknown && it.key != DELETE }.map(RowSave::key)
         for (key in keys.distinct()) {
             val row = row(key)
             if (row.state == RowState.Done) continue

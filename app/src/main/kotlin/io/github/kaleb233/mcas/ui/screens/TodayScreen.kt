@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -88,6 +91,7 @@ data class TodayActions(
     val open: (EntryKind, String) -> Unit = { _, _ -> },
     val checkIn: (String, JsonElement) -> Unit = { _, _ -> },
     val retry: () -> Unit = {},
+    val openCard: () -> Unit = {},
 )
 
 /** The journal of one day: switch the day, log, check in, see the timeline (web: Tagebuch). */
@@ -112,16 +116,20 @@ fun TodayScreen(
             Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            DateSwitcher(
-                date = formatDayHeader(data.date, data.today, locale),
-                todayLabel = if (data.date == data.today) stringResource(R.string.label_today) else null,
-                onPrevious = actions.previousDay,
-                onNext = actions.nextDay,
-                nextEnabled = data.date < data.today,
-                previousLabel = stringResource(R.string.action_previous_day),
-                nextLabel = stringResource(R.string.action_next_day),
-                onDateClick = { pickingDate = true },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DateSwitcher(
+                    date = formatDayHeader(data.date, data.today, locale),
+                    todayLabel = if (data.date == data.today) stringResource(R.string.label_today) else null,
+                    onPrevious = actions.previousDay,
+                    onNext = actions.nextDay,
+                    modifier = Modifier.weight(1f),
+                    nextEnabled = data.date < data.today,
+                    previousLabel = stringResource(R.string.action_previous_day),
+                    nextLabel = stringResource(R.string.action_next_day),
+                    onDateClick = { pickingDate = true },
+                )
+                IconButton(actions.openCard) { Icon(TablerIcons.Id, stringResource(R.string.card_title)) }
+            }
             if (pickingDate) DatePickerDialog(data.date, data.today, { pickingDate = false }) { picked -> pickingDate = false; actions.pickDate(picked) }
             data.status?.let { status ->
                 if (status.clockOff) Notice(stringResource(R.string.hint_clock_title), Tone.Yellow, TablerIcons.Clock, text = stringResource(R.string.hint_clock_text))

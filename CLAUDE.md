@@ -52,15 +52,20 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── MainActivity.kt         Edge-to-edge, Splash wartet auf Kopplung, Deep Link einmalig, keine Recents-Vorschau
 ├── data/                   PairingStore (verschlüsselt), Settings (DataStore), Session + Connection (Katalog, Status,
 │                           Updates, Kopplung ungültig), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
-├── ui/McasApp.kt           Navigation: Einrichtung/Koppeln oder Heute/Mehr, Blätter als Dialog-Ziele
-├── ui/Models.kt            UI-Zustände der 3c-2-Ansichten (Verlauf, Reaktionen, Notfallausweis)
-├── ui/Chrome.kt            Destination, ACTIVE_DESTINATIONS (3c-1: Heute, Mehr), AppScaffold
+├── ui/McasApp.kt           Navigation: Einrichtung/Koppeln oder vier Tabs (Heute, Verlauf, Reaktionen, Mehr); Blätter
+│                           (Einträge, Katalog-Einträge) als Dialog-Ziele; markierter Tab folgt der Tab-Startseite
+├── ui/Models.kt            EntryKind (acht Arten mit Icon und Farbe)
+├── ui/Chrome.kt            Destination, AppScaffold
 ├── ui/Format.kt            Datum über ICU-Skeletons, Zahlen, Uhrzeit nach 12/24-h-Einstellung (LocalClock24)
 ├── ui/Labels.kt, CatalogLabels.kt, Problems.kt   Namen, Kategorien, Konfliktfelder; Fehlertexte je Problem
 ├── ui/entry/               Drafts (Entwürfe, Regeln aus core.Rules), EntryViewModel, EntrySheets (acht Arten)
 ├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs)
+├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel
+├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
+├── ui/catalog/             Fünf Kataloge: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei in_use
+├── ui/card/                Notfallausweis: Profil + laufende Therapiephasen, nur online
 ├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage
-└── ui/screens/             Setup, Koppeln, Heute, Mehr, Lizenzen; Verlauf, Reaktionen, Notfallausweis (3c-2)
+└── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Mehr, Lizenzen
 app/src/test/kotlin/…       Fakes, ScreenshotTest (Matrix), Variant, preview/Samples (synthetische DTOs), StringsTest,
                             LabelsTest, ViewModel-, Entwurfs-, Speicher- und Sitzungs-Tests
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
@@ -87,9 +92,14 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Ansichten sind zustandslos (`State` + Callbacks) und nehmen für lange Inhalte einen `ScrollState` (Screenshots ans
   Ende gescrollt). ViewModels liefern Rohdaten (DTOs), formatiert wird in den Ansichten.
 - **Sicheres Speichern (ADR 0018):** neue Zeilen bekommen Client-ID und `createdAt` beim Öffnen des Blatts; jede
-  Zeile wird **vor** dem Senden als `Unknown` mit dem exakten JSON im `SavedStateHandle` vermerkt; bei unklarem
-  Ausgang (`Problem.outcomeUnknown`) nur dieselben Daten erneut senden (Blatt gesperrt); Änderungen mit `baseRev`,
-  Merge-Header und Bearbeitungszeit; Speichern läuft im App-Scope weiter, auch wenn das Blatt schließt.
+  Zeile wird **vor** dem Senden als `Unknown` mit dem exakten JSON im `SavedStateHandle` vermerkt (`RowBook`); bei
+  unklarem Ausgang (`Problem.outcomeUnknown`) nur dieselben Daten erneut senden (Blatt gesperrt) – nach einem Löschen
+  ohne Antwort wiederholt „Erneut senden“ das Löschen; Änderungen mit `baseRev`, Merge-Header und Bearbeitungszeit;
+  Speichern läuft im App-Scope weiter, auch wenn das Blatt schließt. Gilt auch für Kataloge und den Verdacht im
+  Reaktions-Detail.
+- **Kataloge:** Verträglichkeit setzt nur der Mensch (Vorgabe `UNKNOWN`); Löschen zweistufig, `in_use` → „Archivieren“
+  anbieten, nie still archivieren. Symptom-Tags (`SYMPTOM`) sind nie Verdacht.
+- **Notfallausweis nur online** (Entscheidung 30.11.2026): bei jedem Öffnen laden, nichts speichern, nichts kürzen.
 - **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
   401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
   nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
@@ -127,10 +137,16 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Event-Stream: `Accept: text/event-stream, application/json` – sonst antwortet Ktor bei Fehlern mit 406 statt 401.
 - `java.net.URI` liefert für Hostnamen mit `_` keinen Host: `ServerAddress.parse` liest dann die Authority selbst.
 - `:client` ist reines JVM: Java-APIs, die Android fehlen, fallen nur über `lint` (`checkDependencies`) auf.
-- 200 % Schrift: Knöpfe und Badges zweizeilig, Knopfzeilen als `FlowRow`, Schnellerfassen zwei Kacheln je Zeile.
+- 200 % Schrift: Knöpfe und Badges zweizeilig, Knopfzeilen als `FlowRow`, Schnellerfassen zwei Kacheln je Zeile,
+  Tab-Beschriftung mit `autoSize`, Legenden und Kopfzeilen als `FlowRow`.
+- Parallele Anfragen (`async`) immer in `coroutineScope { }` innerhalb von `try`: Ein scheiterndes `async` direkt im
+  `viewModelScope.launch` bricht die Coroutine ab, statt im `catch` zu landen.
+- `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
+  (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
 ## Status
 
 - [x] 3b – Gerüst, CI, Design-System, Muster-Ansichten, Screenshot-Matrix (kaleb233/mcas-app-android#1)
-- [ ] 3c-1 – Client-Modus: Verbinden und Erfassen (braucht Server mit API-Revision 2, Backend-PR 3c-0)
-- [ ] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis
+- [x] 3c-1 – Client-Modus: Verbinden und Erfassen (kaleb233/mcas-app-android#2, Server mit API-Revision 2)
+- [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
+- [ ] 3d – Standalone (Planung nach dem Handy-Test des Client-Modus)

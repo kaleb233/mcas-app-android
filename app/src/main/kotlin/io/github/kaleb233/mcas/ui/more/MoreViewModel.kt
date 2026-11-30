@@ -2,6 +2,7 @@ package io.github.kaleb233.mcas.ui.more
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mcas.core.api.CatalogDto
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.Problem
@@ -27,6 +28,8 @@ data class MoreData(
     val disconnecting: Boolean = false,
     /** Disconnecting at the server failed; the person may still remove the pairing from this phone. */
     val disconnectProblem: Problem? = null,
+    /** For the number of entries per catalogue. */
+    val catalog: CatalogDto? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -49,6 +52,7 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
                 .collect { status -> _state.update { it.copy(status = status) } }
         }
         viewModelScope.launch { graph.settings.settings.collect { settings -> _state.update { it.copy(settings = settings) } } }
+        viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         graph.session.connection?.refreshStatus()
     }
 

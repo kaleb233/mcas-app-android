@@ -7,18 +7,28 @@ import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.ContainerDto
 import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
+import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.DayTagDto
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.EpisodeDto
+import com.mcas.core.api.EpisodeSummaryDto
 import com.mcas.core.api.FoodDto
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.MealDto
 import com.mcas.core.api.MedicationDefDto
 import com.mcas.core.api.MedicationEntryDto
 import com.mcas.core.api.NightEntryDto
+import com.mcas.core.api.ProfileContactDto
+import com.mcas.core.api.ProfileDiagnosisDto
+import com.mcas.core.api.ProfileDoctorDto
+import com.mcas.core.api.ProfileDto
+import com.mcas.core.api.ProfileIntoleranceDto
+import com.mcas.core.api.ProfileMedicationDto
+import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
+import com.mcas.core.api.TimelineDto
 import com.mcas.core.api.VitalDto
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.Problem
@@ -27,17 +37,13 @@ import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.StoredPairing
-import io.github.kaleb233.mcas.ui.Diagnosis
-import io.github.kaleb233.mcas.ui.EmergencyMedication
-import io.github.kaleb233.mcas.ui.EmergencyProfile
 import io.github.kaleb233.mcas.ui.EntryKind
-import io.github.kaleb233.mcas.ui.HistoryDay
-import io.github.kaleb233.mcas.ui.HistoryState
-import io.github.kaleb233.mcas.ui.Intolerance
-import io.github.kaleb233.mcas.ui.IntoleranceKind
-import io.github.kaleb233.mcas.ui.Person
-import io.github.kaleb233.mcas.ui.ReactionItem
-import io.github.kaleb233.mcas.ui.SYMPTOM_LABELS
+import io.github.kaleb233.mcas.ui.card.CardData
+import io.github.kaleb233.mcas.ui.catalog.CatalogItemState
+import io.github.kaleb233.mcas.ui.catalog.CatalogListState
+import io.github.kaleb233.mcas.ui.catalog.CatalogType
+import io.github.kaleb233.mcas.ui.catalog.TagItemDraft
+import io.github.kaleb233.mcas.ui.catalog.toDraft
 import io.github.kaleb233.mcas.ui.entry.DrinkDraft
 import io.github.kaleb233.mcas.ui.entry.EntryTime
 import io.github.kaleb233.mcas.ui.entry.EntryUiState
@@ -50,12 +56,16 @@ import io.github.kaleb233.mcas.ui.entry.SuspectOption
 import io.github.kaleb233.mcas.ui.entry.SymptomDraft
 import io.github.kaleb233.mcas.ui.entry.TagDraft
 import io.github.kaleb233.mcas.ui.entry.VitalDraft
+import io.github.kaleb233.mcas.ui.history.HistoryData
 import io.github.kaleb233.mcas.ui.more.MoreData
+import io.github.kaleb233.mcas.ui.reactions.ReactionData
+import io.github.kaleb233.mcas.ui.reactions.ReactionsData
 import io.github.kaleb233.mcas.ui.setup.PairForm
 import io.github.kaleb233.mcas.ui.setup.PairUiState
 import io.github.kaleb233.mcas.ui.today.TodayData
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 
 /**
@@ -65,8 +75,6 @@ import java.time.ZoneId
  */
 class Samples(private val res: Resources) {
     private val de = res.configuration.locales[0].language == "de"
-
-    private fun t(id: Int, vararg args: Any): String = res.getString(id, *args)
 
     private fun pick(german: String, english: String) = if (de) german else english
 
@@ -88,17 +96,25 @@ class Samples(private val res: Resources) {
             food("courgette", pick("Zucchini", "Courgette"), "VEGETABLE"),
             food("oats", pick("Haferflocken", "Oats"), "GRAIN"),
             food("blueberries", pick("Heidelbeeren", "Blueberries"), "FRUIT"),
-            food("tomato", pick("Tomate", "Tomato"), "VEGETABLE", histamine = true),
-            food("parmesan", "Parmesan", "DAIRY", histamine = true),
+            food("tomato", pick("Tomate", "Tomato"), "VEGETABLE", histamine = true, level = 2, tolerance = "DOSE_DEPENDENT"),
+            food("parmesan", "Parmesan", "DAIRY", histamine = true, level = 3, tolerance = "AVOID", liberator = false),
+            food("wine", pick("Rotwein", "Red wine"), "OTHER", histamine = true, level = 3, tolerance = "AVOID", liberator = true),
+            food("peanuts", pick("Erdnüsse", "Peanuts"), "OTHER", tolerance = "AVOID", active = false),
         ),
         tags = listOf(
             tag("stress", "Stress", "TRIGGER"),
             tag("walk", pick("Spaziergang", "Walk"), "ACTIVITY"),
             tag("heat", pick("Hitze", "Heat"), "ENVIRONMENT"),
+            tag("itchy", pick("Juckreiz (alt)", "Itchy (old)"), "SYMPTOM", symptom = Ids.symptomId("itching")),
         ),
         medications = listOf(
-            MedicationDefDto(id("cetirizine"), pick("Cetirizin", "Cetirizine"), "mg", 10.0, 1, true, "H1", false, null, null, 1, created, created),
+            MedicationDefDto(id("cetirizine"), pick("Cetirizin", "Cetirizine"), "mg", 10.0, 1, true, "H1", false, null, pick("Lactose-Monohydrat", "lactose monohydrate"), 1, created, created),
             MedicationDefDto(id("famotidine"), pick("Famotidin", "Famotidine"), "mg", 20.0, 2, true, "H2", false, null, null, 1, created, created),
+            MedicationDefDto(id("cromoglicate"), pick("Cromoglicinsäure", "Sodium cromoglicate"), "mg", 200.0, 3, true, "STABILIZER", false, null, null, 1, created, created),
+            MedicationDefDto(
+                id("adrenaline"), pick("Adrenalin-Autoinjektor", "Adrenaline auto-injector"), "mg", 0.3, 4, true, "EMERGENCY", true, null,
+                pick("Natriummetabisulfit", "sodium metabisulfite"), 1, created, created,
+            ),
         ),
         symptoms = SeedCatalog.symptoms.map { seed ->
             SymptomDefDto(Ids.symptomId(seed.key), seed.key, null, seed.organSystem, seed.sortOrder, true, 1, created, created)
@@ -106,10 +122,19 @@ class Samples(private val res: Resources) {
         labTests = emptyList(),
     )
 
-    private fun food(key: String, name: String, category: String, histamine: Boolean = false) =
-        FoodDto(id(key), name, category, false, histamine, true, null, false, false, "UNKNOWN", null, 1, created, created)
+    private fun food(
+        key: String,
+        name: String,
+        category: String,
+        histamine: Boolean = false,
+        level: Int? = null,
+        tolerance: String = "UNKNOWN",
+        liberator: Boolean = false,
+        active: Boolean = true,
+    ) = FoodDto(id(key), name, category, false, histamine, active, level, liberator, false, tolerance, null, 1, created, created)
 
-    private fun tag(key: String, name: String, category: String) = TagDto(id(key), name, category, null, 0, true, null, 1, created, created)
+    private fun tag(key: String, name: String, category: String, symptom: String? = null) =
+        TagDto(id(key), name, category, null, 0, true, symptom, 1, created, created)
 
     fun day(empty: Boolean = false): DayDetailDto {
         val date = TODAY.toString()
@@ -215,67 +240,150 @@ class Samples(private val res: Resources) {
         status = ServerStatus(info(), if (clockOff) 7 * 60_000L else 400, "Europe/Berlin"),
         settings = AppSettings(),
         disconnectProblem = problem,
+        catalog = catalog(),
     )
 
-    // ---- Designs of phase 3c-2 (approved in 3b), still from plain sample states ------------------
+    // ---- History, reactions, catalogues, emergency card (phase 3c-2) ------------------------------
 
-    private fun sym(key: String, severity: Int): Triple<String, String, Int> =
-        Triple(t(SYMPTOM_LABELS.getValue(key)), SeedCatalog.symptoms.first { it.key == key }.organSystem, severity)
+    private fun summary(date: LocalDate, energy: Int?, reactions: Int, fluids: Int = 1_800, meals: Int = 3, symptomFree: Boolean? = null) = DaySummaryDto(
+        date.toString(),
+        if (energy == null && symptomFree == null) {
+            null
+        } else {
+            DailyLogDto(Ids.dailyLogId(date.toString()), date.toString(), null, null, energy, null, null, null, null, null, symptomFree, 1, created, created)
+        },
+        fluids - 300, 300, meals, emptyList(), emptyList(), emptyList(), 1, 0, reactions, null, emptyList(),
+    )
 
-    fun history(): HistoryState {
+    fun history(): HistoryData {
         val energies = listOf(1, 0, -1, 2, 1, null, 0, 1, -2, 1, 2, 2, 0, -1, 1, null, 2, 1, 0, 1)
         val reactionDays = setOf(3, 9, 14, 20)
         val days = energies.mapIndexed { index, energy ->
             val date = LocalDate.of(2026, 11, index + 1)
-            date to HistoryDay(date, energy, if (index + 1 in reactionDays) 1 else 0)
+            val reactions = if (index + 1 in reactionDays) 1 else 0
+            date to if (date == TODAY) summary(date, energy, reactions, fluids = 900, meals = 2) else summary(date, energy, reactions, symptomFree = (reactions == 0).takeIf { energy != null })
         }.toMap()
-        return HistoryState(2026, 11, TODAY, days, selected = TODAY, selectedFluidsMl = 900, selectedMeals = 2)
+        return HistoryData(YearMonth.of(2026, 11), TODAY, TODAY, days, loaded = YearMonth.of(2026, 11), loading = false)
     }
 
-    fun reactions(): List<ReactionItem> = listOf(
-        ReactionItem(
-            TODAY, LocalTime.of(14, 30), null, 3, listOf("SKIN", "RESPIRATORY"),
-            listOf(sym("flush", 3), sym("dyspnea", 2)),
-            listOf("Cetirizin 10 mg"), listOf(pick("Tomate", "Tomato"), "Parmesan"),
-        ),
-        ReactionItem(
-            LocalDate.of(2026, 11, 14), LocalTime.of(19, 10), LocalTime.of(21, 0), 2, listOf("GI"),
-            listOf(sym("abdominal_pain", 2), sym("nausea", 1)),
-            emptyList(), listOf(pick("Rotwein", "Red wine")),
-        ),
-        ReactionItem(
-            LocalDate.of(2026, 11, 9), LocalTime.of(8, 20), LocalTime.of(9, 5), 1, listOf("SKIN"),
-            listOf(sym("itching", 1)), emptyList(), emptyList(),
-        ),
-        ReactionItem(
-            LocalDate.of(2026, 11, 3), LocalTime.of(12, 45), LocalTime.of(13, 30), 2, listOf("CARDIO"),
-            listOf(sym("tachycardia", 2), sym("dizziness", 1)),
-            emptyList(), emptyList(),
-        ),
+    private fun episode(key: String, date: LocalDate, start: String, end: String?, grade: Int, foods: List<String> = emptyList(), tags: List<String> = emptyList()) =
+        EpisodeDto(id(key), date.toString(), at(start, date), end?.let { at(it, date) }, grade, foods.map(::id), tags.map(::id), null, 3, created, created)
+
+    private val reactionToday = EpisodeSummaryDto(
+        episode("e1", TODAY, "14:30", null, 3, foods = listOf("tomato", "parmesan")),
+        listOf(id("s1"), id("s2")), listOf(Ids.symptomId("flush"), Ids.symptomId("dyspnea")), listOf(id("x2")), critical = true,
     )
 
-    /** Entered by the (fictional) person; the doses are their own text, as the profile only stores what they type. */
-    fun profile(): EmergencyProfile = EmergencyProfile(
-        name = pick("Alex Beispiel", "Alex Example"),
-        birthDate = LocalDate.of(1990, 3, 12),
-        bloodType = "A+",
-        diagnoses = listOf(Diagnosis(pick("Mastzellaktivierungssyndrom (MCAS)", "Mast cell activation syndrome (MCAS)"), suspected = false, since = "2025")),
-        medications = listOf(
-            EmergencyMedication(
-                pick("Adrenalin-Autoinjektor", "Adrenaline auto-injector"),
-                pick("laut Notfallplan", "as per emergency plan"),
-                pick("Nach dem schriftlichen Notfallplan von Dr. Muster", "Following Dr. Muster's written emergency plan"),
+    fun reactions(): ReactionsData = ReactionsData(
+        today = TODAY,
+        items = listOf(
+            reactionToday,
+            EpisodeSummaryDto(
+                episode("e2", LocalDate.of(2026, 11, 14), "19:10", "21:00", 2, foods = listOf("wine")),
+                emptyList(), listOf(Ids.symptomId("abdominal_pain"), Ids.symptomId("nausea")), emptyList(),
+            ),
+            EpisodeSummaryDto(episode("e3", LocalDate.of(2026, 11, 9), "08:20", "09:05", 1), emptyList(), listOf(Ids.symptomId("itching")), emptyList()),
+            EpisodeSummaryDto(
+                episode("e4", LocalDate.of(2026, 11, 3), "12:45", "13:30", 2, tags = listOf("stress")),
+                emptyList(), listOf(Ids.symptomId("tachycardia"), Ids.symptomId("dizziness")), emptyList(),
             ),
         ),
-        intolerances = listOf(
-            Intolerance(pick("Acetylsalicylsäure", "Acetylsalicylic acid"), IntoleranceKind.Drug, severe = true),
-            Intolerance(pick("Tartrazin (E 102)", "Tartrazine (E 102)"), IntoleranceKind.Excipient, severe = false),
-            Intolerance(pick("Histaminreiche Lebensmittel", "High-histamine foods"), IntoleranceKind.Food, severe = false),
-        ),
-        contacts = listOf(Person(pick("Sam Beispiel", "Sam Example"), pick("Partner/in", "Partner"), "+49 30 0000000")),
-        doctors = listOf(Person("Dr. med. A. Muster", pick("Allergologie", "Allergology"), "+49 30 0000001")),
-        asOf = TODAY,
+        catalog = catalog(),
+        loading = false,
     )
+
+    /** The reaction of today with the 24 hours before: meals with suspects, a stress tag, medication, symptoms. */
+    fun reaction(): ReactionData {
+        val yesterday = TODAY.minusDays(1)
+        val date = TODAY.toString()
+        val timeline = TimelineDto(
+            at("14:30", yesterday), at("22:30"),
+            meals = listOf(
+                MealDto(id("m0"), yesterday.toString(), at("19:20", yesterday), "LARGE", "FRESH", null, listOf(id("rice"), id("courgette")), 1, created, created),
+                MealDto(id("m1"), date, at("07:31"), "SMALL", "FRESH", null, listOf(id("oats"), id("blueberries")), 1, created, created),
+                MealDto(id("m2"), date, at("12:15"), "LARGE", "LEFTOVER", null, listOf(id("tomato"), id("parmesan"), id("rice")), 1, created, created),
+            ),
+            drinks = emptyList(),
+            medications = listOf(
+                MedicationEntryDto(id("x1"), date, at("07:05"), id("cetirizine"), 10.0, null, 1, created, created),
+                MedicationEntryDto(id("x2"), date, at("14:40"), id("cetirizine"), 10.0, null, 1, created, created),
+            ),
+            dayTags = listOf(DayTagDto(id("t2"), date, id("stress"), at("13:50"), null, 1, created, created)),
+            nightEntries = listOf(NightEntryDto(id("n0"), yesterday.toString(), at("03:53"), 150, null, 1, created, created)),
+            symptoms = listOf(
+                SymptomEntryDto(id("s1"), date, at("14:30"), true, Ids.symptomId("flush"), 3, null, id("e1"), null, 1, created, created),
+                SymptomEntryDto(id("s2"), date, at("14:35"), false, Ids.symptomId("dyspnea"), 2, null, id("e1"), null, 1, created, created),
+            ),
+            episodes = listOf(reactionToday.episode),
+            dailyLogs = emptyList(),
+            shiftedNightIds = emptyList(),
+            vitals = listOf(VitalDto(id("v1"), date, at("08:10"), "SITTING", 74, 118, 76, 98, null, 1, created, created)),
+        )
+        return ReactionData(reactionToday.episode.id, TODAY, TODAY, reactionToday, timeline, catalog = catalog(), loading = false)
+    }
+
+    fun catalogList(type: CatalogType, showArchived: Boolean = false) = CatalogListState(type, catalog(), showArchived = showArchived)
+
+    /** A catalogue sheet: an existing entry (or, for tags, a new symptom tag); [inUse] after a refused delete. */
+    fun catalogItem(type: CatalogType, inUse: Boolean = false): CatalogItemState {
+        val catalog = catalog()
+        val draft = when (type) {
+            CatalogType.Foods -> catalog.foods.first { it.id == id("tomato") }.toDraft().copy(notes = pick("Kleine Mengen gehen meist.", "Small amounts are usually fine."))
+            CatalogType.Medications -> catalog.medications.first { it.id == id("cetirizine") }.toDraft()
+            CatalogType.Tags -> TagItemDraft(pick("Juckreiz", "Itch"), "SYMPTOM", Ids.symptomId("itching"))
+            CatalogType.Containers -> catalog.containers.first().toDraft()
+            CatalogType.Symptoms -> catalog.symptoms.first { it.seedKey == "flush" }.toDraft()
+        }
+        return CatalogItemState(type, editing = type != CatalogType.Tags, draft = draft, catalog = catalog, inUse = inUse)
+    }
+
+    /** Entered by the (fictional) person; the doses are their own text, as the profile only stores what they type. */
+    fun card(empty: Boolean = false): CardData {
+        if (empty) {
+            return CardData(
+                TODAY,
+                ProfileDto(null, null, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null, null, null, null, null, 0, null),
+                catalog = catalog(), loading = false,
+            )
+        }
+        val profile = ProfileDto(
+            name = pick("Alex Beispiel", "Alex Example"),
+            birthDate = "1990-03-12",
+            bloodType = "A+",
+            diagnoses = listOf(
+                ProfileDiagnosisDto(pick("Mastzellaktivierungssyndrom (MCAS)", "Mast cell activation syndrome (MCAS)"), "CONFIRMED", "2025"),
+                ProfileDiagnosisDto(pick("Histaminintoleranz", "Histamine intolerance"), "SUSPECTED", null),
+            ),
+            intolerances = listOf(
+                ProfileIntoleranceDto(pick("Histaminreiche Lebensmittel", "High-histamine foods"), "FOOD", null, false),
+                ProfileIntoleranceDto(pick("Tartrazin (E 102)", "Tartrazine (E 102)"), "EXCIPIENT", null, false),
+                ProfileIntoleranceDto(pick("Acetylsalicylsäure", "Acetylsalicylic acid"), "DRUG", pick("Atemnot, Quaddeln", "Shortness of breath, hives"), true),
+            ),
+            emergencyMeds = listOf(
+                ProfileMedicationDto(
+                    id("adrenaline"), pick("Adrenalin-Autoinjektor", "Adrenaline auto-injector"), pick("laut Notfallplan", "as per emergency plan"),
+                    pick("In den Oberschenkel, dann 112 anrufen", "Into the thigh, then call 112"),
+                ),
+            ),
+            contacts = listOf(ProfileContactDto(pick("Sam Beispiel", "Sam Example"), pick("Partner/in", "Partner"), "+49 30 0000000")),
+            doctors = listOf(ProfileDoctorDto("Dr. med. A. Muster", pick("Allergologie", "Allergology"), "+49 30 0000001", pick("Musterstraße 1, Berlin", "1 Example Street, Berlin"))),
+            emergencyPlan = pick(
+                "Bei Atemnot oder Kreislaufproblemen: Adrenalin, hinlegen (Beine hoch), 112.",
+                "With shortness of breath or circulation problems: adrenaline, lie down (legs up), 112.",
+            ),
+            emergencyPlanAuthor = "Dr. med. A. Muster",
+            emergencyPlanDate = "2026-09-01",
+            anesthesiaNotes = null,
+            notes = null,
+            rev = 4,
+            updatedAt = at("09:00"),
+        )
+        val phases = listOf(
+            ScheduleDto(id("p1"), id("cetirizine"), "2026-06-01", null, 10.0, 2, 14, null, 1, created, created),
+            ScheduleDto(id("p2"), id("cromoglicate"), "2026-10-15", null, 200.0, 4, 28, null, 1, created, created),
+        )
+        return CardData(TODAY, profile, phases, catalog(), loading = false)
+    }
 
     companion object {
         /** The fixed "today" of all samples (same day as the server's test data). */

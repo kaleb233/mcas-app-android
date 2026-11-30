@@ -38,20 +38,23 @@ import io.github.kaleb233.mcas.designsystem.theme.Radii
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 
-/** The card of the web app: card surface, 1 dp outline-variant border, radius 20. */
+/** The card of the web app: card surface, 1 dp outline-variant border, radius 20; with [onClick] the whole card is a button. */
 @Composable
 fun McasCard(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(Spacing.md),
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.lg),
-        color = McasTheme.extra.card,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    val shape = RoundedCornerShape(Radii.lg)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val inner: @Composable () -> Unit = {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(Spacing.sm), content = content)
+    }
+    if (onClick == null) {
+        Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = McasTheme.extra.card, border = border, content = inner)
+    } else {
+        Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, color = McasTheme.extra.card, border = border, content = inner)
     }
 }
 
