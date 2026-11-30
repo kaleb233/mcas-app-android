@@ -7,6 +7,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.kaleb233.mcas.client.Pairing
 import io.github.kaleb233.mcas.client.RemoteApi
 import io.github.kaleb233.mcas.data.AndroidConnectivity
+import io.github.kaleb233.mcas.data.Connection
 import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.DataStoreSettings
 import io.github.kaleb233.mcas.data.EncryptedPairingStore
@@ -14,14 +15,22 @@ import io.github.kaleb233.mcas.data.KeystorePairingKey
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.SettingsStore
+import io.github.kaleb233.mcas.data.Update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** Messages for the screen the person looks at, e.g. the result of a save that went on after its sheet closed. */
@@ -57,6 +66,19 @@ class AppGraph(
     fun notify(notice: Notice) {
         _notices.tryEmit(notice)
     }
+
+    /** Today on this phone (entries carry phone times). */
+    fun today(): LocalDate = Instant.ofEpochMilli(clock()).atZone(zone()).toLocalDate()
+
+    /** A flow of the paired server's connection; [fallback] while the app is not paired. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun <T> fromConnection(fallback: T, pick: (Connection) -> Flow<T>): Flow<T> =
+        session.state.flatMapLatest { if (it is SessionState.Paired) pick(it.connection) else flowOf(fallback) }
+
+    /** Changes made elsewhere (web app, other devices) while paired. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val updates: Flow<Update>
+        get() = session.state.flatMapLatest { if (it is SessionState.Paired) it.connection.updates else emptyFlow() }
 
     companion object {
         fun create(context: Context): AppGraph {

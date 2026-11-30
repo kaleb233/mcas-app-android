@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas
 import android.app.LocaleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
             deviceName = Build.MODEL.orEmpty().ifBlank { "Android" },
             language = ::currentLanguage,
             setLanguage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::setLanguage else null,
+            dial = ::dial,
         )
         setContent {
             val settings by graph.settings.settings.collectAsState(initial = null)
@@ -97,6 +99,15 @@ class MainActivity : ComponentActivity() {
         true
     } catch (e: ActivityNotFoundException) {
         false
+    }
+
+    /** Opens the phone app with the number filled in; calling stays the person's tap (no permission needed). */
+    private fun dial(number: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+        } catch (e: ActivityNotFoundException) {
+            // A tablet without telephony: the number stays visible on the card.
+        }
     }
 
     private fun currentLanguage(): LanguageChoice {

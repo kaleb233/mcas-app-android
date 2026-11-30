@@ -42,6 +42,7 @@ import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.more.MoreData
 import io.github.kaleb233.mcas.ui.problemText
 import kotlin.math.abs
@@ -50,6 +51,8 @@ import kotlin.math.abs
 enum class LanguageChoice(val tag: String?) { System(null), German("de"), English("en") }
 
 data class MoreActions(
+    val openCard: () -> Unit = {},
+    val openCatalog: (CatalogType) -> Unit = {},
     val setTheme: (ThemeChoice) -> Unit = {},
     /** Null when the phone cannot switch the app's language (before Android 13). */
     val setLanguage: ((LanguageChoice) -> Unit)? = null,
@@ -58,7 +61,7 @@ data class MoreActions(
     val openLicenses: () -> Unit = {},
 )
 
-/** Connection, appearance, this device and about (catalogues and the emergency card follow in phase 3c-2). */
+/** Emergency card, catalogues, connection, appearance, this device and about. */
 @Composable
 fun MoreScreen(
     data: MoreData,
@@ -76,6 +79,15 @@ fun MoreScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             if (pairing != null) {
+                McasCard {
+                    NavRow(stringResource(R.string.card_title), TablerIcons.Id, Tone.Red, actions.openCard, description = stringResource(R.string.more_emergency_card_hint))
+                }
+                McasCard {
+                    SectionLabel(stringResource(R.string.more_catalogs))
+                    for (type in CatalogType.entries) {
+                        NavRow(stringResource(type.title), type.icon, type.tone, { actions.openCatalog(type) }, value = data.catalog?.let { "${type.count(it)}" })
+                    }
+                }
                 McasCard {
                     SectionLabel(stringResource(R.string.settings_connection))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
