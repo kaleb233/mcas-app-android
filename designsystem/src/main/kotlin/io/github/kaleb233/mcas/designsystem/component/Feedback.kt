@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -137,20 +138,23 @@ fun SeverityChip(
     )
 }
 
-/** A selectable chip (containers, foods, suspects). */
+/** A selectable chip (containers, foods, suspects); chosen ones carry a check mark besides the colour. */
 @Composable
 fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Teal) {
     val colors = McasTheme.tone(tone)
-    Text(
-        label,
-        modifier = modifier
+    val content = if (selected) colors.onLight else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
             .background(if (selected) colors.light else McasTheme.extra.card, RoundedCornerShape(50))
             .border(1.dp, if (selected) colors.outline else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-            .clickable(role = Role.Checkbox, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (selected) colors.onLight else MaterialTheme.colorScheme.onSurface,
-    )
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
+            .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (selected) Icon(TablerIcons.Check, null, tint = content, modifier = Modifier.size(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = content)
+    }
 }
 
 @Composable

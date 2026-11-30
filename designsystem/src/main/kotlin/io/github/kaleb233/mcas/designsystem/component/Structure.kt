@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,7 +57,16 @@ fun McasNavigationBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Un
                 selected = index == selected,
                 onClick = { onSelect(index) },
                 icon = { Icon(item.icon, null, modifier = Modifier.size(24.dp)) },
-                label = { Text(item.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = {
+                    // Shrinks instead of cutting off: "Reaktionen" stays whole even with the largest fonts.
+                    val style = MaterialTheme.typography.labelMedium
+                    BasicText(
+                        item.label,
+                        style = style.copy(color = LocalContentColor.current),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize),
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
