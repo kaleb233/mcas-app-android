@@ -82,6 +82,41 @@ class PairViewModelTest {
     }
 
     @Test
+    fun `a pairing the phone cannot store is reported, not a crash`() = runTest {
+        api.on(Endpoints.pair) { PairResultDto("device-9", "not-a-token", UserDto("user-1", "tester"), FakeApi.INFO) }
+        val failing = object : io.github.kaleb233.mcas.data.PairingStore {
+            override suspend fun load() = null
+
+            override suspend fun save(pairing: io.github.kaleb233.mcas.data.StoredPairing) = throw java.security.KeyStoreException("no key")
+
+            override suspend fun clear() = Unit
+        }
+        val graph = testGraph(api, appScope(), failing)
+        graph.session.load()
+        val vm = PairViewModel(graph, SavedStateHandle(), "Pixel 9")
+        vm.edit { it.copy(address = "mcas.example.org", code = "ABCD-EFGH") }
+        vm.check()
+        advanceUntilIdle()
+        vm.pair()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.storeFailed)
+        assertEquals(SessionState.Unpaired, graph.session.state.value)
+    }
+
+    @Test
+    fun `the same link is applied only once`() = runTest {
+        val handle = SavedStateHandle()
+        val vm = PairViewModel(testGraph(api, appScope(), store), handle, "Pixel 9")
+        val link = PairingLink("https://mcas.example.org", "ABCD2345")
+        vm.useLink(link)
+        advanceUntilIdle()
+        vm.edit { it.copy(skipCertificateCheck = true) }
+        vm.useLink(link)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.form.skipCertificateCheck, "a link seen again (e.g. after rotation) does not reset the form")
+    }
+
+    @Test
     fun `a refused code shows the reason and returns to the form`() = runTest {
         api.on(Endpoints.pair) { McasException(Problem.Server(400, "invalid_code")) }
         val vm = PairViewModel(testGraph(api, appScope(), store), SavedStateHandle(), "Pixel 9")

@@ -130,6 +130,9 @@ fun PairScreen(
                 val text = problemText(problem, res)
                 Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
             }
+            if (state.storeFailed) {
+                Notice(stringResource(R.string.pair_store_failed_title), Tone.Red, TablerIcons.AlertCircle, text = stringResource(R.string.pair_store_failed_text))
+            }
             val info = state.confirm
             val address = state.confirmAddress
             if (info != null && address != null) {

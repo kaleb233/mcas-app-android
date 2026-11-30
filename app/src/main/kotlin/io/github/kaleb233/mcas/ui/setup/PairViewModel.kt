@@ -11,6 +11,7 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.ServerAddress
 import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.StoredPairing
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,8 @@ data class PairUiState(
     /** Step 2: the server that answered, to confirm before the code is spent. */
     val confirm: InfoDto? = null,
     val confirmAddress: ServerAddress? = null,
+    /** Paired at the server, but the phone could not store the pairing (Keystore): pair again with a new code. */
+    val storeFailed: Boolean = false,
 )
 
 /**
@@ -55,11 +58,15 @@ class PairViewModel(private val graph: AppGraph, private val handle: SavedStateH
         if (_state.value.busy) return
         val form = change(_state.value.form)
         handle[FORM] = kotlinx.serialization.json.Json.encodeToString(PairForm.serializer(), form)
-        _state.update { it.copy(form = form, problem = null, addressInvalid = false, codeMissing = false, confirm = null, confirmAddress = null) }
+        _state.update {
+            it.copy(form = form, problem = null, addressInvalid = false, codeMissing = false, confirm = null, confirmAddress = null, storeFailed = false)
+        }
     }
 
-    /** A `mcas://pair` link: fills address and code; the person still confirms. */
+    /** A `mcas://pair` link: fills address and code; the person still confirms. Each link counts once. */
     fun useLink(link: PairingLink) {
+        if (handle.get<String>(LINK) == link.toUri()) return
+        handle[LINK] = link.toUri()
         val address = ServerAddress.parse(link.serverUrl) ?: return
         edit { it.copy(https = address.https, address = address.withoutScheme, code = link.code, fromLink = true, skipCertificateCheck = false) }
         check()
@@ -94,14 +101,21 @@ class PairViewModel(private val graph: AppGraph, private val handle: SavedStateH
         val current = _state.value
         val address = current.confirmAddress ?: return
         val form = current.form
-        _state.update { it.copy(busy = true, problem = null) }
+        _state.update { it.copy(busy = true, problem = null, storeFailed = false) }
         viewModelScope.launch {
-            try {
-                val paired = graph.pairing.pair(address, trust(form, address), form.code, form.deviceName.ifBlank { DEFAULT_NAME }, graph.appVersion)
-                graph.session.paired(StoredPairing.of(paired, form.deviceName.ifBlank { DEFAULT_NAME }, graph.clock()))
-                handle.remove<String>(FORM)
+            val paired = try {
+                graph.pairing.pair(address, trust(form, address), form.code, form.deviceName.ifBlank { DEFAULT_NAME }, graph.appVersion)
             } catch (e: McasException) {
                 _state.update { it.copy(busy = false, problem = e.problem, confirm = null, confirmAddress = null) }
+                return@launch
+            }
+            try {
+                graph.session.paired(StoredPairing.of(paired, form.deviceName.ifBlank { DEFAULT_NAME }, graph.clock()))
+                handle.remove<String>(FORM)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, storeFailed = true, confirm = null, confirmAddress = null) }
             }
         }
     }
@@ -110,6 +124,7 @@ class PairViewModel(private val graph: AppGraph, private val handle: SavedStateH
 
     private companion object {
         const val FORM = "form"
+        const val LINK = "link"
         const val DEFAULT_NAME = "Android"
     }
 }

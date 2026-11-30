@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerializationException
 import java.io.Closeable
-import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -80,7 +79,7 @@ class RemoteApi(
                 followSslRedirects(false)
                 if (trust == TrustMode.AcceptAny) {
                     val acceptAny = AcceptAnyTrustManager()
-                    val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(acceptAny), SecureRandom()) }
+                    val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(acceptAny), null) }
                     sslSocketFactory(context.socketFactory, acceptAny)
                     hostnameVerifier { _, _ -> true }
                 }

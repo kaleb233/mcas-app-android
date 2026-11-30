@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- English (default). Every key also lives in values-de; StringsTest checks both and the wording. -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">MCAS Tracker</string>
     <string name="app_tagline">Track. Understand. Find out what works.</string>
     <string name="nav_today">Today</string>
@@ -232,9 +232,9 @@
     <string name="hint_clock_title">Phone clock is off</string>
     <string name="hint_zone_text">Server: %1$s, phone: %2$s. Times count in the phone’s time zone; the server evaluates days in its own.</string>
     <string name="hint_zone_title">Time zone differs from the server</string>
-    <string name="issue_comment">At most %1$d characters.</string>
+    <string name="issue_comment" tools:ignore="PluralsCandidate">At most %1$d characters.</string>
     <string name="issue_dose">Dose as a number, e.g. 2.5.</string>
-    <string name="issue_duration">%1$d–%2$d minutes.</string>
+    <string name="issue_duration" tools:ignore="PluralsCandidate">%1$d–%2$d minutes.</string>
     <string name="issue_end_before_start">The end is before the start.</string>
     <string name="issue_medication">Choose a medication.</string>
     <string name="issue_range">%1$d–%2$d.</string>
@@ -286,6 +286,8 @@
     <string name="pair_open_camera">Open camera app</string>
     <string name="pair_open_camera_hint">Scan the web app’s QR code (Settings → Devices → Pair a device) with the camera; the link opens this app.</string>
     <string name="pair_pairing">Pairing …</string>
+    <string name="pair_store_failed_text">The server paired the device, but the phone could not store its key safely (Android Keystore). Please create a new code in the web app and pair again; disconnect the incomplete device there.</string>
+    <string name="pair_store_failed_title">Pairing not stored</string>
     <string name="pairing_invalid_action">Pair again</string>
     <string name="pairing_invalid_text">The server no longer knows this device (disconnected in the web app?). The pairing stays until you pair again.</string>
     <string name="pairing_invalid_title">Pairing no longer valid</string>

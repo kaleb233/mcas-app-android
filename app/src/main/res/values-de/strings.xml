@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Deutsch. Wortwahl wie in der Web-App (web/src/i18n/de.ts). -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">MCAS Tracker</string>
     <string name="app_tagline">Erfassen. Verstehen. Herausfinden, was geht.</string>
     <string name="nav_today">Heute</string>
@@ -232,9 +232,9 @@
     <string name="hint_clock_title">Uhrzeit des Handys weicht ab</string>
     <string name="hint_zone_text">Server: %1$s, Handy: %2$s. Uhrzeiten gelten in der Zeitzone des Handys; der Server wertet Tage in seiner aus.</string>
     <string name="hint_zone_title">Andere Zeitzone als der Server</string>
-    <string name="issue_comment">Höchstens %1$d Zeichen.</string>
+    <string name="issue_comment" tools:ignore="PluralsCandidate">Höchstens %1$d Zeichen.</string>
     <string name="issue_dose">Dosis als Zahl, z. B. 2,5.</string>
-    <string name="issue_duration">%1$d–%2$d Minuten.</string>
+    <string name="issue_duration" tools:ignore="PluralsCandidate">%1$d–%2$d Minuten.</string>
     <string name="issue_end_before_start">Das Ende liegt vor dem Beginn.</string>
     <string name="issue_medication">Medikament wählen.</string>
     <string name="issue_range">%1$d–%2$d.</string>
@@ -286,6 +286,8 @@
     <string name="pair_open_camera">Kamera-App öffnen</string>
     <string name="pair_open_camera_hint">Den QR-Code aus der Web-App (Einstellungen → Geräte → Gerät koppeln) mit der Kamera scannen; der Link öffnet diese App.</string>
     <string name="pair_pairing">Koppelt …</string>
+    <string name="pair_store_failed_text">Der Server hat das Gerät gekoppelt, aber das Handy konnte den Schlüssel nicht sicher ablegen (Android-Schlüsselspeicher). Bitte in der Web-App einen neuen Code erzeugen und erneut koppeln; das unvollständige Gerät dort trennen.</string>
+    <string name="pair_store_failed_title">Kopplung nicht gespeichert</string>
     <string name="pairing_invalid_action">Neu koppeln</string>
     <string name="pairing_invalid_text">Der Server kennt dieses Gerät nicht mehr (in der Web-App getrennt?). Die Kopplung bleibt, bis du neu koppelst.</string>
     <string name="pairing_invalid_title">Kopplung ungültig</string>

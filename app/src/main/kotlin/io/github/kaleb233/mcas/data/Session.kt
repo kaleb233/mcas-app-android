@@ -58,7 +58,7 @@ data class ServerStatus(val info: InfoDto, val clockSkewMs: Long, val phoneZone:
  */
 class Connection(
     val pairing: StoredPairing,
-    remote: McasApi,
+    private val remote: McasApi,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
     private val phoneZone: () -> String,
@@ -135,6 +135,7 @@ class Connection(
     fun close() {
         live.stop()
         scope.cancel()
+        (remote as? AutoCloseable)?.close()
     }
 
     companion object {
