@@ -14,65 +14,101 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.client.TrustMode
+import io.github.kaleb233.mcas.data.ThemeChoice
 import io.github.kaleb233.mcas.designsystem.component.ConfirmDeleteButton
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.McasTopBar
 import io.github.kaleb233.mcas.designsystem.component.NavRow
+import io.github.kaleb233.mcas.designsystem.component.Notice
+import io.github.kaleb233.mcas.designsystem.component.OutlineButton
 import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
+import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
-import io.github.kaleb233.mcas.ui.MoreState
+import io.github.kaleb233.mcas.ui.more.MoreData
+import io.github.kaleb233.mcas.ui.problemText
+import kotlin.math.abs
 
-/** Emergency card, catalogues and settings (connection, appearance, this device, about). */
+/** Languages the app offers itself (Android 13 and later; before that the phone's language applies). */
+enum class LanguageChoice(val tag: String?) { System(null), German("de"), English("en") }
+
+data class MoreActions(
+    val setTheme: (ThemeChoice) -> Unit = {},
+    /** Null when the phone cannot switch the app's language (before Android 13). */
+    val setLanguage: ((LanguageChoice) -> Unit)? = null,
+    val disconnect: (force: Boolean) -> Unit = {},
+    val retryLive: () -> Unit = {},
+    val openLicenses: () -> Unit = {},
+)
+
+/** Connection, appearance, this device and about (catalogues and the emergency card follow in phase 3c-2). */
 @Composable
 fun MoreScreen(
-    state: MoreState,
+    data: MoreData,
     modifier: Modifier = Modifier,
     scroll: ScrollState = rememberScrollState(),
-    onEmergencyCard: () -> Unit = {},
-    onOpen: (String) -> Unit = {},
+    appVersion: String = "",
+    language: LanguageChoice = LanguageChoice.System,
+    actions: MoreActions = MoreActions(),
 ) {
+    val pairing = data.pairing
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         McasTopBar(stringResource(R.string.nav_more))
         Column(
             Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            McasCard {
-                NavRow(stringResource(R.string.card_title), TablerIcons.Id, Tone.Red, onEmergencyCard, description = stringResource(R.string.more_emergency_card_hint))
-            }
-            McasCard {
-                SectionLabel(stringResource(R.string.more_catalogs))
-                NavRow(stringResource(R.string.catalog_foods), TablerIcons.Apple, Tone.Orange, { onOpen("foods") }, value = "${state.catalogs.foods}")
-                NavRow(stringResource(R.string.catalog_medications), TablerIcons.Pill, Tone.Grape, { onOpen("medications") }, value = "${state.catalogs.medications}")
-                NavRow(stringResource(R.string.catalog_tags), TablerIcons.Tag, Tone.Teal, { onOpen("tags") }, value = "${state.catalogs.tags}")
-                NavRow(stringResource(R.string.catalog_containers), TablerIcons.Cup, Tone.Blue, { onOpen("containers") }, value = "${state.catalogs.containers}")
-                NavRow(stringResource(R.string.catalog_symptoms), TablerIcons.Stethoscope, Tone.Pink, { onOpen("symptoms") }, value = "${state.catalogs.symptoms}")
-            }
-            McasCard {
-                SectionLabel(stringResource(R.string.settings_connection))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    ToneIcon(TablerIcons.Server, Tone.Teal)
-                    Column(Modifier.weight(1f)) {
-                        Text(state.serverUrl, style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.settings_mode_client), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (pairing != null) {
+                McasCard {
+                    SectionLabel(stringResource(R.string.settings_connection))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        ToneIcon(TablerIcons.Server, Tone.Teal)
+                        Column(Modifier.weight(1f)) {
+                            Text(pairing.baseUrl, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_mode_client), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                }
-                StatusBadge(stringResource(R.string.settings_connected_live), Tone.Green, icon = TablerIcons.CircleCheck)
-                if (state.certificateChecked) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(TablerIcons.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                        Text(stringResource(R.string.settings_certificate_checked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LiveBadge(data.live, actions.retryLive)
+                    val http = pairing.baseUrl.startsWith("http://")
+                    when {
+                        http -> Notice(stringResource(R.string.pair_http_warning_title), Tone.Yellow, TablerIcons.LockOpen, text = stringResource(R.string.pair_http_warning))
+                        pairing.trust == TrustMode.AcceptAny -> Notice(
+                            stringResource(R.string.pair_skip_check_warning_title), Tone.Yellow, TablerIcons.ShieldExclamation,
+                            text = stringResource(R.string.pair_skip_check_warning),
+                        )
+                        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(TablerIcons.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.settings_certificate_checked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    val status = data.status
+                    Text(
+                        stringResource(R.string.settings_server, status?.info?.version ?: pairing.serverVersion, status?.info?.timeZone ?: pairing.serverZone),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (status != null && status.clockOff) {
+                        Notice(
+                            stringResource(R.string.hint_clock_title), Tone.Yellow, TablerIcons.Clock,
+                            text = stringResource(R.string.settings_clock_skew, abs(status.clockSkewMs) / 60_000),
+                        )
                     }
                 }
             }
@@ -81,31 +117,69 @@ fun MoreScreen(
                 FieldLabel(stringResource(R.string.settings_color_scheme))
                 SegmentedPicker(
                     listOf(
-                        0 to stringResource(R.string.settings_scheme_system),
-                        1 to stringResource(R.string.settings_scheme_light),
-                        2 to stringResource(R.string.settings_scheme_dark),
+                        ThemeChoice.System to stringResource(R.string.settings_scheme_system),
+                        ThemeChoice.Light to stringResource(R.string.settings_scheme_light),
+                        ThemeChoice.Dark to stringResource(R.string.settings_scheme_dark),
                     ),
-                    0,
-                    {},
+                    data.settings.theme,
+                    actions.setTheme,
                 )
-                FieldLabel(stringResource(R.string.settings_language))
-                SegmentedPicker(listOf(0 to stringResource(R.string.settings_scheme_system), 1 to "Deutsch", 2 to "English"), 0, {})
-            }
-            McasCard {
-                SectionLabel(stringResource(R.string.settings_device))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    ToneIcon(TablerIcons.DeviceMobile, Tone.Gray)
-                    Text(state.deviceName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                actions.setLanguage?.let { setLanguage ->
+                    FieldLabel(stringResource(R.string.settings_language))
+                    SegmentedPicker(
+                        listOf(
+                            LanguageChoice.System to stringResource(R.string.settings_scheme_system),
+                            LanguageChoice.German to "Deutsch",
+                            LanguageChoice.English to "English",
+                        ),
+                        language,
+                        setLanguage,
+                    )
                 }
-                Text(stringResource(R.string.settings_disconnect_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ConfirmDeleteButton(stringResource(R.string.settings_disconnect), stringResource(R.string.settings_disconnect_confirm), {}, icon = TablerIcons.PlugConnectedX)
+            }
+            if (pairing != null) {
+                McasCard {
+                    SectionLabel(stringResource(R.string.settings_device))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        ToneIcon(TablerIcons.DeviceMobile, Tone.Gray)
+                        Text(pairing.deviceName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    }
+                    Text(stringResource(R.string.settings_disconnect_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    var confirming by remember { mutableStateOf(false) }
+                    ConfirmDeleteButton(
+                        stringResource(if (data.disconnecting) R.string.settings_disconnecting else R.string.settings_disconnect),
+                        stringResource(R.string.settings_disconnect_confirm),
+                        { if (confirming) actions.disconnect(false) else confirming = true },
+                        icon = TablerIcons.PlugConnectedX,
+                        confirming = confirming,
+                    )
+                    data.disconnectProblem?.let { problem ->
+                        val text = problemText(problem, LocalResources.current)
+                        Notice(stringResource(R.string.settings_disconnect_failed), Tone.Red, TablerIcons.AlertCircle, text = text.title)
+                        OutlineButton(stringResource(R.string.settings_disconnect_local), { actions.disconnect(true) })
+                    }
+                }
             }
             McasCard {
                 SectionLabel(stringResource(R.string.settings_about))
-                Text(stringResource(R.string.settings_version, state.version), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.setup_disclaimer_title), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                NavRow(stringResource(R.string.settings_licenses), TablerIcons.FileText, Tone.Gray, { onOpen("licenses") })
+                NavRow(stringResource(R.string.settings_licenses), TablerIcons.FileText, Tone.Gray, actions.openLicenses)
             }
         }
+    }
+}
+
+@Composable
+private fun LiveBadge(live: LiveState, retry: () -> Unit) {
+    when (live) {
+        LiveState.Live -> StatusBadge(stringResource(R.string.settings_connected_live), Tone.Green, icon = TablerIcons.CircleCheck)
+        LiveState.Connecting, LiveState.Off -> StatusBadge(stringResource(R.string.settings_connecting), Tone.Blue, icon = TablerIcons.Refresh)
+        is LiveState.Waiting -> {
+            StatusBadge(stringResource(R.string.settings_live_waiting), Tone.Yellow, icon = TablerIcons.WifiOff)
+            Text(problemText(live.problem, LocalResources.current).title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SubtleButton(stringResource(R.string.action_retry), retry, icon = TablerIcons.Refresh)
+        }
+        is LiveState.Stopped -> StatusBadge(stringResource(R.string.pairing_invalid_title), Tone.Red, icon = TablerIcons.AlertCircle)
     }
 }

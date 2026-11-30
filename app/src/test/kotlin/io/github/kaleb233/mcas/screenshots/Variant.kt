@@ -32,9 +32,11 @@ data class Variant(val dark: Boolean, val language: String, val size: PhoneSize,
                 }
             }
             add(Variant(dark = false, language = "de", size = PhoneSize.Small, fontScale = 1.3f))
+            // Android 14 lets people scale text up to 200 %: nothing may be cut off or overlap even then.
+            add(Variant(dark = false, language = "de", size = PhoneSize.Small, fontScale = 2f))
         }
 
         /** Long screens are also shot scrolled to the end – on the small phone, where content runs longest. */
-        val scrolledToEnd = setOf("light_de_small", "dark_en_small", "light_de_small_font130")
+        val scrolledToEnd = setOf("light_de_small", "dark_en_small", "light_de_small_font130", "light_de_small_font200")
     }
 }

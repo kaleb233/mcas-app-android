@@ -31,15 +31,24 @@ enum class Destination(@StringRes val label: Int, val icon: ImageVector) {
     More(R.string.nav_more, TablerIcons.Dots),
 }
 
+/** Destinations the app has in this phase; History and Reactions come with 3c-2. */
+val ACTIVE_DESTINATIONS = listOf(Destination.Today, Destination.More)
+
 /** Background, the screen and the bottom navigation. */
 @Composable
-fun AppScaffold(selected: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun AppScaffold(
+    selected: Destination,
+    onSelect: (Destination) -> Unit,
+    modifier: Modifier = Modifier,
+    destinations: List<Destination> = Destination.entries,
+    content: @Composable () -> Unit,
+) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(Modifier.weight(1f)) { content() }
         McasNavigationBar(
-            items = Destination.entries.map { NavItem(stringResource(it.label), it.icon) },
-            selected = selected.ordinal,
-            onSelect = { onSelect(Destination.entries[it]) },
+            items = destinations.map { NavItem(stringResource(it.label), it.icon) },
+            selected = destinations.indexOf(selected),
+            onSelect = { onSelect(destinations[it]) },
         )
     }
 }

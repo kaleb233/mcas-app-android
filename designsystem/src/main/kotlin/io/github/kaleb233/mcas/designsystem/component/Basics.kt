@@ -107,7 +107,7 @@ fun StatusBadge(text: String, tone: Tone, modifier: Modifier = Modifier, style: 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = content, modifier = Modifier.size(12.dp))
-        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1)
+        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = content, maxLines = 2)
     }
 }
 

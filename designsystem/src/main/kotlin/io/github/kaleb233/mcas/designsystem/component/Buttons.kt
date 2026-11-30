@@ -31,7 +31,8 @@ private fun ButtonContent(text: String, icon: ImageVector?) {
         Icon(icon, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
     }
-    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    // Two lines rather than a cut-off label when the person uses a very large font (up to 200 %).
+    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2)
 }
 
 /** Main action of a screen or sheet (filled teal). */

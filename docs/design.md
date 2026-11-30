@@ -42,6 +42,9 @@ Vitals **Cyan** (im Web Pink – in der Schnellerfassen-Reihe stünden sonst Pin
 - Abstände 4 / 8 / 12 / 16 / 20 / 24 / 32 dp; Radien 8 / 10 / 14 (Knöpfe, Felder) / 20 (Karten) / 28 (Dialoge, Sheets).
 - Große Schrift: Texte brechen nie mitten im Wort. Einzeilige Beschriftungen (Schnellerfassen, Urin-SG, Kennzahlen,
   Kopfzeile des Notfallausweises) werden etwas kleiner statt umzubrechen; Kennzeichen rücken in die nächste Zeile.
+- Sehr große Schrift (Android 14 erlaubt 200 %, seit 3c-1 in der Matrix): Knöpfe, Badges und Seitentitel dürfen
+  zweizeilig werden statt abzuschneiden, die Knopfzeile der Blätter bricht um, Schnellerfassen zeigt zwei statt vier
+  Kacheln je Zeile, und das Verbindungsbanner gibt seiner Aktion höchstens ein Drittel der Breite.
 
 ## Komponenten (`:designsystem`)
 
@@ -58,8 +61,8 @@ Vitals **Cyan** (im Web Pink – in der Schnellerfassen-Reihe stünden sonst Pin
 Neues Icon: die `d`-Attribute aus `icons/outline/<name>.svg` des npm-Pakets `@tabler/icons` übernehmen (ohne den
 unsichtbaren Rahmenpfad `M0 0h24v24H0z`) und in `TablerIcons` eintragen.
 
-Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Bausteine; in der Vorschau-APK über
-„Mehr → Lizenzen“ erreichbar (vorläufig).
+Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Bausteine; zu sehen in den Kontaktbögen
+`catalog_*` (die Design-Vorschau der APK aus 3b ist mit dem Client-Modus entfallen).
 
 ## Ansichten und Navigation
 
@@ -67,7 +70,26 @@ Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle ach
 Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen, Medikamenten, Verdacht) und **Mehr** (Notfallausweis, Kataloge, Verbindung,
 Darstellung, Gerät, Info). Den **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“. Erfassen geschieht in
-Bottom Sheets. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
+Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
+
+**Stand 3c-1:** aktiv sind **Heute** und **Mehr** (Verbindung, Darstellung, Gerät, Info, Lizenzen); Verlauf,
+Reaktionen, Kataloge und Notfallausweis kommen mit 3c-2 dazu (Gestaltung aus 3b freigegeben, die Bilder bleiben in der
+Matrix). Neu mit 3c-1 und mit dem PR zur Freigabe:
+
+- **Koppeln** in zwei Schritten: Eingabe (Kamera-App öffnen statt eingebautem Scanner, oder von Hand), dann eine
+  Bestätigungsseite mit Adresse, Server-Version und Hinweis auf HTTP bzw. ungeprüftes Zertifikat; Fehler mit Titel
+  und Abhilfe je Ursache (Name nicht auflösbar, nicht erreichbar, Zertifikat, Proxy-Seite, Server zu alt …).
+- **Blätter für alle acht Arten** mit Bearbeiten (Löschen links, zweistufig) und dem Zustand „Unklar, ob gespeichert“
+  (Felder gesperrt, Knopf „Erneut senden“). Auswahl aus Katalogen über eine Suche, Neuanlage mit Namen direkt im Blatt.
+- **Heute** mit echten Daten: Check-in mit allen Feldern des Webs, Kennzahlen Tag/Nacht, Tages-Tags über der
+  Zeitleiste, Hinweise bei abweichender Uhr oder Zeitzone, Banner ohne Netz, Fehlerkarte statt leerer Seite.
+- **Mehr, Teil 1:** Verbindung mit Live-Status, Server-Version und Zeitzone, Darstellung (System/Hell/Dunkel, Sprache
+  ab Android 13), Gerät trennen (bei unerreichbarem Server: „Nur auf diesem Handy trennen“), Lizenzen.
+
+**Abweichungen vom Web fürs Handy:** Die Nacht wählt man als „Letzte Nacht / Diese Nacht“ (vorbelegt nach Uhrzeit;
+gespeichert wird wie im Web der Abend). Das Ende einer Reaktion hat ein Datum, damit auch Reaktionen über Mitternacht
+und mehrere Tage gehen. Eine unveränderte Uhrzeit behält ihre Sekunden. Uhrzeiten folgen der 12/24-Stunden-Einstellung
+des Handys.
 
 ## Wortwahl
 
@@ -83,8 +105,9 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 `app/src/test/.../ScreenshotTest.kt` (Robolectric, `sdk = 36`, Roborazzi) nimmt jede Ansicht auf in
 
 - hell / dunkel × Deutsch (`de-DE`) / Englisch (`en-GB`) × klein (360 × 640 dp) / groß (412 × 915 dp), 2× Dichte,
-- zusätzlich klein, hell, Deutsch mit 130 % Schrift,
-- lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %),
+- zusätzlich klein, hell, Deutsch mit 130 % und mit 200 % Schrift,
+- lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %, 200 %),
+- „Heute“ zusätzlich als ganze Seite (`today_full`, klein hell/de und dunkel/en),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)

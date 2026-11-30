@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ORDER = ["light_de_small", "light_en_small", "dark_de_small", "dark_en_small", "light_de_small_font130",
-         "light_de_large", "light_en_large", "dark_de_large", "dark_en_large"]
+         "light_de_small_font200", "light_de_large", "light_en_large", "dark_de_large", "dark_en_large"]
 WIDTH = 270  # one phone, in pixels
 GAP = 16
 LABEL = 28

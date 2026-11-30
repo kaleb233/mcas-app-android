@@ -8,8 +8,8 @@ import io.github.kaleb233.mcas.designsystem.theme.Tone
 import java.time.LocalDate
 import java.time.LocalTime
 
-// What the screens show. Phase 3b fills these from synthetic samples; from 3c on the view models build them from
-// the server's DTOs (core).
+// What the screens of phase 3c-2 show (history, reactions, emergency card); their designs were approved in 3b and
+// get their data then. Client-mode screens of 3c-1 take their state from their view models.
 
 /** The eight entry kinds of the journal with icon and colour family (as in the web app's timeline). */
 enum class EntryKind(val icon: ImageVector, val tone: Tone, @StringRes val label: Int) {
@@ -24,42 +24,6 @@ enum class EntryKind(val icon: ImageVector, val tone: Tone, @StringRes val label
     // Cyan instead of the web's pink: in the quick-add grid it would sit next to two other reds/pinks.
     Vitals(TablerIcons.Heartbeat, Tone.Cyan, R.string.kind_vitals),
 }
-
-data class TimelineItem(
-    val time: LocalTime,
-    val kind: EntryKind,
-    val title: String,
-    val details: String? = null,
-    val tone: Tone = kind.tone,
-)
-
-data class TodayState(
-    val date: LocalDate,
-    /** The current day (header leaves out the year within the current year; "next day" stops here). */
-    val today: LocalDate,
-    val energy: Int?,
-    val symptomFree: Boolean,
-    val weightMorningKg: Double?,
-    val sleepStart: LocalTime?,
-    val fluidsMl: Int,
-    val meals: Int,
-    val wakes: Int,
-    val timeline: List<TimelineItem>,
-    val offline: Boolean = false,
-)
-
-data class ContainerChoice(val name: String, val volumeMl: Int)
-
-data class DrinkState(val containers: List<ContainerChoice>, val selected: Int?, val volumeMl: String, val time: LocalTime, val note: String)
-
-/** One symptom chip: catalogue key (seed) or own name, organ system and the chosen severity (0 = not picked). */
-data class SymptomChoice(val seedKey: String?, val name: String?, val organSystem: String, val severity: Int)
-
-data class SymptomState(val choices: List<SymptomChoice>, val onset: LocalTime, val approximate: Boolean)
-
-data class SuspectChoice(val label: String, val hoursBefore: Int, val tone: Tone, val selected: Boolean, val flag: String? = null)
-
-data class ReactionDraftState(val start: LocalTime, val grade: Int, val suspects: List<SuspectChoice>)
 
 data class HistoryDay(val date: LocalDate, val energy: Int?, val reactions: Int)
 
@@ -107,20 +71,3 @@ data class EmergencyProfile(
     val asOf: LocalDate,
 )
 
-data class CatalogCounts(val foods: Int, val medications: Int, val tags: Int, val containers: Int, val symptoms: Int)
-
-data class MoreState(
-    val serverUrl: String,
-    val certificateChecked: Boolean,
-    val deviceName: String,
-    val version: String,
-    val catalogs: CatalogCounts,
-)
-
-data class PairState(
-    val https: Boolean,
-    val address: String,
-    val code: String,
-    val deviceName: String,
-    val skipCertificateCheck: Boolean,
-)

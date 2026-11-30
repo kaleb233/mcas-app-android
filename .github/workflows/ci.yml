@@ -64,12 +64,14 @@ jobs:
             echo "No preview key configured – the preview APK is signed with the debug key."
           fi
 
-      - name: Lint, unit and screenshot tests, preview APK
+      # :client is plain JVM: lint and testDebugUnitTest do not run its tests. Its integration tests start the server
+      # of the backend submodule (installDist, no Docker) – exactly the version this commit is built against.
+      - name: Lint, unit, screenshot and integration tests, preview APK
         env:
           MCAS_KEYSTORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
           MCAS_KEY_ALIAS: ${{ secrets.PREVIEW_KEY_ALIAS }}
           MCAS_KEY_PASSWORD: ${{ secrets.PREVIEW_KEY_PASSWORD }}
-        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug assemblePreview
+        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :client:integrationTest assemblePreview
 
       - name: Screenshot differences and reports
         if: failure()
@@ -80,6 +82,7 @@ jobs:
             app/build/outputs/roborazzi
             app/build/reports
             designsystem/build/reports
+            client/build/reports
           if-no-files-found: ignore
 
       - name: Preview APK
@@ -97,6 +100,62 @@ jobs:
           path: |
             ${{ steps.apk.outputs.name }}
             ${{ steps.apk.outputs.name }}.sha256
+
+  # The app talks to servers of other versions too: the published image shows early when the server people run
+  # (latest) and this app no longer fit together.
+  server-image:
+    name: Client against the published server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.init.gradle.kts <<'EOF'
+          val mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings {
+              pluginManagement.repositories.maven { url = uri(mirror) }
+              dependencyResolutionManagement.repositories.maven { url = uri(mirror) }
+          }
+          EOF
+
+      - name: Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.2" > /dev/null
+
+      - name: Start the server image
+        run: |
+          docker run -d --name mcas -p 8420:8420 -e MCAS_AUTO_BACKUPS=false ghcr.io/kaleb233/mcas-backend:latest
+          for i in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:8420/healthz > /dev/null && exit 0
+            sleep 1
+          done
+          docker logs mcas
+          exit 1
+
+      - name: Integration tests against the image
+        env:
+          MCAS_TEST_SERVER: http://127.0.0.1:8420
+        run: ./gradlew :client:integrationTest
+
+      - name: Server log
+        if: failure()
+        run: docker logs mcas
 
   release:
     name: Signed release

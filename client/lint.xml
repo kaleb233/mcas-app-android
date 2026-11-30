@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  "Do not check the certificate" (RemoteApi.AcceptAnyTrustManager) accepts any certificate of the paired address:
+  the person's own choice for self-signed home servers (ADR 0017), installed only when they switch it on. It is the
+  only trust manager of this module; lint checks the app and its other modules as usual.
+-->
+<lint>
+    <issue id="TrustAllX509TrustManager" severity="ignore" />
+    <issue id="CustomX509TrustManager" severity="ignore" />
+</lint>
