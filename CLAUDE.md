@@ -148,5 +148,5 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 
 - [x] 3b – Gerüst, CI, Design-System, Muster-Ansichten, Screenshot-Matrix (kaleb233/mcas-app-android#1)
 - [x] 3c-1 – Client-Modus: Verbinden und Erfassen (kaleb233/mcas-app-android#2, Server mit API-Revision 2)
-- [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis
+- [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
 - [ ] 3d – Standalone (Planung nach dem Handy-Test des Client-Modus)
