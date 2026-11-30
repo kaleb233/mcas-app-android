@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.ui
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -30,8 +31,16 @@ fun formatDateShort(date: LocalDate, locale: Locale): String = formatSkeleton(da
 fun formatDate(date: LocalDate, locale: Locale): String =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
 
-/** 24-hour clock for now; phase 3c follows the phone's 12/24-hour setting. */
-fun formatTime(time: LocalTime): String = DateTimeFormatter.ofPattern("HH:mm").format(time)
+/** Whether the phone shows times on a 24-hour clock (its own setting, not the language's habit). */
+val LocalClock24 = staticCompositionLocalOf { true }
+
+fun formatTime(time: LocalTime, is24: Boolean = true, locale: Locale = Locale.ROOT): String =
+    if (is24) DateTimeFormatter.ofPattern("HH:mm").format(time) else DateTimeFormatter.ofPattern("h:mm a", locale).format(time)
+
+/** A time as the phone shows it (12 or 24 hours). */
+@Composable
+@ReadOnlyComposable
+fun timeText(time: LocalTime): String = formatTime(time, LocalClock24.current, currentLocale)
 
 fun formatMonth(year: Int, month: Int, locale: Locale): String =
     formatSkeleton(LocalDate.of(year, month, 1), "LLLLy", locale).replaceFirstChar { it.titlecase(locale) }

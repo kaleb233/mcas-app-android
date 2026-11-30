@@ -2,6 +2,7 @@ package io.github.kaleb233.mcas.ui.screens
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -12,16 +13,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import com.mcas.core.NightTime
+import com.mcas.core.Rules
+import com.mcas.core.api.DailyLogDto
+import com.mcas.core.api.Protocol.DailyLogFields
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
+import io.github.kaleb233.mcas.designsystem.component.ChipGroup
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.DateSwitcher
 import io.github.kaleb233.mcas.designsystem.component.EmptyState
@@ -29,95 +41,139 @@ import io.github.kaleb233.mcas.designsystem.component.EnergyPicker
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
 import io.github.kaleb233.mcas.designsystem.component.LabeledField
 import io.github.kaleb233.mcas.designsystem.component.McasCard
-import io.github.kaleb233.mcas.designsystem.component.PickerField
+import io.github.kaleb233.mcas.designsystem.component.Notice
 import io.github.kaleb233.mcas.designsystem.component.QuickAddTile
+import io.github.kaleb233.mcas.designsystem.component.SgPicker
 import io.github.kaleb233.mcas.designsystem.component.StatTile
+import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.component.TimelineRow
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
+import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.EntryKind
-import io.github.kaleb233.mcas.ui.TodayState
+import io.github.kaleb233.mcas.ui.LocalClock24
+import io.github.kaleb233.mcas.ui.components.DatePickerDialog
 import io.github.kaleb233.mcas.ui.currentLocale
 import io.github.kaleb233.mcas.ui.energyLabel
+import io.github.kaleb233.mcas.ui.entry.TimeField
+import io.github.kaleb233.mcas.ui.entry.parseDecimal
 import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
-import io.github.kaleb233.mcas.ui.formatTime
+import io.github.kaleb233.mcas.ui.problemText
+import io.github.kaleb233.mcas.ui.timeText
+import io.github.kaleb233.mcas.ui.today.TodayData
+import io.github.kaleb233.mcas.ui.today.dayStats
+import io.github.kaleb233.mcas.ui.today.timeline
+import io.github.kaleb233.mcas.ui.today.untimedTags
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.contentOrNull
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** What the Today screen can do. */
+data class TodayActions(
+    val previousDay: () -> Unit = {},
+    val nextDay: () -> Unit = {},
+    val pickDate: (LocalDate) -> Unit = {},
+    val add: (EntryKind) -> Unit = {},
+    val open: (EntryKind, String) -> Unit = { _, _ -> },
+    val checkIn: (String, JsonElement) -> Unit = { _, _ -> },
+    val retry: () -> Unit = {},
+)
 
 /** The journal of one day: switch the day, log, check in, see the timeline (web: Tagebuch). */
 @Composable
 fun TodayScreen(
-    state: TodayState,
+    data: TodayData,
     modifier: Modifier = Modifier,
     scroll: ScrollState = rememberScrollState(),
-    onQuickAdd: (EntryKind) -> Unit = {},
-    onEmergencyCard: () -> Unit = {},
+    zone: ZoneId = ZoneId.systemDefault(),
+    actions: TodayActions = TodayActions(),
 ) {
     val locale = currentLocale
+    val res = LocalResources.current
+    var pickingDate by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (state.offline) ConnectionBanner(stringResource(R.string.offline_banner), action = stringResource(R.string.action_retry))
+        when {
+            !data.online -> ConnectionBanner(stringResource(R.string.offline_banner), action = stringResource(R.string.action_retry), onAction = actions.retry)
+            data.problem != null && data.day != null ->
+                ConnectionBanner(problemText(data.problem, res).title, action = stringResource(R.string.action_retry), onAction = actions.retry)
+        }
         Column(
             Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DateSwitcher(
-                    date = formatDayHeader(state.date, state.today, locale),
-                    todayLabel = if (state.date == state.today) stringResource(R.string.label_today) else null,
-                    onPrevious = {},
-                    onNext = {},
-                    modifier = Modifier.weight(1f),
-                    nextEnabled = state.date < state.today,
-                    previousLabel = stringResource(R.string.action_previous_day),
-                    nextLabel = stringResource(R.string.action_next_day),
-                )
-                IconButton(onEmergencyCard) { Icon(TablerIcons.Id, stringResource(R.string.card_title)) }
-            }
-            QuickAddGrid(onQuickAdd)
-            McasCard {
-                CardTitle(stringResource(R.string.checkin_title))
-                FieldLabel(stringResource(R.string.checkin_energy))
-                EnergyPicker(state.energy, {})
-                state.energy?.let {
-                    Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                SwitchRow(
-                    stringResource(R.string.checkin_symptom_free),
-                    state.symptomFree,
-                    {},
-                    description = stringResource(R.string.checkin_symptom_free_hint),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    LabeledField(
-                        stringResource(R.string.checkin_weight_morning),
-                        state.weightMorningKg?.let { formatDecimal(it, locale) }.orEmpty(),
-                        {},
-                        Modifier.weight(1f),
-                        suffix = "kg",
-                        number = true,
-                    )
-                    PickerField(
-                        stringResource(R.string.checkin_sleep_start),
-                        state.sleepStart?.let(::formatTime) ?: "–",
-                        {},
-                        Modifier.weight(1f),
-                        icon = TablerIcons.Clock,
-                    )
+            DateSwitcher(
+                date = formatDayHeader(data.date, data.today, locale),
+                todayLabel = if (data.date == data.today) stringResource(R.string.label_today) else null,
+                onPrevious = actions.previousDay,
+                onNext = actions.nextDay,
+                nextEnabled = data.date < data.today,
+                previousLabel = stringResource(R.string.action_previous_day),
+                nextLabel = stringResource(R.string.action_next_day),
+                onDateClick = { pickingDate = true },
+            )
+            if (pickingDate) DatePickerDialog(data.date, data.today, { pickingDate = false }) { picked -> pickingDate = false; actions.pickDate(picked) }
+            data.status?.let { status ->
+                if (status.clockOff) Notice(stringResource(R.string.hint_clock_title), Tone.Yellow, TablerIcons.Clock, text = stringResource(R.string.hint_clock_text))
+                if (status.zoneDiffers) {
+                    Notice(stringResource(R.string.hint_zone_title), Tone.Blue, TablerIcons.InfoCircle, text = stringResource(R.string.hint_zone_text, status.info.timeZone, status.phoneZone))
                 }
             }
+            QuickAddGrid(actions.add)
+            val day = data.day
+            if (day == null) {
+                if (data.problem != null) {
+                    val text = problemText(data.problem, res, offline = !data.online)
+                    Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
+                } else {
+                    Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                return@Column
+            }
+            CheckInCard(data, zone, actions.checkIn)
+            val stats = dayStats(day)
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                StatTile(stringResource(R.string.day_fluids), stringResource(R.string.unit_ml, formatInt(state.fluidsMl, locale)), Modifier.weight(1f).fillMaxHeight())
-                StatTile(stringResource(R.string.day_meals), formatInt(state.meals, locale), Modifier.weight(1f).fillMaxHeight())
-                StatTile(stringResource(R.string.day_wakes), "${state.wakes}×", Modifier.weight(1f).fillMaxHeight())
+                StatTile(
+                    stringResource(R.string.day_fluids),
+                    stringResource(R.string.unit_ml, formatInt(stats.fluidDayMl + stats.fluidNightMl, locale)),
+                    Modifier.weight(1f).fillMaxHeight(),
+                    hint = stringResource(R.string.day_fluids_split, formatInt(stats.fluidDayMl, locale), formatInt(stats.fluidNightMl, locale)),
+                )
+                StatTile(stringResource(R.string.day_meals), formatInt(stats.meals, locale), Modifier.weight(1f).fillMaxHeight())
+                StatTile(stringResource(R.string.day_wakes), "${stats.wakes}×", Modifier.weight(1f).fillMaxHeight())
             }
             McasCard {
-                CardTitle(stringResource(R.string.timeline_title))
-                if (state.timeline.isEmpty()) {
+                CardTitle(stringResource(R.string.timeline_title)) {
+                    if (data.live == LiveState.Live) StatusBadge(stringResource(R.string.live_badge), Tone.Green, icon = TablerIcons.CircleCheck)
+                }
+                val untimed = untimedTags(day, data.catalog)
+                if (untimed.isNotEmpty()) {
+                    FieldLabel(stringResource(R.string.timeline_untimed_tags))
+                    ChipGroup {
+                        for (tag in untimed) {
+                            StatusBadge(tag.name, tag.tone, modifier = Modifier.clickable(role = Role.Button) { actions.open(EntryKind.Tag, tag.id) })
+                        }
+                    }
+                }
+                val items = timeline(day, data.catalog, zone, res, locale, LocalClock24.current)
+                if (items.isEmpty() && untimed.isEmpty()) {
                     EmptyState(TablerIcons.Book2, stringResource(R.string.timeline_empty))
                 } else {
-                    for (item in state.timeline) {
-                        TimelineRow(formatTime(item.time), item.kind.icon, item.tone, item.title, details = item.details)
+                    for (item in items) {
+                        TimelineRow(
+                            timeText(item.at.toLocalTime()), item.kind.icon, item.tone, item.title, details = item.details,
+                            modifier = if (item.id != null) Modifier.clickable(role = Role.Button) { actions.open(item.kind, item.id) } else Modifier,
+                        )
                     }
                 }
             }
@@ -125,11 +181,12 @@ fun TodayScreen(
     }
 }
 
-/** All eight kinds, four per row; labels may wrap so large fonts never cut them off. */
+/** All eight kinds, four per row – two with a very large font, so no label is cut off. */
 @Composable
 private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
+    val perRow = if (LocalDensity.current.fontScale >= 1.5f) 2 else 4
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        for (row in EntryKind.entries.chunked(4)) {
+        for (row in EntryKind.entries.chunked(perRow)) {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 for (kind in row) {
                     QuickAddTile(stringResource(kind.label), kind.icon, kind.tone, { onQuickAdd(kind) }, Modifier.weight(1f).fillMaxHeight())
@@ -137,4 +194,97 @@ private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The check-in as in the web app: every field saves on its own (PATCH); text fields when the person leaves them, and
+ * a field being typed in is never overwritten by an update from elsewhere.
+ */
+@Composable
+private fun CheckInCard(data: TodayData, zone: ZoneId, save: (String, JsonElement) -> Unit) {
+    val locale = currentLocale
+    val log: DailyLogDto? = data.day?.dailyLog
+    val pending = data.pendingCheckIn
+    fun shown(field: String): JsonElement? = pending[field]
+    val energy = shown(DailyLogFields.ENERGY_LEVEL)?.let { (it as? JsonPrimitive)?.intOrNull } ?: if (DailyLogFields.ENERGY_LEVEL in pending) null else log?.energyLevel
+    val symptomFree = shown(DailyLogFields.SYMPTOM_FREE)?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: if (DailyLogFields.SYMPTOM_FREE in pending) null else log?.symptomFree
+    val sg = shown(DailyLogFields.URIN_SG)?.let { (it as? JsonPrimitive)?.doubleOrNull } ?: if (DailyLogFields.URIN_SG in pending) null else log?.urinSG
+    val sleep = shown(DailyLogFields.SLEEP_START_TIME)?.let { (it as? JsonPrimitive)?.longOrNull } ?: if (DailyLogFields.SLEEP_START_TIME in pending) null else log?.sleepStartTime
+    McasCard {
+        CardTitle(stringResource(R.string.checkin_title)) {
+            if (pending.isNotEmpty()) Text("…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        data.checkInProblem?.let { problem ->
+            val text = problemText(problem, LocalResources.current)
+            Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
+        }
+        FieldLabel(stringResource(R.string.checkin_energy))
+        EnergyPicker(energy, { value -> save(DailyLogFields.ENERGY_LEVEL, value?.let(::JsonPrimitive) ?: JsonNull) })
+        energy?.let {
+            Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SwitchRow(
+            stringResource(R.string.checkin_symptom_free),
+            symptomFree == true,
+            // Off means "not said", not "had symptoms": the field goes back to empty (as in the web app).
+            { checked -> save(DailyLogFields.SYMPTOM_FREE, if (checked) JsonPrimitive(true) else JsonNull) },
+            description = stringResource(R.string.checkin_symptom_free_hint),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            CommitField(
+                stringResource(R.string.checkin_weight_morning), log?.weightMorningKg?.let { formatDecimal(it, locale) }.orEmpty(), Modifier.weight(1f), suffix = "kg",
+            ) { text -> save(DailyLogFields.WEIGHT_MORNING_KG, decimalOrNull(text, Rules.WEIGHT_KG)) }
+            CommitField(
+                stringResource(R.string.checkin_weight_evening), log?.weightEveningKg?.let { formatDecimal(it, locale) }.orEmpty(), Modifier.weight(1f), suffix = "kg",
+            ) { text -> save(DailyLogFields.WEIGHT_EVENING_KG, decimalOrNull(text, Rules.WEIGHT_KG)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            TimeField(
+                stringResource(R.string.checkin_sleep_start),
+                sleep?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() },
+                enabled = true,
+                // The sleep start of the evening: times after midnight lie on the next day (core NightTime).
+                onPick = { picked -> save(DailyLogFields.SLEEP_START_TIME, JsonPrimitive(NightTime.timestamp(data.date, picked, zone))) },
+                modifier = Modifier.weight(1f),
+            )
+            CommitField(stringResource(R.string.checkin_urine_volume), log?.urinVolumeMl?.toString().orEmpty(), Modifier.weight(1f), suffix = "ml", integer = true) { text ->
+                save(DailyLogFields.URIN_VOLUME_ML, text.trim().toLongOrNull()?.takeIf { it in Rules.URINE_VOLUME_ML }?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        }
+        FieldLabel(stringResource(R.string.checkin_urine_sg))
+        SgPicker(sg, { value -> save(DailyLogFields.URIN_SG, value?.let(::JsonPrimitive) ?: JsonNull) }, format = { formatDecimal(it, locale, digits = 3) })
+        CommitField(
+            stringResource(R.string.checkin_day_note), (shown(DailyLogFields.COMMENT) as? JsonPrimitive)?.contentOrNull ?: log?.comment.orEmpty(), singleLine = false,
+        ) { text -> save(DailyLogFields.COMMENT, text.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull) }
+    }
+}
+
+private fun decimalOrNull(text: String, range: ClosedFloatingPointRange<Double>): JsonElement =
+    parseDecimal(text)?.takeIf { it in range }?.let(::JsonPrimitive) ?: JsonNull
+
+/**
+ * A text field that saves when the person leaves it (or presses done) and only then; while it has the focus, a new
+ * value from the server does not replace what is being typed.
+ */
+@Composable
+private fun CommitField(
+    label: String,
+    serverValue: String,
+    modifier: Modifier = Modifier,
+    suffix: String? = null,
+    integer: Boolean = false,
+    singleLine: Boolean = true,
+    onCommit: (String) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(serverValue) }
+    LaunchedEffect(serverValue) { if (!focused) text = serverValue }
+    LabeledField(
+        label, text, { text = it }, modifier, suffix = suffix, number = !integer && singleLine, integer = integer, singleLine = singleLine,
+        minLines = if (singleLine) 1 else 2,
+        onFocusChange = { now ->
+            if (focused && !now && text != serverValue) onCommit(text)
+            focused = now
+        },
+    )
 }

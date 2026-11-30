@@ -1,0 +1,445 @@
+package io.github.kaleb233.mcas.ui.entry
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mcas.core.api.CatalogDto
+import com.mcas.core.api.Crud
+import com.mcas.core.api.DayDetailDto
+import com.mcas.core.api.DayTagInput
+import com.mcas.core.api.DrinkInput
+import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EpisodeDto
+import com.mcas.core.api.EpisodeInput
+import com.mcas.core.api.FoodDto
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.McasJson
+import com.mcas.core.api.MealInput
+import com.mcas.core.api.MedicationDefDto
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.MedicationEntryInput
+import com.mcas.core.api.NightEntryInput
+import com.mcas.core.api.SymptomEntryInput
+import com.mcas.core.api.TagDto
+import com.mcas.core.api.TagInput
+import com.mcas.core.api.TimelineDto
+import com.mcas.core.api.VitalInput
+import io.github.kaleb233.mcas.AppGraph
+import io.github.kaleb233.mcas.Notice
+import io.github.kaleb233.mcas.client.McasApi
+import io.github.kaleb233.mcas.client.McasException
+import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.client.get
+import io.github.kaleb233.mcas.data.RowResult
+import io.github.kaleb233.mcas.data.RowSave
+import io.github.kaleb233.mcas.data.RowState
+import io.github.kaleb233.mcas.data.sendRow
+import io.github.kaleb233.mcas.ui.EntryKind
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A food or tag from the 24 hours before a reaction, offered as suspect (never chosen by the app itself). */
+data class SuspectOption(val id: String, val isFood: Boolean, val hoursBefore: Int)
+
+data class EntryUiState(
+    val kind: EntryKind,
+    val date: LocalDate,
+    val today: LocalDate,
+    val editing: Boolean,
+    val draft: Draft? = null,
+    val catalog: CatalogDto? = null,
+    /** Loading the entry to edit failed. */
+    val loadProblem: Problem? = null,
+    val saving: Boolean = false,
+    /** A row was sent without an answer: only the same data may go out again ("send again"). */
+    val unknown: Boolean = false,
+    val problem: Problem? = null,
+    val issues: Set<Issue> = emptySet(),
+    /** Keys of rows already saved in a multi-row save (they cannot change any more). */
+    val savedKeys: Set<String> = emptySet(),
+    val suspects: List<SuspectOption> = emptyList(),
+    /** Reactions of the day, for "part of reaction" on a symptom. */
+    val episodes: List<EpisodeDto> = emptyList(),
+    val confirmingDelete: Boolean = false,
+    val done: Boolean = false,
+) {
+    val locked: Boolean get() = saving || unknown
+}
+
+/**
+ * One entry sheet: creates, edits or deletes an entry of [kind] safely (ADR 0018). Draft and row states live in the
+ * [SavedStateHandle]; requests run in the app's scope, so leaving the sheet never cuts a save off.
+ */
+class EntryViewModel(
+    private val graph: AppGraph,
+    private val handle: SavedStateHandle,
+    val kind: EntryKind,
+    private val date: LocalDate,
+    private val entryId: String?,
+) : ViewModel() {
+    private val zone: ZoneId get() = graph.zone()
+    private val api: McasApi? get() = graph.session.connection?.api
+    private val today = Instant.ofEpochMilli(graph.clock()).atZone(zone).toLocalDate()
+
+    private val _state = MutableStateFlow(EntryUiState(kind, date, today, editing = entryId != null))
+    val state: StateFlow<EntryUiState> = _state.asStateFlow()
+
+    /** When the sheet opened: the creation time of every new row it saves. */
+    private val openedAt: Long = handle[OPENED_AT] ?: graph.clock().also { handle[OPENED_AT] = it }
+    private var rows: Map<String, RowSave> =
+        handle.get<String>(ROWS)?.let { McasJson.decodeFromString(ListSerializer(RowSave.serializer()), it).associateBy(RowSave::key) }.orEmpty()
+    private var baseRev: Long? = handle[BASE_REV]
+    private var suspectsJob: Job? = null
+
+    init {
+        val saved = handle.get<String>(DRAFT)?.let { McasJson.decodeFromString(Draft.serializer(), it) }
+        _state.update {
+            it.copy(
+                draft = saved,
+                unknown = rows.values.any { row -> row.state == RowState.Unknown },
+                savedKeys = rows.values.filter { row -> row.state == RowState.Done }.map(RowSave::key).toSet(),
+            )
+        }
+        viewModelScope.launch { graph.session.connection?.catalog?.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
+        viewModelScope.launch { start(saved) }
+    }
+
+    private suspend fun start(saved: Draft?) {
+        val needsDay = saved == null && entryId != null || kind == EntryKind.Symptom
+        val day = if (needsDay) loadDay() ?: return else null
+        if (day != null) _state.update { it.copy(episodes = day.episodes) }
+        val draft = saved ?: if (entryId != null) {
+            val found = day?.let(::existing) ?: run {
+                _state.update { it.copy(loadProblem = Problem.Server(404, "not_found")) }
+                return
+            }
+            found
+        } else {
+            fresh()
+        }
+        if (saved == null) setDraft(draft)
+        if (draft is ReactionDraft) loadSuspects(draft)
+    }
+
+    private suspend fun loadDay(): DayDetailDto? {
+        val api = api ?: return null
+        return try {
+            api.get(Endpoints.day, path = mapOf("date" to date.toString()))
+        } catch (e: McasException) {
+            _state.update { it.copy(loadProblem = e.problem) }
+            null
+        }
+    }
+
+    /** The entry to edit as a draft (and its rev, the base of the change). */
+    private fun existing(day: DayDetailDto): Draft? {
+        val id = entryId ?: return null
+        val noon = EntryTime(date.toString(), "12:00")
+        val (draft, rev) = when (kind) {
+            EntryKind.Drink -> day.drinks.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Meal -> day.meals.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Medication -> day.medications.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Tag -> day.dayTags.firstOrNull { it.id == id }?.let { it.toDraft(zone, noon) to it.rev }
+            EntryKind.Night -> day.nightEntries.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Symptom -> day.symptoms.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Reaction -> day.episodes.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+            EntryKind.Vitals -> day.vitals.firstOrNull { it.id == id }?.let { it.toDraft(zone) to it.rev }
+        } ?: return null
+        baseRev = rev
+        handle[BASE_REV] = rev
+        return draft
+    }
+
+    private suspend fun fresh(): Draft {
+        val time = EntryTime.default(date, openedAt, zone)
+        return when (kind) {
+            EntryKind.Drink -> DrinkDraft(time)
+            EntryKind.Meal -> MealDraft(time)
+            EntryKind.Medication -> MedicationDraft(time)
+            EntryKind.Tag -> TagDraft(time)
+            EntryKind.Night -> {
+                // In the morning a wake-up is mostly about the night that just ended (whose evening was yesterday).
+                val morning = date == today && Instant.ofEpochMilli(openedAt).atZone(zone).hour < 12
+                NightDraft(evening = (if (morning) date.minusDays(1) else date).toString())
+            }
+            EntryKind.Symptom -> SymptomDraft(time)
+            EntryKind.Reaction -> ReactionDraft(time)
+            EntryKind.Vitals -> VitalDraft(time, position = graph.settings.settings.first().vitalPosition)
+        }
+    }
+
+    /** Takes the person's change; nothing changes while a row's outcome is unknown. */
+    fun edit(change: (Draft) -> Draft) {
+        val current = _state.value
+        if (current.locked) return
+        val draft = current.draft ?: return
+        val next = change(draft)
+        setDraft(next)
+        _state.update { it.copy(issues = emptySet(), problem = null, confirmingDelete = false) }
+        if (next is ReactionDraft && draft is ReactionDraft && next.start != draft.start) loadSuspects(next)
+    }
+
+    private fun setDraft(draft: Draft) {
+        handle[DRAFT] = McasJson.encodeToString(Draft.serializer(), draft)
+        _state.update { it.copy(draft = draft) }
+    }
+
+    private fun persist(row: RowSave) {
+        rows = rows + (row.key to row)
+        handle[ROWS] = McasJson.encodeToString(ListSerializer(RowSave.serializer()), rows.values.toList())
+        _state.update {
+            it.copy(
+                unknown = rows.values.any { r -> r.state == RowState.Unknown },
+                savedKeys = rows.values.filter { r -> r.state == RowState.Done }.map(RowSave::key).toSet(),
+            )
+        }
+    }
+
+    /**
+     * The row for [key]: known rows keep id and creation time; a change that was refused clearly gets the time of
+     * this attempt as its edit time, an unknown one keeps everything (it is resent unchanged).
+     */
+    private fun row(key: String, id: String? = null): RowSave {
+        val known = rows[key] ?: return RowSave(key = key, id = id ?: com.mcas.core.Ids.newId(), createdAt = openedAt, editedAt = if (id != null) graph.clock() else null)
+        return if (known.state == RowState.Pending && known.editedAt != null) known.copy(editedAt = graph.clock()) else known
+    }
+
+    fun save() {
+        val draft = _state.value.draft ?: return
+        if (_state.value.saving) return
+        val issues = try {
+            validate(draft)
+            emptySet()
+        } catch (e: Invalid) {
+            e.issues
+        }
+        if (issues.isNotEmpty() && !_state.value.unknown) {
+            _state.update { it.copy(issues = issues) }
+            return
+        }
+        val api = api ?: return
+        _state.update { it.copy(saving = true, problem = null) }
+        graph.appScope.launch {
+            val outcome = if (entryId == null) createAll(api, draft) else updateOne(api, draft, entryId)
+            finish(outcome)
+        }
+    }
+
+    fun delete() {
+        val id = entryId ?: return
+        if (!_state.value.confirmingDelete) {
+            _state.update { it.copy(confirmingDelete = true) }
+            return
+        }
+        val api = api ?: return
+        val crud = crud(kind)
+        _state.update { it.copy(saving = true, problem = null) }
+        graph.appScope.launch {
+            val row = row(DELETE, id)
+            val result = sendRow(
+                api, row, crud.delete, Unit.serializer(), { }, ::persist,
+                path = mapOf("id" to id), query = mapOf("baseRev" to (baseRev ?: 0).toString()),
+            )
+            finish(
+                when (result) {
+                    is RowResult.Saved -> Outcome.Done(Notice.Deleted(result.answer.conflicts))
+                    RowResult.Gone -> Outcome.Done(Notice.Deleted())
+                    is RowResult.Unknown -> Outcome.Stopped(result.problem)
+                    is RowResult.Failed -> Outcome.Stopped(result.problem)
+                },
+            )
+        }
+    }
+
+    fun cancelDelete() = _state.update { it.copy(confirmingDelete = false) }
+
+    private sealed interface Outcome {
+        data class Done(val notice: Notice) : Outcome
+
+        data class Stopped(val problem: Problem) : Outcome
+    }
+
+    private fun finish(outcome: Outcome) {
+        when (outcome) {
+            is Outcome.Done -> {
+                graph.notify(outcome.notice)
+                _state.update { it.copy(saving = false, done = true) }
+            }
+            is Outcome.Stopped -> {
+                // The sheet may be closed already; then the person still learns that it was not saved.
+                if (_state.value.done) graph.notify(Notice.Failed(outcome.problem))
+                _state.update { it.copy(saving = false, problem = outcome.problem) }
+            }
+        }
+    }
+
+    /** Sheet closed by the person: a save still running goes on in the app scope and reports back. */
+    fun close() = _state.update { it.copy(done = true) }
+
+    private fun validate(draft: Draft) {
+        val identity = Identity()
+        when (draft) {
+            is DrinkDraft -> draft.input(date, zone, identity)
+            is MealDraft -> draft.input(date, zone, identity)
+            is MedicationDraft -> draft.input(date, zone, identity)
+            is TagDraft -> draft.validate()
+            is NightDraft -> draft.input(zone, identity)
+            is SymptomDraft -> draft.validate()
+            is ReactionDraft -> draft.input(date, zone, identity)
+            is VitalDraft -> draft.input(date, zone, identity)
+        }
+    }
+
+    private suspend fun createAll(api: McasApi, draft: Draft): Outcome {
+        val keys = when (draft) {
+            is TagDraft -> draft.tagIds
+            is SymptomDraft -> draft.picked.filter { it.value > 0 }.keys.toList()
+            else -> listOf(MAIN)
+        } + rows.values.filter { it.state == RowState.Unknown && it.key != DELETE }.map(RowSave::key)
+        for (key in keys.distinct()) {
+            val row = row(key)
+            if (row.state == RowState.Done) continue
+            val identity = Identity(id = row.id, createdAt = row.createdAt)
+            val result = when (draft) {
+                is DrinkDraft -> sendRow(api, row, Endpoints.drinks.create, DrinkInput.serializer(), { draft.input(date, zone, identity) }, ::persist)
+                is MealDraft -> sendRow(api, row, Endpoints.meals.create, MealInput.serializer(), { draft.input(date, zone, identity) }, ::persist)
+                is MedicationDraft ->
+                    sendRow(api, row, Endpoints.medicationEntries.create, MedicationEntryInput.serializer(), { draft.input(date, zone, identity) }, ::persist)
+                is TagDraft -> sendRow(api, row, Endpoints.dayTags.create, DayTagInput.serializer(), { draft.input(key, date, zone, identity) }, ::persist)
+                is NightDraft -> sendRow(api, row, Endpoints.nightEntries.create, NightEntryInput.serializer(), { draft.input(zone, identity) }, ::persist)
+                is SymptomDraft ->
+                    sendRow(api, row, Endpoints.symptomEntries.create, SymptomEntryInput.serializer(), { draft.input(key, date, zone, identity) }, ::persist)
+                is ReactionDraft -> sendRow(api, row, Endpoints.episodes.create, EpisodeInput.serializer(), { draft.input(date, zone, identity) }, ::persist)
+                is VitalDraft -> sendRow(api, row, Endpoints.vitals.create, VitalInput.serializer(), { draft.input(date, zone, identity) }, ::persist)
+            }
+            when (result) {
+                is RowResult.Saved, RowResult.Gone -> Unit
+                is RowResult.Unknown -> return Outcome.Stopped(result.problem)
+                is RowResult.Failed -> return Outcome.Stopped(result.problem)
+            }
+        }
+        if (draft is VitalDraft) graph.settings.setVitalPosition(draft.position)
+        return Outcome.Done(Notice.Saved())
+    }
+
+    private suspend fun updateOne(api: McasApi, draft: Draft, id: String): Outcome {
+        val row = row(MAIN, id)
+        val identity = Identity(baseRev = baseRev)
+        val path = mapOf("id" to id)
+        val result = when (draft) {
+            is DrinkDraft -> sendRow(api, row, Endpoints.drinks.update, DrinkInput.serializer(), { draft.input(date, zone, identity) }, ::persist, path)
+            is MealDraft -> sendRow(api, row, Endpoints.meals.update, MealInput.serializer(), { draft.input(date, zone, identity) }, ::persist, path)
+            is MedicationDraft ->
+                sendRow(api, row, Endpoints.medicationEntries.update, MedicationEntryInput.serializer(), { draft.input(date, zone, identity) }, ::persist, path)
+            is TagDraft ->
+                sendRow(api, row, Endpoints.dayTags.update, DayTagInput.serializer(), { draft.input(draft.tagIds.first(), date, zone, identity) }, ::persist, path)
+            is NightDraft -> sendRow(api, row, Endpoints.nightEntries.update, NightEntryInput.serializer(), { draft.input(zone, identity) }, ::persist, path)
+            is SymptomDraft -> sendRow(
+                api, row, Endpoints.symptomEntries.update, SymptomEntryInput.serializer(),
+                { draft.input(draft.picked.keys.first(), date, zone, identity) }, ::persist, path,
+            )
+            is ReactionDraft -> sendRow(api, row, Endpoints.episodes.update, EpisodeInput.serializer(), { draft.input(date, zone, identity) }, ::persist, path)
+            is VitalDraft -> sendRow(api, row, Endpoints.vitals.update, VitalInput.serializer(), { draft.input(date, zone, identity) }, ::persist, path)
+        }
+        return when (result) {
+            is RowResult.Saved -> Outcome.Done(Notice.Saved(result.answer.conflicts))
+            RowResult.Gone -> Outcome.Done(Notice.GoneMeanwhile)
+            is RowResult.Unknown -> Outcome.Stopped(result.problem)
+            is RowResult.Failed -> Outcome.Stopped(result.problem)
+        }
+    }
+
+    // ---- New catalogue entries right from the sheet (details later in the catalogues) ----------------------
+
+    fun createFood(name: String) = createCatalogItem("food", name, Endpoints.foods, FoodInput.serializer(), { id, at -> FoodInput(name.trim(), id = id, createdAt = at) }) { food: FoodDto ->
+        graph.session.connection?.updateCatalog { it.copy(foods = it.foods + food) }
+        edit { draft -> if (draft is MealDraft) draft.copy(foodIds = draft.foodIds + food.id) else draft }
+    }
+
+    fun createTag(name: String) = createCatalogItem("tag", name, Endpoints.tags, TagInput.serializer(), { id, at -> TagInput(name.trim(), id = id, createdAt = at) }) { tag: TagDto ->
+        graph.session.connection?.updateCatalog { it.copy(tags = it.tags + tag) }
+        edit { draft -> if (draft is TagDraft) draft.copy(tagIds = draft.tagIds + tag.id) else draft }
+    }
+
+    fun createMedication(name: String) =
+        createCatalogItem("medication", name, Endpoints.medications, MedicationDefInput.serializer(), { id, at -> MedicationDefInput(name.trim(), id = id, createdAt = at) }) {
+            medication: MedicationDefDto ->
+            graph.session.connection?.updateCatalog { it.copy(medications = it.medications + medication) }
+            edit { draft -> if (draft is MedicationDraft) draft.copy(medicationId = medication.id) else draft }
+        }
+
+    private fun <I, D> createCatalogItem(type: String, name: String, crud: Crud<I, D>, serializer: KSerializer<I>, input: (String, Long) -> I, added: (D) -> Unit) {
+        if (name.isBlank() || _state.value.locked) return
+        val api = api ?: return
+        val row = row("$type:${name.trim().lowercase()}")
+        _state.update { it.copy(saving = true, problem = null) }
+        viewModelScope.launch {
+            val result = sendRow(api, row, crud.create, serializer, { input(row.id, row.createdAt) }, ::persist)
+            _state.update { it.copy(saving = false) }
+            when (result) {
+                is RowResult.Saved -> added(result.answer.value)
+                RowResult.Gone -> Unit
+                is RowResult.Unknown -> _state.update { it.copy(problem = result.problem) }
+                is RowResult.Failed -> _state.update { it.copy(problem = result.problem) }
+            }
+        }
+    }
+
+    /** Foods and tags of the 24 hours before the start, as the web app offers them (tags of category symptom excluded). */
+    private fun loadSuspects(draft: ReactionDraft) {
+        val api = api ?: return
+        suspectsJob?.cancel()
+        suspectsJob = viewModelScope.launch {
+            delay(300)
+            val start = draft.start.timestamp(zone)
+            val timeline: TimelineDto = try {
+                api.get(Endpoints.timeline, query = mapOf("from" to (start - DAY_MS).toString(), "to" to start.toString()))
+            } catch (e: McasException) {
+                return@launch
+            }
+            val tags = _state.value.catalog?.tags?.associateBy(TagDto::id).orEmpty()
+            fun hours(at: Long) = ((start - at) / HOUR_MS).toInt().coerceAtLeast(0)
+            val foods = timeline.meals.sortedByDescending { it.timestamp }.flatMap { meal -> meal.foodIds.map { it to hours(meal.timestamp) } }
+                .distinctBy { it.first }.map { (id, h) -> SuspectOption(id, isFood = true, hoursBefore = h) }
+            val dayTags = timeline.dayTags.filter { tags[it.tagId]?.category != "SYMPTOM" }
+                .sortedByDescending { it.timestamp ?: 0 }
+                .distinctBy { it.tagId }
+                .map { SuspectOption(it.tagId, isFood = false, hoursBefore = it.timestamp?.let(::hours) ?: 0) }
+            _state.update { it.copy(suspects = foods + dayTags) }
+        }
+    }
+
+    companion object {
+        private const val DRAFT = "draft"
+        private const val ROWS = "rows"
+        private const val BASE_REV = "baseRev"
+        private const val OPENED_AT = "openedAt"
+        private const val MAIN = "main"
+        private const val DELETE = "delete"
+        private const val HOUR_MS = 3_600_000L
+        private const val DAY_MS = 24 * HOUR_MS
+
+        fun crud(kind: EntryKind): Crud<*, *> = when (kind) {
+            EntryKind.Drink -> Endpoints.drinks
+            EntryKind.Meal -> Endpoints.meals
+            EntryKind.Medication -> Endpoints.medicationEntries
+            EntryKind.Tag -> Endpoints.dayTags
+            EntryKind.Night -> Endpoints.nightEntries
+            EntryKind.Symptom -> Endpoints.symptomEntries
+            EntryKind.Reaction -> Endpoints.episodes
+            EntryKind.Vitals -> Endpoints.vitals
+        }
+    }
+}
