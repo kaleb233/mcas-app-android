@@ -68,28 +68,49 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
 Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
-Grad, Organsystemen, Symptomen, Medikamenten, Verdacht) und **Mehr** (Notfallausweis, Kataloge, Verbindung,
+Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge, Verbindung,
 Darstellung, Gerät, Info). Den **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“. Erfassen geschieht in
 Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
+Unterseiten (Reaktion, Katalog, Notfallausweis) behalten den Tab, aus dem sie kommen; ein Tipp auf den aktiven Tab
+führt zu dessen Startseite zurück.
 
-**Stand 3c-1:** aktiv sind **Heute** und **Mehr** (Verbindung, Darstellung, Gerät, Info, Lizenzen); Verlauf,
-Reaktionen, Kataloge und Notfallausweis kommen mit 3c-2 dazu (Gestaltung aus 3b freigegeben, die Bilder bleiben in der
-Matrix). Neu mit 3c-1 und mit dem PR zur Freigabe:
+**Mit 3c-1** kamen dazu: **Koppeln** in zwei Schritten (Eingabe, dann Bestätigung mit Adresse und Server-Version,
+Fehler mit Titel und Abhilfe je Ursache), **Blätter für alle acht Arten** mit Bearbeiten, zweistufigem Löschen und
+dem Zustand „Unklar, ob gespeichert“ (Felder gesperrt, „Erneut senden“), **Heute** mit echten Daten und **Mehr, Teil 1**
+(Verbindung, Darstellung, Gerät, Lizenzen).
 
-- **Koppeln** in zwei Schritten: Eingabe (Kamera-App öffnen statt eingebautem Scanner, oder von Hand), dann eine
-  Bestätigungsseite mit Adresse, Server-Version und Hinweis auf HTTP bzw. ungeprüftes Zertifikat; Fehler mit Titel
-  und Abhilfe je Ursache (Name nicht auflösbar, nicht erreichbar, Zertifikat, Proxy-Seite, Server zu alt …).
-- **Blätter für alle acht Arten** mit Bearbeiten (Löschen links, zweistufig) und dem Zustand „Unklar, ob gespeichert“
-  (Felder gesperrt, Knopf „Erneut senden“). Auswahl aus Katalogen über eine Suche, Neuanlage mit Namen direkt im Blatt.
-- **Heute** mit echten Daten: Check-in mit allen Feldern des Webs, Kennzahlen Tag/Nacht, Tages-Tags über der
-  Zeitleiste, Hinweise bei abweichender Uhr oder Zeitzone, Banner ohne Netz, Fehlerkarte statt leerer Seite.
-- **Mehr, Teil 1:** Verbindung mit Live-Status, Server-Version und Zeitzone, Darstellung (System/Hell/Dunkel, Sprache
-  ab Android 13), Gerät trennen (bei unerreichbarem Server: „Nur auf diesem Handy trennen“), Lizenzen.
+**Stand 3c-2:** alle vier Ziele sind aktiv. Verlauf, Reaktionsliste und Notfallausweis folgen der Gestaltung aus 3b,
+jetzt mit echten Daten; neu und mit dem PR zur Freigabe:
+
+- **Reaktion (Detail):** Kopf mit Zeit, Grad, Organsystemen, Symptomen mit Schwere, Medikamenten während der Reaktion,
+  Notiz und „Mit Ärztin/Arzt besprechen“; darunter ab Grad 3 das Notfall-Labor und bei Grad 4 der gefüllte
+  112-Hinweis. Die **Vorgeschichte** (24/48/72 h, nach Tagen gruppiert, neueste oben) zeigt Uhrzeit und „x h vorher“;
+  Lebensmittel und Tags mit Uhrzeit sind Chips, die man als Verdacht an- und abwählt (Symptom-Tags nicht). Bearbeiten
+  oben rechts öffnet das Reaktions-Blatt.
+- **Kataloge:** je Katalog eine Liste mit Suche und „Archivierte anzeigen“ (archivierte mit Kontur-Badge), Symptome
+  nach Organsystem gruppiert; ein Blatt je Eintrag mit den Feldern des Webs. Wird ein benutzter Eintrag gelöscht,
+  erklärt ein Hinweis, warum das nicht geht, und bietet „Archivieren“ an (Löschen verschwindet dann). In der Liste
+  der Lebensmittel steht die Verträglichkeit nur, wenn sie nicht „unbekannt“ ist.
+- **Notfallausweis** mit allem aus dem Profil, ungekürzt: Diagnosen, Notfallplan, Notfallmedikation mit Hilfsstoffen,
+  Dauermedikation aus den laufenden Therapiephasen, Unverträglichkeiten (Arzneimittel und Hilfsstoffe zuerst, schwere
+  zuerst), Narkose, Kontakte, Ärztinnen und Ärzte, Hinweise. Ohne Profil ein Hinweis, wo man es ausfüllt; ohne
+  Verbindung keiner (nur online).
+- **Mehr komplett:** oben Notfallausweis, dann Kataloge mit Anzahl der Einträge.
+- **Auswahl-Chips mit Häkchen:** Gewählte Chips (Behälter, Lebensmittel, Verdacht, Kategorien) zeigen jetzt ein
+  Häkchen – Status nicht nur über Farbe. Das ändert auch die Bilder der Blätter aus 3c-1.
+- **200 % Schrift:** Die Tab-Beschriftung wird kleiner statt „Reakti…“ abzuschneiden, die Legende des Kalenders bricht
+  zwischen ihren Teilen um, die rote Kopfzeile des Ausweises stellt „Notruf 112“ notfalls in die zweite Zeile, lange
+  Wörter aus dem Profil trennen an Silben („Mastzellaktivierungs-syndrom“), und die Zeilen der Vorgeschichte stellen
+  Uhrzeit und „x h vorher“ über den Inhalt statt daneben.
 
 **Abweichungen vom Web fürs Handy:** Die Nacht wählt man als „Letzte Nacht / Diese Nacht“ (vorbelegt nach Uhrzeit;
 gespeichert wird wie im Web der Abend). Das Ende einer Reaktion hat ein Datum, damit auch Reaktionen über Mitternacht
 und mehrere Tage gehen. Eine unveränderte Uhrzeit behält ihre Sekunden. Uhrzeiten folgen der 12/24-Stunden-Einstellung
-des Handys.
+des Handys. Die Vorgeschichte einer Reaktion beginnt mit 24 statt 72 Stunden (kürzer auf dem kleinen Bildschirm;
+48 und 72 h sind einen Tipp entfernt) und reicht bis zwei Stunden nach dem Ende, damit Medikamente und Symptome der
+Reaktion dabei sind. Die Reaktionsliste zeigt Symptome ohne Schwere und keine Medikamente (die Liste der API nennt nur
+deren Art bzw. IDs); beides steht im Detail. Der Notfallausweis erscheint in der Sprache der App (im Web zweisprachig
+für den Druck), und Telefonnummern öffnen die Telefon-App.
 
 ## Wortwahl
 
@@ -107,7 +128,8 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - hell / dunkel × Deutsch (`de-DE`) / Englisch (`en-GB`) × klein (360 × 640 dp) / groß (412 × 915 dp), 2× Dichte,
 - zusätzlich klein, hell, Deutsch mit 130 % und mit 200 % Schrift,
 - lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %, 200 %),
-- „Heute“ zusätzlich als ganze Seite (`today_full`, klein hell/de und dunkel/en),
+- „Heute“, die Reaktion und der Notfallausweis zusätzlich als ganze Seite (`today_full`, `reaction_full`,
+  `emergency_card_full`; klein hell/de und dunkel/en),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)

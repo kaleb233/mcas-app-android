@@ -12,9 +12,9 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3c-1 – Client-Modus: Verbinden und Erfassen.** Die App koppelt sich mit dem eigenen MCAS-Server und erfasst
-alles über dessen REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine Tagebuch-Daten.
-Verlauf, Reaktionsliste, Kataloge und Notfallausweis folgen mit 3c-2. Plan und Entscheidungen:
+**Phase 3c – Client-Modus.** Die App koppelt sich mit dem eigenen MCAS-Server und erfasst und zeigt alles über dessen
+REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine Tagebuch-Daten. Als Nächstes kommt
+der Standalone-Modus (3d). Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3. Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
@@ -29,6 +29,17 @@ Verlauf, Reaktionsliste, Kataloge und Notfallausweis folgen mit 3c-2. Plan und E
 - **Sicheres Speichern:** Jeder Eintrag bekommt beim Öffnen des Blatts eine eigene ID. Bricht die Verbindung ab,
   bevor die Antwort kommt, schickt „Erneut senden“ genau dieselben Daten noch einmal – doppelt wird nichts
   gespeichert. Gleichzeitige Änderungen im Web werden feldweise zusammengeführt, die App nennt die betroffenen Felder.
+- **Verlauf:** Monatskalender mit Energie je Tag und Reaktions-Punkt; ein Tag öffnet sich in „Heute“.
+- **Reaktionen:** Liste (90 Tage, 1 Jahr, alles) und Detail mit Symptomen, Medikamenten und der Vorgeschichte der
+  24/48/72 Stunden davor. Lebensmittel und Tags dort antippen markiert sie als Verdacht – nur der Mensch entscheidet.
+  Ab Grad 3 oder bei Atemwegen/Kreislauf steht „Mit Ärztin/Arzt besprechen“, ab Grad 3 das Notfall-Labor, bei Grad 4
+  der Hinweis auf 112.
+- **Kataloge:** Lebensmittel, Medikamente, Tags, Behälter und Symptome anlegen, ändern, archivieren und löschen. Was
+  noch verwendet wird, lässt sich nicht löschen – die App bietet dann „Archivieren“ an. Die Verträglichkeit eines
+  Lebensmittels setzt nur der Mensch.
+- **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – nur online (er wird
+  bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Ausgefüllt wird das Profil in der Web-App unter
+  *Berichte → Notfallausweis*; Telefonnummern öffnen die Telefon-App.
 - **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0).
 
 ## Bauen
