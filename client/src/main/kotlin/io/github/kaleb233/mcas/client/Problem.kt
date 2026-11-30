@@ -78,11 +78,11 @@ sealed interface Problem {
 
     companion object {
         /**
-         * The problem behind an exception of the HTTP stack. Ktor and OkHttp wrap their causes differently, so the
-         * whole cause chain is searched; the first match from the most specific end wins.
+         * The problem behind an exception of the HTTP stack. Ktor and OkHttp wrap their causes differently, so causes
+         * and suppressed exceptions are searched; the most telling problem wins (a certificate before "unreachable").
          */
         fun of(error: Throwable): Problem {
-            val chain = generateSequence(error) { it.cause }.take(10).toList()
+            val chain = related(error)
             fun has(predicate: (Throwable) -> Boolean) = chain.any(predicate)
             return when {
                 has { it is McasException } -> chain.firstNotNullOf { (it as? McasException)?.problem }
@@ -98,6 +98,21 @@ sealed interface Problem {
                 has { it is EOFException || it is SocketException || it is IOException } -> ConnectionLost
                 else -> ConnectionLost
             }
+        }
+
+        /**
+         * The exception, its causes and what it suppressed: OkHttp throws the failure of the first address it tried
+         * and keeps those of further addresses there – e.g. "refused" on IPv6 with the certificate problem of IPv4.
+         */
+        private fun related(error: Throwable): List<Throwable> {
+            val seen = LinkedHashSet<Throwable>()
+            fun visit(e: Throwable, depth: Int) {
+                if (depth > 8 || !seen.add(e)) return
+                e.cause?.let { visit(it, depth + 1) }
+                e.suppressed.forEach { visit(it, depth + 1) }
+            }
+            visit(error, 0)
+            return seen.toList()
         }
 
         private fun isConnectTimeout(error: Throwable): Boolean =

@@ -33,7 +33,7 @@ class TlsTest {
     fun `an untrusted certificate is reported as such`(): Unit = runBlocking {
         start("localhost")
         val error = assertFailsWith<McasException> { RemoteApi(address(), null).get(Endpoints.info) }
-        assertEquals(Problem.CertificateUntrusted, error.problem)
+        assertEquals(Problem.CertificateUntrusted, error.problem, error.stackTraceToString())
     }
 
     @Test

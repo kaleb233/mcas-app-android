@@ -46,6 +46,15 @@ class ProblemTest {
     }
 
     @Test
+    fun `when several addresses were tried the most telling failure wins`() {
+        // localhost on IPv6 refused, on IPv4 the certificate was not trusted: OkHttp throws the first, keeps the rest.
+        val refused = ConnectException("Failed to connect to localhost/[0:0:0:0:0:0:0:1]:443")
+        refused.addSuppressed(SSLHandshakeException("PKIX path building failed").apply { initCause(java.security.cert.CertificateException("no path")) })
+        assertEquals(Problem.CertificateUntrusted, Problem.of(refused))
+        assertEquals(Problem.Unreachable, Problem.of(ConnectException("refused").apply { addSuppressed(ConnectException("refused too")) }))
+    }
+
+    @Test
     fun `causes are found when wrapped`() {
         assertEquals(Problem.HostNotFound, Problem.of(RuntimeException("engine failed", IllegalStateException(UnknownHostException("x")))))
         assertEquals(Problem.Unreachable, Problem.of(McasException(Problem.Unreachable)))
