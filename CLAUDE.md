@@ -6,7 +6,7 @@ Native Android-App zum MCAS Tracker Server (`kaleb233/mcas-backend`, Phase 3 der
 **Client** (nur API), **Standalone** (eigene SQLite), **Standalone + Sync**; Wahl bei der Einrichtung, Wechsel in beide
 Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Modus → 3d Standalone → 3e Sync → 3f ff.
 Plan, Entscheidungen und Spezifikation des nächsten Schritts stehen im Server-Repo: `docs/roadmap.md` (Phase 3),
-ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung).
+ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung), 0020 (Versionen).
 **Öffentlich**, Lizenz AGPL-3.0-only.
 
 ## Arbeitsweise
@@ -26,27 +26,43 @@ ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0
   für den Composite Build), JDK 21 zum Bauen, Bytecode Java 17.
 - Compose-BOM 2026.11 (verlangt **compileSdk 37.2**: `compileSdk = 37; compileSdkMinor = 2`), Material 3,
   minSdk 29, **targetSdk 36** (höchste Robolectric-Stufe; Lint-Check `OldTargetApi` deshalb aus).
-- Module: `:app` (Ansichten, Vorschau, Tests) und `:designsystem` (Theme, Farben, Schrift, Icons, Komponenten,
-  Katalog). `core` (DTOs, Endpunkte, Regeln, IDs, Merge) kommt aus dem Submodul `backend/` per Composite Build
-  (`implementation(libs.mcas.core)`); lokal gegen den Arbeitsstand: `-Pmcas.backendDir=../mcas-backend`.
+- Module: `:app` (Ansichten, ViewModels, Daten, Tests), `:designsystem` (Theme, Farben, Schrift, Icons, Komponenten,
+  Katalog) und `:client` (reines Kotlin/JVM: API-Client, Fehlerklassen, Live-Verbindung; Ktor 3.6 mit OkHttp 5).
+  `core` (DTOs, Endpunkte, Protokoll, Regeln, IDs, Merge) kommt aus dem Submodul `backend/` per Composite Build
+  (`implementation(libs.mcas.core)`, Build-Name fest `backend`); lokal gegen den Arbeitsstand:
+  `-Pmcas.backendDir=../mcas-backend`.
+- Daten: Kopplung als AES-GCM-Block mit Android-Keystore in `noBackupFilesDir`, Einstellungen in DataStore,
+  Navigation Compose (typsichere Routen), DI von Hand (`AppGraph`), ViewModels mit `SavedStateHandle`.
 - Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79.
 - Build-Typen: `debug` (`.debug`), `preview` (`.preview`, Vorschau-Schlüssel oder Debug-Schlüssel), `release` (R8,
   Release-Schlüssel). Schlüssel über `MCAS_KEYSTORE_FILE`/`_PASSWORD`, `MCAS_KEY_ALIAS`/`_PASSWORD` (nur CI).
-- CI `.github/workflows/ci.yml`: `lint testDebugUnitTest verifyRoborazziDebug assemblePreview`, Vorschau-APK als
-  Artefakt; auf `main` signiertes Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256).
+- CI `.github/workflows/ci.yml`: `lint testDebugUnitTest verifyRoborazziDebug :client:test :client:integrationTest
+  assemblePreview`, Vorschau-APK als Artefakt; Job `server-image` prüft `:client:integrationTest` gegen
+  `ghcr.io/kaleb233/mcas-backend:latest`; auf `main` signiertes Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256).
 
 ## Struktur
 
 ```
+client/src/main/…/client/   McasApi (Aufruf über core-Endpunkte), RemoteApi (Ktor/OkHttp, ein Client je Adresse, keine
+                            Weiterleitungen, TrustMode), Problem (Fehlerklassen, outcomeUnknown), ServerAddress,
+                            Pairing + Compatibility (API-Revision), LiveConnection (SSE, Backoff)
+client/src/test, integrationTest/   Unit-Tests (MockEngine, eigener SSE-Server, TLS) / gegen den echten Server
 app/src/main/kotlin/io/github/kaleb233/mcas/
-├── MainActivity.kt         Edge-to-edge, McasTheme, (3b) DesignPreviewApp
-├── ui/Models.kt            UI-Zustände der Ansichten (3c füllt sie aus den DTOs)
-├── ui/Chrome.kt            Destination (Heute, Verlauf, Reaktionen, Mehr), AppScaffold, SheetActions
-├── ui/Format.kt            Datum über Androids ICU-Skeletons (Sprache + Region), Zahlen, 24-h-Zeit (3b)
-├── ui/Labels.kt            Symptom-Namen je Seed-Schlüssel, Organsysteme, Grade, Schwere, Energie
-├── ui/screens/             Setup (Modus, Koppeln), Heute, Erfassen-Sheets, Verlauf, Reaktionen, Notfallausweis, Mehr
-└── preview/                Samples (erfundene Daten) und DesignPreviewApp (klickbare Vorschau, nur 3b)
-app/src/test/kotlin/…       ScreenshotTest (Matrix), Variant, StringsTest (Wortwahl, de/en), LabelsTest (Seeds aus core)
+├── McasApplication.kt, AppGraph.kt  Verdrahtung, App-Scope, Notices (Snackbars), Live nur im Vordergrund
+├── MainActivity.kt         Edge-to-edge, Splash wartet auf Kopplung, Deep Link einmalig, keine Recents-Vorschau
+├── data/                   PairingStore (verschlüsselt), Settings (DataStore), Session + Connection (Katalog, Status,
+│                           Updates, Kopplung ungültig), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
+├── ui/McasApp.kt           Navigation: Einrichtung/Koppeln oder Heute/Mehr, Blätter als Dialog-Ziele
+├── ui/Models.kt            UI-Zustände der 3c-2-Ansichten (Verlauf, Reaktionen, Notfallausweis)
+├── ui/Chrome.kt            Destination, ACTIVE_DESTINATIONS (3c-1: Heute, Mehr), AppScaffold
+├── ui/Format.kt            Datum über ICU-Skeletons, Zahlen, Uhrzeit nach 12/24-h-Einstellung (LocalClock24)
+├── ui/Labels.kt, CatalogLabels.kt, Problems.kt   Namen, Kategorien, Konfliktfelder; Fehlertexte je Problem
+├── ui/entry/               Drafts (Entwürfe, Regeln aus core.Rules), EntryViewModel, EntrySheets (acht Arten)
+├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs)
+├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage
+└── ui/screens/             Setup, Koppeln, Heute, Mehr, Lizenzen; Verlauf, Reaktionen, Notfallausweis (3c-2)
+app/src/test/kotlin/…       Fakes, ScreenshotTest (Matrix), Variant, preview/Samples (synthetische DTOs), StringsTest,
+                            LabelsTest, ViewModel-, Entwurfs-, Speicher- und Sitzungs-Tests
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
 designsystem/…/designsystem/{theme, component, icon, catalog}
 backend/                    Git-Submodul kaleb233/mcas-backend (core)
@@ -69,7 +85,15 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Status nie nur über Farbe (Text, wo es hilft Icon). Farben nur über `McasTheme.tone(…)`/`DomainTones`; Text auf
   Tönung erreicht 4,5 : 1 (`ensureContrast`).
 - Ansichten sind zustandslos (`State` + Callbacks) und nehmen für lange Inhalte einen `ScrollState` (Screenshots ans
-  Ende gescrollt).
+  Ende gescrollt). ViewModels liefern Rohdaten (DTOs), formatiert wird in den Ansichten.
+- **Sicheres Speichern (ADR 0018):** neue Zeilen bekommen Client-ID und `createdAt` beim Öffnen des Blatts; jede
+  Zeile wird **vor** dem Senden als `Unknown` mit dem exakten JSON im `SavedStateHandle` vermerkt; bei unklarem
+  Ausgang (`Problem.outcomeUnknown`) nur dieselben Daten erneut senden (Blatt gesperrt); Änderungen mit `baseRev`,
+  Merge-Header und Bearbeitungszeit; Speichern läuft im App-Scope weiter, auch wenn das Blatt schließt.
+- **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
+  401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
+  nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
+- Protokoll-Konstanten nur aus `core` (`Protocol`, `McasJson`, `PairingLink`, `NightTime`), nie eigene.
 
 ## Arbeiten in der Cloud-Session
 
@@ -83,6 +107,9 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   `git -C backend fetch && git -C backend checkout <commit>`, dann den neuen Stand committen.
 - Screenshots: `./gradlew recordRoborazziDebug` (neu aufnehmen), `./gradlew verifyRoborazziDebug` (vergleichen),
   `python3 scripts/contact_sheets.py` (Kontaktbögen).
+- Client: `./gradlew :client:test` (Unit) und `:client:integrationTest` (baut den Server des Submoduls per
+  `installDist` und startet ihn auf einem freien Port; mit `MCAS_TEST_SERVER=<url>` gegen einen laufenden Server). Der
+  Live-Test wartet absichtlich 32 s (länger als OkHttps Standard-Timeout und ein Ping-Intervall).
 
 ## Stolpersteine
 
@@ -93,9 +120,17 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - `LocalResources.current` statt `LocalContext.current.resources` (Lint, konfigurationsabhängig).
 - Kein `verticalScroll` in einem `verticalScroll`: `SheetSurface` scrollt selbst und braucht eine begrenzte Höhe.
 - Testmethoden, die einen Wert zurückgeben, überspringt JUnit – Screenshot-Tests liefern `Unit`.
-- Keine Zeitzonen- oder Uhrzeit-Abhängigkeit in Beispieldaten: alles hängt an `Samples.TODAY` (20.11.2026).
+- Keine Zeitzonen- oder Uhrzeit-Abhängigkeit in Beispieldaten: alles hängt an `Samples.TODAY` (20.11.2026) und
+  `Samples.ZONE`; Ansichten mit Uhrzeiten nehmen die Zone als Parameter.
+- Coroutine-Tests: `backgroundScope` führt `advanceUntilIdle` nicht aus – App-Scope in Tests ist `TestScope.appScope()`
+  (eigener SupervisorJob auf dem Test-Scheduler); `MainDispatcherRule` für `viewModelScope`.
+- Event-Stream: `Accept: text/event-stream, application/json` – sonst antwortet Ktor bei Fehlern mit 406 statt 401.
+- `java.net.URI` liefert für Hostnamen mit `_` keinen Host: `ServerAddress.parse` liest dann die Authority selbst.
+- `:client` ist reines JVM: Java-APIs, die Android fehlen, fallen nur über `lint` (`checkDependencies`) auf.
+- 200 % Schrift: Knöpfe und Badges zweizeilig, Knopfzeilen als `FlowRow`, Schnellerfassen zwei Kacheln je Zeile.
 
 ## Status
 
-- [x] 3b – Gerüst, CI, Design-System, Muster-Ansichten, Screenshot-Matrix (wartet auf Design-Freigabe)
-- [ ] 3c – Client-Modus v1 (nach Merge von Backend-PR #12 und Freigabe des Designs)
+- [x] 3b – Gerüst, CI, Design-System, Muster-Ansichten, Screenshot-Matrix (kaleb233/mcas-app-android#1)
+- [ ] 3c-1 – Client-Modus: Verbinden und Erfassen (braucht Server mit API-Revision 2, Backend-PR 3c-0)
+- [ ] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis

@@ -12,20 +12,24 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3b – Gerüst und Gestaltung.** Die App zeigt alle geplanten Ansichten mit erfundenen Beispieldaten (keine
-Verbindung, keine echten Daten). Damit wird die Gestaltung freigegeben, bevor Funktionen entstehen
-([ADR 0019](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0019-mobile-design.md)).
-Plan und Entscheidungen: [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md),
-Phase 3. Gestaltung: [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
+**Phase 3c-1 – Client-Modus: Verbinden und Erfassen.** Die App koppelt sich mit dem eigenen MCAS-Server und erfasst
+alles über dessen REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine Tagebuch-Daten.
+Verlauf, Reaktionsliste, Kataloge und Notfallausweis folgen mit 3c-2. Plan und Entscheidungen:
+[Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3. Gestaltung:
+[docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
-## Vorschau installieren
-
-Jeder Pull Request baut eine **Vorschau-APK** (App-ID `io.github.kaleb233.mcas.preview`, lässt sich neben der
-eigentlichen App installieren). Sie hängt als Artefakt am CI-Lauf des PR (*Checks → CI → Artifacts*), zusammen mit
-ihrer SHA-256-Prüfsumme. Nach dem Merge auf `main` entsteht ein signiertes Release `v0.1.N` unter *Releases*.
-
-In der Vorschau: Einrichtung → „Weiter“ → „Koppeln“ führt in die App; „Mehr → Lizenzen“ öffnet vorerst den
-Komponenten-Katalog.
+- **Koppeln:** In der Web-App unter *Einstellungen → Geräte → Gerät koppeln* einen Code erzeugen. In der App den
+  QR-Code mit der Kamera-App scannen (sie öffnet den Link `mcas://pair` in dieser App) oder Adresse und Code von Hand
+  eingeben. Die App zeigt zuerst, welcher Server antwortet; erst „Koppeln“ löst den Code ein.
+- **HTTP und HTTPS:** Beides geht. Selbst installierte Zertifikate (eigene CA) gelten als vertrauenswürdig; für
+  selbst signierte lässt sich die Prüfung je Server ausschalten. HTTP und „Zertifikat nicht prüfen“ zeigen eine
+  Warnung – im fremden Netz könnte jemand mitlesen.
+- **Erfassen:** alle acht Arten (Trinken, Mahlzeit, Medikament, Tag, Nacht, Symptom, Reaktion, Vitals) anlegen,
+  ändern und löschen, Check-in Feld für Feld, Live-Aktualisierung bei Änderungen im Web.
+- **Sicheres Speichern:** Jeder Eintrag bekommt beim Öffnen des Blatts eine eigene ID. Bricht die Verbindung ab,
+  bevor die Antwort kommt, schickt „Erneut senden“ genau dieselben Daten noch einmal – doppelt wird nichts
+  gespeichert. Gleichzeitige Änderungen im Web werden feldweise zusammengeführt, die App nennt die betroffenen Felder.
+- **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0).
 
 ## Bauen
 
@@ -37,7 +41,14 @@ git clone --recurse-submodules https://github.com/kaleb233/mcas-app-android
 ```
 
 ```bash
-./gradlew lint testDebugUnitTest verifyRoborazziDebug assemblePreview
+./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :client:integrationTest assemblePreview
+```
+
+`:client:integrationTest` startet den Server aus dem Submodul auf der JVM (ohne Docker) und prüft Koppeln,
+Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen. Gegen einen laufenden Server (z. B. das Image):
+
+```bash
+MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest
 ```
 
 Voraussetzungen: JDK 21 und das Android-SDK mit `platforms;android-37.2` und `build-tools;36.0.0`
@@ -47,7 +58,7 @@ eigenen Checkout: `./gradlew -Pmcas.backendDir=../mcas-backend …`.
 ### Screenshot-Tests
 
 Jede Ansicht wird auf der JVM (Robolectric + Roborazzi) in hell/dunkel × deutsch/englisch × kleines (360 × 640 dp)
-und großes Handy (412 × 915 dp) aufgenommen, dazu mit 130 % Schriftgröße. Die Referenzbilder liegen in
+und großes Handy (412 × 915 dp) aufgenommen, dazu mit 130 % und 200 % Schriftgröße. Die Referenzbilder liegen in
 `app/src/test/screenshots/`; die CI vergleicht jedes Bild.
 
 ```bash
