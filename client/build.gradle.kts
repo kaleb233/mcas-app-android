@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.android.lint)
     `java-library`
+    `java-test-fixtures`
 }
 
 // Plain Kotlin/JVM, so the API client runs in unit tests without Android; bytecode and APIs as for the app.
@@ -26,6 +27,10 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.okhttp)
 
+    // The contract every McasApi keeps (ApiContract): run against the server here, against the phone's database in :local.
+    testFixturesImplementation(libs.junit)
+    testFixturesImplementation(libs.kotlin.test.junit)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -45,6 +50,7 @@ testing {
             useJUnit(libs.versions.junit)
             dependencies {
                 implementation(project())
+                implementation(testFixtures(project()))
                 implementation(libs.kotlin.test.junit)
                 implementation(libs.kotlinx.coroutines.test)
             }

@@ -15,6 +15,7 @@ okhttp = "5.5.1"
 coroutines = "1.11.0"
 datastore = "1.3.0"
 androidxTestCore = "1.7.0"
+sqlite = "2.7.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -50,6 +51,10 @@ kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-savedstate = { module = "androidx.lifecycle:lifecycle-viewmodel-savedstate", version.ref = "lifecycle" }
+# Standalone mode (ADR 0021): SQLite comes with the app, the same version on every phone. :local uses only the driver
+# interfaces; the app and the JVM tests pick the bundled build for their platform.
+androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
+androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
 # Shared with the server: comes from the backend submodule (composite build), so it has no version here.
 mcas-core = { module = "com.mcas:core" }
 

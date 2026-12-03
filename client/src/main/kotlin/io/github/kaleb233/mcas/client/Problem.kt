@@ -76,6 +76,12 @@ sealed interface Problem {
     /** An answer the app could not read although it came from the API (should not happen). */
     data class Unreadable(val detail: String) : Problem
 
+    /**
+     * The phone's own database (standalone mode, ADR 0021) failed. Its writes are transactions: a failed one is
+     * rolled back, so nothing is half saved and the outcome is known.
+     */
+    data class Local(val reason: LocalReason, val detail: String? = null) : Problem
+
     companion object {
         /**
          * The problem behind an exception of the HTTP stack. Ktor and OkHttp wrap their causes differently, so causes
@@ -124,6 +130,21 @@ sealed interface Problem {
             javaClass.name == "io.ktor.client.plugins.HttpRequestTimeoutException" ||
                 javaClass.name == "io.ktor.client.network.sockets.SocketTimeoutException"
     }
+}
+
+/** Why the phone's own database failed. */
+enum class LocalReason {
+    /** The phone's storage is full. */
+    StorageFull,
+
+    /** Reading or writing failed otherwise (storage error, a file that cannot be opened). */
+    Failed,
+
+    /** The file is damaged or not a database of this app. */
+    Damaged,
+
+    /** The data was written by a newer version of the app. */
+    NewerApp,
 }
 
 /** A failed call with its [problem]. */

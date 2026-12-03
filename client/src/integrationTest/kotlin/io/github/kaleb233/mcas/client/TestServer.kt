@@ -7,6 +7,8 @@ import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorDto
 import com.mcas.core.api.McasJson
 import com.mcas.core.api.Protocol
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.io.Closeable
 import java.io.File
 import java.net.CookieManager
@@ -14,6 +16,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -107,6 +110,24 @@ class WebSession(private val address: ServerAddress) {
             .build()
         return http.send(request, HttpResponse.BodyHandlers.ofString())
     }
+}
+
+/** The web app as an [McasApi] (the contract's other writer): no merging, no live events. */
+fun WebSession.asApi(): McasApi = object : McasApi {
+    override suspend fun <I, O> call(
+        endpoint: Endpoint<I, O>,
+        input: I,
+        path: Map<String, String>,
+        query: Map<String, String?>,
+        editedAt: Long?,
+    ): Answer<O> {
+        endpoint.checkParameters(path, query)
+        val present = query.filterValues { it != null }
+        val text = if (present.isEmpty()) "" else present.entries.joinToString("&", prefix = "?") { (name, value) -> name + "=" + URLEncoder.encode(value, "UTF-8") }
+        return Answer(this@asApi.call(endpoint, input, path, text))
+    }
+
+    override fun events(): Flow<LiveEvent> = emptyFlow()
 }
 
 /**
