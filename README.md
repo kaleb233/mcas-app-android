@@ -1,22 +1,50 @@
 # MCAS Tracker – Android
 
 Native Android-App zum [MCAS Tracker Server](https://github.com/kaleb233/mcas-backend): Symptome, Reaktionen,
-Mahlzeiten und Messungen unterwegs erfassen. Geplant sind drei Modi, die man bei der Einrichtung wählt und später
-wechseln kann:
+Mahlzeiten und Messungen unterwegs erfassen. Drei Modi, die man bei der Einrichtung wählt:
 
-- **Client** – redet nur mit dem eigenen MCAS-Server (kommt zuerst, Phase 3c)
-- **Standalone** – eigene Datenbank auf dem Handy, ganz ohne Server (Phase 3d)
-- **Standalone + Sync** – eigene Datenbank, gleicht mit dem Server ab (Phase 3e)
+- **Client** – redet nur mit dem eigenen MCAS-Server (Phase 3c)
+- **Standalone** – eigene Datenbank auf dem Handy, ganz ohne Server, mit täglichen Backups (Phase 3d)
+- **Standalone + Sync** – eigene Datenbank, gleicht mit dem Server ab (kommt mit Phase 3e)
 
 Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3c – Client-Modus**, dazu aus 3d das Profil. Die App koppelt sich mit dem eigenen MCAS-Server und erfasst und
-zeigt alles über dessen REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine
-Tagebuch-Daten. Als Nächstes kommt der Standalone-Modus (3d). Plan und Entscheidungen:
-[Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3. Gestaltung:
+**Phase 3d – Standalone.** Die App arbeitet entweder mit dem eigenen MCAS-Server (Client-Modus: alles über dessen
+REST-API, auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel) oder ganz ohne Server mit einer eigenen
+Datenbank auf dem Handy (Standalone). Beide Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten
+und Reaktionen kommen aus dem Modul `core` des Servers. Als Nächstes kommt der Abgleich (3e). Plan und
+Entscheidungen: [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
+und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
+
+### Standalone
+
+- **Einrichtung:** „Nur auf diesem Handy“ wählen, dann neu beginnen oder ein Backup einspielen, dann einen Ordner für
+  die täglichen Backups wählen (oder später). Android erlaubt weder das Hauptverzeichnis des Speichers noch „Download“
+  selbst – also einen eigenen Ordner anlegen, z. B. „MCAS-Backups“ unter „Dokumente“; auch der Ordner einer
+  Cloud-App geht, wenn sie Ordner anbietet.
+- **Backups** sind normale SQLite-Dateien ohne Passwort (`mcas-JJJJ-MM-TT-HHMM-manual.db` bzw. `-auto.db`). Sie
+  enthalten die Gesundheitsdaten unverschlüsselt, auch frühere Stände – sicher aufbewahren. Von Hand speichert
+  *Mehr → Backups und Daten → Backup jetzt speichern* an einen frei wählbaren Ort; die App liest die Datei danach
+  zurück und vergleicht sie. Täglich schreibt die App ein Backup in den gewählten Ordner (bei genug Akku und
+  Speicher) und löscht automatische Backups nach 7, 14 oder 30 Tagen; die drei neuesten bleiben immer, Backups von
+  Hand und fremde Dateien fasst sie nie an.
+- **Warnung:** „Heute“ erinnert, wenn das letzte Backup älter als drei Tage ist (oder es noch keins gibt). Schlägt das
+  tägliche Backup fehl, nennt *Mehr* den Grund (Ordner nicht erreichbar, Speicher voll, Schreibfehler); erneutes
+  Wählen des Ordners behebt eine verlorene Berechtigung.
+- **Einspielen:** Die App prüft eine gewählte Datei, bevor sich etwas ändert (Kennung, Version, Unversehrtheit,
+  Verweise, Aufbau), und zeigt Stand und Anzahl der Einträge. Erst nach der Bestätigung ersetzt das Backup die Daten;
+  der Stand davor bleibt auf dem Handy und lässt sich mit „Vorherigen Stand zurückholen“ wiederherstellen.
+- **Daten beschädigt:** Lässt sich die Datenbank nicht öffnen, löscht die App nichts. Sie bietet an, ein Backup
+  einzuspielen, die Datei zu sichern (z. B. um Hilfe zu holen) oder – zweistufig – zu löschen und neu zu beginnen.
+- **Modus wechseln:** In 3d heißt das: Backup speichern, dann *Backups und Daten → Alle Daten löschen* und neu
+  einrichten. Daten in einen anderen Modus mitnehmen kommt mit dem Abgleich (3e). Android-Cloud-Backup bleibt aus.
+- **Notfallausweis und Profil** kommen im Standalone-Modus aus der Datenbank auf dem Handy. Therapiephasen legt nur
+  die Web-App an; die Dauermedikation trägt man auf dem Handy vorerst unter „Weitere Hinweise“ im Profil ein.
+
+### Client-Modus
 
 - **Koppeln:** In der Web-App unter *Einstellungen → Geräte → Gerät koppeln* einen Code erzeugen. In der App den
   QR-Code mit der Kamera-App scannen (sie öffnet den Link `mcas://pair` in dieser App) oder Adresse und Code von Hand
@@ -37,8 +65,9 @@ Tagebuch-Daten. Als Nächstes kommt der Standalone-Modus (3d). Plan und Entschei
 - **Kataloge:** Lebensmittel, Medikamente, Tags, Behälter und Symptome anlegen, ändern, archivieren und löschen. Was
   noch verwendet wird, lässt sich nicht löschen – die App bietet dann „Archivieren“ an. Die Verträglichkeit eines
   Lebensmittels setzt nur der Mensch.
-- **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – nur online (er wird
-  bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Telefonnummern öffnen die Telefon-App.
+- **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – im Client-Modus nur
+  online (er wird bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Telefonnummern öffnen die
+  Telefon-App.
 - **Profil:** Grundlage von Notfallausweis und Arztbericht, in der App (*Mehr → Profil* oder der Stift im Ausweis)
   wie in der Web-App auszufüllen: Person, Diagnosen, Notfallmedikation, Notfallplan, Unverträglichkeiten, Narkose,
   Kontakte, Ärztinnen und Ärzte, Hinweise. Alles trägt der Mensch ein; aus dem Katalog lassen sich nur Namen
@@ -49,21 +78,33 @@ Tagebuch-Daten. Als Nächstes kommt der Standalone-Modus (3d). Plan und Entschei
 ## Bauen
 
 Die App bindet das Server-Repo als Git-Submodul `backend/` ein und baut daraus das gemeinsame Modul `core` (DTOs,
-Endpunkte, Regeln) per Composite Build mit.
+Endpunkte, Regeln, Speichern, Migrationen) per Composite Build mit. Module: `:app` (Ansichten, ViewModels, Daten),
+`:designsystem`, `:client` (API-Client des Servers) und `:local` (die Datenbank des Standalone-Modus mit gebündeltem
+SQLite, `LocalApi`, Backups).
 
 ```bash
 git clone --recurse-submodules https://github.com/kaleb233/mcas-app-android
 ```
 
 ```bash
-./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :client:integrationTest assemblePreview
+./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test :client:integrationTest assemblePreview
 ```
 
 `:client:integrationTest` startet den Server aus dem Submodul auf der JVM (ohne Docker) und prüft Koppeln,
-Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen. Gegen einen laufenden Server (z. B. das Image):
+Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen. `:local:test` prüft den Standalone-Modus mit
+der JVM-Ausgabe desselben SQLite: den Vertrag von `core`, denselben API-Vertrag wie gegen den Server, Lebenszyklus
+der Datenbank, Backups und Einspielen. Gegen einen laufenden Server (z. B. das Image):
 
 ```bash
 MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest
+```
+
+Auf einem echten Android läuft nur der Gerätetest des Standalone-Modus (die CI startet dafür einen Emulator mit
+Android 10); `python3 scripts/check_apk.py app/build/outputs/apk/preview/app-preview.apk` prüft, dass die
+Migrationen und SQLite für alle ABIs in der APK stecken (16-KB-Seiten).
+
+```bash
+./gradlew :app:connectedDebugAndroidTest
 ```
 
 Voraussetzungen: JDK 21 und das Android-SDK mit `platforms;android-37.2` und `build-tools;36.0.0`
@@ -120,4 +161,5 @@ Den Release-Schlüssel sicher aufbewahren: Ohne ihn lassen sich installierte Rel
 [AGPL-3.0-only](LICENSE) – wie der Server, dessen Modul `core` in der App steckt. Mitgeliefert:
 Schrift [Figtree](https://github.com/erikdkennedy/figtree) (SIL Open Font License 1.1,
 [LICENSES/Figtree-OFL-1.1.txt](LICENSES/Figtree-OFL-1.1.txt)) und [Tabler Icons](https://tabler.io/icons)
-(MIT, [LICENSES/Tabler-Icons-MIT.txt](LICENSES/Tabler-Icons-MIT.txt)).
+(MIT, [LICENSES/Tabler-Icons-MIT.txt](LICENSES/Tabler-Icons-MIT.txt)). Für den Standalone-Modus steckt
+[SQLite](https://sqlite.org/copyright.html) (gemeinfrei) in der App, über `androidx.sqlite` (Apache 2.0).

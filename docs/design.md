@@ -68,9 +68,9 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
 Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
-Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge, Verbindung,
-Darstellung, Gerät, Info). Den **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über
-„Mehr“ und den Ausweis. Erfassen geschieht in
+Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge,
+Verbindung bzw. im Standalone-Modus „Daten auf diesem Handy“, Darstellung, Gerät, Info). Den **Notfallausweis**
+erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen geschieht in
 Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
 Unterseiten (Reaktion, Katalog, Notfallausweis) behalten den Tab, aus dem sie kommen; ein Tipp auf den aktiven Tab
 führt zu dessen Startseite zurück.
@@ -130,6 +130,37 @@ und Unverträglichkeiten verweisen nicht aufs Beiblatt – die App zeigt alles a
 Freitext-Karte (Notfallplan, Narkose, Hinweise) nennt der Kartentitel das Feld, ohne zweites Label. Lange Texte
 (Diagnose, Präparat, Stoff, Reaktion, Anwendung, Adresse) brechen um, statt seitlich zu scrollen.
 
+**Mit 3d-3** kam der **Standalone-Modus** dazu (Freigabe mit dem PR) – alles bleibt auf dem Handy, Backups sind Dateien:
+
+- **Einrichtung:** Die Karte „Nur auf diesem Handy“ ist wählbar (lässt sich SQLite nicht laden: „auf diesem Handy nicht
+  möglich“); „Auf dem Handy, mit dem Server abgleichen“ bleibt „kommt später“. Danach „Neu beginnen“ oder „Backup
+  einspielen“, dann der Ordner für tägliche Backups mit „Später“ als Ausweg. Der Ordner-Schritt erklärt, was Android
+  erlaubt (nicht das Hauptverzeichnis, nicht „Download“ selbst) und dass Backups unverschlüsselt sind.
+- **Backup einspielen** (Einrichtung, Daten-Seite, Daten nicht lesbar): erst Prüfung, dann ein grüner Kasten „Backup
+  geprüft“ mit Anzahl der Einträge, neuestem Tag und letzter Änderung und der Folge („ersetzt den aktuellen Stand, der
+  jetzige bleibt als vorheriger Stand“), erst danach „Einspielen“. Abgelehnte Dateien nennen den Grund (kein Backup,
+  neuere App, beschädigt, fehlende Verweise, von einem anderen Programm verändert) und bieten „Andere Datei wählen“.
+- **Daten auf diesem Handy** (aus *Mehr*): letztes Backup und „Backup jetzt speichern“ (der Dialog des Systems, danach
+  zurückgelesen und geprüft), ein fehlgeschlagenes automatisches Backup mit Zeit, Grund und Abhilfe; tägliches Backup
+  mit Ordner, Schalter „Jeden Tag sichern“ und Aufbewahrung 7/14/30 Tage; Einspielen samt „Vorherigen Stand
+  zurückholen“; der Hinweis „Backups sind unverschlüsselt“; zuletzt „Alle Daten löschen“ (zweistufig, mit „Backup jetzt
+  speichern“ davor) zurück zur Einrichtung.
+- **Mehr** zeigt oben eine Karte „Daten auf diesem Handy“: Modus, Backup-Status als Badge mit Icon und Text (an, kein
+  tägliches Backup, fehlgeschlagen), letztes Backup und „Backups und Daten“. Verbindung und Gerät entfallen.
+- **Heute** warnt mit einem gelben Hinweis, solange es kein Backup gibt oder das letzte länger als 72 Stunden
+  zurückliegt („Zu den Backups“). Gleich nach der Ordnerwahl, solange das erste tägliche Backup noch läuft, nicht.
+- **Daten nicht lesbar:** Lässt sich die Datenbank nicht öffnen, erscheint statt der Tabs eine Seite mit dem Grund
+  („Daten beschädigt“ oder „App aktualisieren“) und „Nichts wird gelöscht, solange du es nicht entscheidest“: Backup
+  einspielen (die Datei bleibt als vorheriger Stand), Datei sichern, zweistufig „Löschen und neu beginnen“.
+- **Notfallausweis** im Standalone-Modus ohne Offline-Hinweis und ohne Dauermedikation (Therapiephasen entstehen nur im
+  Web); das Profil weist darauf hin, sie vorerst unter „Weitere Hinweise“ einzutragen.
+- **Wortwahl, die in beiden Modi gilt:** „auch anderswo geändert“ statt „auch im Web geändert“; der Hinweis der
+  Einrichtung nennt, dass Wechseln unter *Mehr* geht und Daten erst mit dem Abgleich in einen anderen Modus mitkommen.
+
+**Abweichungen vom Plan:** „Erneut speichern“ entfällt – Fehler der eigenen Datenbank sind nie „unklar, ob
+gespeichert“ (ein Rollback schreibt nichts), Formulare bleiben bei „Speicher voll“ oder „Speicherfehler“ einfach offen.
+Ein Link `mcas://pair` zeigt im Standalone-Modus nur den Hinweis, dass Verbinden mit dem Abgleich kommt.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -147,7 +178,9 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - zusätzlich klein, hell, Deutsch mit 130 % und mit 200 % Schrift,
 - lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %, 200 %),
 - „Heute“, die Reaktion, der Notfallausweis und das Profil zusätzlich als ganze Seite (`today_full`, `reaction_full`,
-  `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en),
+  `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
+  (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`) und sein Notfallausweis
+  (`emergency_card_standalone_full`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)
