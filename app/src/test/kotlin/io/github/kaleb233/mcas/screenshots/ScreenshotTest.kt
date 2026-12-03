@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.screenshots
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalResources
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.kaleb233.mcas.client.LiveState
@@ -34,6 +35,9 @@ import io.github.kaleb233.mcas.ui.screens.LicensesScreen
 import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
+import io.github.kaleb233.mcas.ui.screens.DiscardDialog
+import io.github.kaleb233.mcas.ui.screens.ProfileActions
+import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
@@ -172,6 +176,20 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun emergencyCardEmpty() = shot("emergency_card_empty") { samples, scroll ->
         AppScaffold(Destination.Today, {}) { EmergencyCardScreen(samples.card(empty = true), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun profile() = shot("profile", long = true) { samples, scroll -> ProfileScreen(samples.profile(), scroll = scroll) }
+
+    @Test fun profileFull() = full("profile", 5150) { samples -> ProfileScreen(samples.profile()) }
+
+    @Test fun profileEmpty() = shot("profile_empty", long = true) { samples, scroll -> ProfileScreen(samples.profile(empty = true), scroll = scroll) }
+
+    @Test fun profileIssues() = shot("profile_issues", long = true) { samples, scroll -> ProfileScreen(samples.profile(issues = true), scroll = scroll) }
+
+    @Test fun profileUnknown() = shot("profile_unknown") { samples, scroll -> ProfileScreen(samples.profile(unknown = true), scroll = scroll) }
+
+    @Test fun profileDiscard() = shot("profile_discard") { samples, _ ->
+        OverlayFrame({ ProfileScreen(samples.profile()) }, alignment = Alignment.Center) { DiscardDialog(unknown = false, actions = ProfileActions()) }
     }
 
     @Test fun foods() = shot("list_foods", long = true) { samples, scroll ->

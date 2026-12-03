@@ -52,6 +52,7 @@ enum class LanguageChoice(val tag: String?) { System(null), German("de"), Englis
 
 data class MoreActions(
     val openCard: () -> Unit = {},
+    val openProfile: () -> Unit = {},
     val openCatalog: (CatalogType) -> Unit = {},
     val setTheme: (ThemeChoice) -> Unit = {},
     /** Null when the phone cannot switch the app's language (before Android 13). */
@@ -81,6 +82,7 @@ fun MoreScreen(
             if (pairing != null) {
                 McasCard {
                     NavRow(stringResource(R.string.card_title), TablerIcons.Id, Tone.Red, actions.openCard, description = stringResource(R.string.more_emergency_card_hint))
+                    NavRow(stringResource(R.string.profile_title), TablerIcons.User, Tone.Teal, actions.openProfile, description = stringResource(R.string.profile_more_hint))
                 }
                 McasCard {
                     SectionLabel(stringResource(R.string.more_catalogs))

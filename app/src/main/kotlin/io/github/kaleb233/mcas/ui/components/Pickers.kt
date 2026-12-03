@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -55,17 +56,31 @@ fun TimePickerDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTi
     )
 }
 
-/** A date up to [latest] (journal days in the future cannot be logged). */
+/**
+ * A date from [earliest] up to [latest] (journal days in the future cannot be logged); with [initial] null nothing is
+ * chosen yet. With [onClear] the dialog also offers to remove a chosen date (optional fields).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DatePickerDialog(initial: LocalDate, latest: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
-    val limit = latest.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+fun DatePickerDialog(
+    initial: LocalDate?,
+    latest: LocalDate,
+    onDismiss: () -> Unit,
+    earliest: LocalDate? = null,
+    onClear: (() -> Unit)? = null,
+    onPick: (LocalDate) -> Unit,
+) {
+    fun millis(date: LocalDate) = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+    val first = earliest?.let(::millis) ?: Long.MIN_VALUE
+    val limit = millis(latest)
+    val years = (earliest?.year ?: DatePickerDefaults.YearRange.first)..latest.year
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = initial.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+        initialSelectedDateMillis = initial?.let(::millis),
+        yearRange = years,
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= limit
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in first..limit
 
-            override fun isSelectableYear(year: Int) = year <= latest.year
+            override fun isSelectableYear(year: Int) = year in years
         },
     )
     DatePickerDialog(
@@ -75,7 +90,12 @@ fun DatePickerDialog(initial: LocalDate, latest: LocalDate, onDismiss: () -> Uni
                 Text(stringResource(R.string.action_ok))
             }
         },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = {
+            Row {
+                if (onClear != null && initial != null) TextButton(onClear) { Text(stringResource(R.string.action_clear)) }
+                TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
     ) { DatePicker(state) }
 }
 

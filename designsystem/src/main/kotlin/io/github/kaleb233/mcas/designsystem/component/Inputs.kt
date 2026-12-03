@@ -54,10 +54,13 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
 }
 
-/** A text or number field with its label above, an optional unit suffix and a hint or error below. */
+/**
+ * A text or number field with its label above, an optional unit suffix and a hint or error below. Without [label] the
+ * heading around it names the field (a card with a single text).
+ */
 @Composable
 fun LabeledField(
-    label: String,
+    label: String?,
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -72,11 +75,13 @@ fun LabeledField(
     enabled: Boolean = true,
     /** Integers only (amounts, pulse) instead of decimals. */
     integer: Boolean = false,
+    /** A phone number: the dial pad with + and spaces. */
+    phone: Boolean = false,
     /** Called when the field gains or loses focus – check-in fields save when the person leaves them. */
     onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FieldLabel(label)
+        if (label != null) FieldLabel(label)
         val focusManager = LocalFocusManager.current
         OutlinedTextField(
             value = value,
@@ -91,6 +96,7 @@ fun LabeledField(
             minLines = minLines,
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
+                    phone -> KeyboardType.Phone
                     integer -> KeyboardType.Number
                     number -> KeyboardType.Decimal
                     else -> KeyboardType.Text
@@ -222,10 +228,18 @@ fun SgPicker(value: Double?, onChange: (Double?) -> Unit, modifier: Modifier = M
 
 /** A segmented choice like Mantine's SegmentedControl; each option can carry its own tone (e.g. grade colours). */
 @Composable
-fun <T> SegmentedPicker(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier, tone: (T) -> Tone = { Tone.Teal }) {
+fun <T> SegmentedPicker(
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    tone: (T) -> Tone = { Tone.Teal },
+    enabled: Boolean = true,
+) {
     Row(
         modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.6f)
             .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -238,7 +252,7 @@ fun <T> SegmentedPicker(options: List<Pair<T, String>>, selected: T?, onSelect: 
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .background(if (active) colors.filled else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radii.sm))
-                    .clickable(role = Role.RadioButton) { onSelect(value) },
+                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

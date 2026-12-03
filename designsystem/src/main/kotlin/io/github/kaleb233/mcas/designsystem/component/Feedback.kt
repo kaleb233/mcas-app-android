@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -140,14 +141,15 @@ fun SeverityChip(
 
 /** A selectable chip (containers, foods, suspects); chosen ones carry a check mark besides the colour. */
 @Composable
-fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Teal) {
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Teal, enabled: Boolean = true) {
     val colors = McasTheme.tone(tone)
     val content = if (selected) colors.onLight else MaterialTheme.colorScheme.onSurface
     Row(
         modifier
+            .alpha(if (enabled) 1f else 0.6f)
             .background(if (selected) colors.light else McasTheme.extra.card, RoundedCornerShape(50))
             .border(1.dp, if (selected) colors.outline else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
+            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

@@ -8,6 +8,7 @@ import com.mcas.core.api.ProfileDto
 import com.mcas.core.api.ProfileIntoleranceDto
 import com.mcas.core.api.ScheduleDto
 import io.github.kaleb233.mcas.AppGraph
+import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
@@ -32,7 +33,7 @@ data class CardData(
     val problem: Problem? = null,
     val online: Boolean = true,
 ) {
-    /** Nothing was ever saved: the profile is filled in in the web app. */
+    /** Nothing was ever saved: the card shows only the band and the way to the profile. */
     val empty: Boolean get() = profile != null && profile.rev == 0L
 }
 
@@ -54,6 +55,8 @@ class EmergencyCardViewModel(private val graph: AppGraph) : ViewModel() {
                 if (update is Update.All || update is Update.Tables && update.tables.any { it in TABLES }) load(quiet = true)
             }
         }
+        // Changes of this phone come back as no live update: the editor's notice reloads the card.
+        viewModelScope.launch { graph.notices.collect { if (it is Notice.ProfileSaved) load(quiet = true) } }
         load()
     }
 

@@ -58,6 +58,10 @@ import io.github.kaleb233.mcas.ui.entry.TagDraft
 import io.github.kaleb233.mcas.ui.entry.VitalDraft
 import io.github.kaleb233.mcas.ui.history.HistoryData
 import io.github.kaleb233.mcas.ui.more.MoreData
+import io.github.kaleb233.mcas.ui.profile.ProfileEditorState
+import io.github.kaleb233.mcas.ui.profile.cleaned
+import io.github.kaleb233.mcas.ui.profile.issues
+import io.github.kaleb233.mcas.ui.profile.toInput
 import io.github.kaleb233.mcas.ui.reactions.ReactionData
 import io.github.kaleb233.mcas.ui.reactions.ReactionsData
 import io.github.kaleb233.mcas.ui.setup.PairForm
@@ -383,6 +387,32 @@ class Samples(private val res: Resources) {
             ScheduleDto(id("p2"), id("cromoglicate"), "2026-10-15", null, 200.0, 4, 28, null, 1, created, created),
         )
         return CardData(TODAY, profile, phases, catalog(), loading = false)
+    }
+
+    /**
+     * The profile page with the card's profile; the catalogue has one more emergency medication to take over. [empty] is
+     * a first profile, [issues] a save stopped by marked fields, [unknown] a save that got no answer.
+     */
+    fun profile(empty: Boolean = false, issues: Boolean = false, unknown: Boolean = false): ProfileEditorState {
+        val stored = card(empty).profile!!
+        var draft = stored.toInput()
+        if (issues) {
+            draft = draft.copy(
+                birthDate = "2029-03-12",
+                contacts = draft.contacts + ProfileContactDto(pick("Kim Beispiel", "Kim Example"), pick("Schwester", "Sister"), ""),
+            )
+        }
+        if (unknown) draft = draft.copy(notes = pick("Bitte latexfrei behandeln.", "Please treat latex-free."))
+        val catalog = catalog().let { catalog ->
+            val prednisolone = MedicationDefDto(
+                id("prednisolone"), pick("Prednisolon", "Prednisolone"), "mg", 50.0, 5, true, "EMERGENCY", true, null, null, 1, created, created,
+            )
+            catalog.copy(medications = catalog.medications + prednisolone)
+        }
+        return ProfileEditorState(
+            TODAY, draft, stored, catalog, loading = false, unknown = unknown,
+            issues = if (issues) draft.cleaned().issues(TODAY) else emptySet(),
+        )
     }
 
     companion object {

@@ -69,7 +69,8 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
 Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge, Verbindung,
-Darstellung, Gerät, Info). Den **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“. Erfassen geschieht in
+Darstellung, Gerät, Info). Den **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über
+„Mehr“ und den Ausweis. Erfassen geschieht in
 Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
 Unterseiten (Reaktion, Katalog, Notfallausweis) behalten den Tab, aus dem sie kommen; ein Tipp auf den aktiven Tab
 führt zu dessen Startseite zurück.
@@ -112,6 +113,23 @@ Reaktion dabei sind. Die Reaktionsliste zeigt Symptome ohne Schwere und keine Me
 deren Art bzw. IDs); beides steht im Detail. Der Notfallausweis erscheint in der Sprache der App (im Web zweisprachig
 für den Druck), und Telefonnummern öffnen die Telefon-App.
 
+**Mit 3d-1** kam das **Profil** dazu (Freigabe mit dem PR): eine eigene Seite über den Tabs, erreichbar über
+*Mehr → Profil*, den Stift oben rechts im Notfallausweis und „Profil ausfüllen“ beim leeren Ausweis. Abschnitte wie
+das Formular der Web-App als Karten: Person (Blutgruppe als Chips mit „keine Angabe“), Diagnosen (Status
+gesichert/Verdacht), Notfallmedikation, Notfallplan, Unverträglichkeiten (Art als Chips, „Schwer“ als Schalter),
+Narkose, Notfallkontakte, Ärztinnen und Ärzte, Weitere Hinweise. Listenzeilen haben „Entfernen“ darunter;
+„… hinzufügen“ weicht an der Grenze aus `Rules.Profile` dem Hinweis „Höchstens N.“. Unten fest „Abbrechen“ und
+„Profil speichern“ (erst aktiv mit einer Änderung), darüber die Hinweise: unklarer Ausgang (Formular gesperrt,
+„Erneut senden“), Fehler des Servers oder „Bitte prüfe die markierten Felder“ mit den betroffenen Abschnitten. Zurück
+mit ungespeicherten Änderungen fragt „Änderungen verwerfen?“. Nach dem Speichern schließt die Seite, ein Hinweis
+„Profil gespeichert“ nennt Felder, die auch im Web geändert wurden, und der Ausweis lädt neu.
+
+**Abweichungen vom Web-Formular:** Eine angefangene Zeile ohne Pflichtfeld (etwa ein Kontakt ohne Telefonnummer)
+fällt nicht still weg wie im Web, sondern wird markiert; nur ganz leere Zeilen verschwinden. Die Hinweise zu Blutgruppe
+und Unverträglichkeiten verweisen nicht aufs Beiblatt – die App zeigt alles auf einem Ausweis. Bei einer einzelnen
+Freitext-Karte (Notfallplan, Narkose, Hinweise) nennt der Kartentitel das Feld, ohne zweites Label. Lange Texte
+(Diagnose, Präparat, Stoff, Reaktion, Anwendung, Adresse) brechen um, statt seitlich zu scrollen.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -128,8 +146,8 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - hell / dunkel × Deutsch (`de-DE`) / Englisch (`en-GB`) × klein (360 × 640 dp) / groß (412 × 915 dp), 2× Dichte,
 - zusätzlich klein, hell, Deutsch mit 130 % und mit 200 % Schrift,
 - lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %, 200 %),
-- „Heute“, die Reaktion und der Notfallausweis zusätzlich als ganze Seite (`today_full`, `reaction_full`,
-  `emergency_card_full`; klein hell/de und dunkel/en),
+- „Heute“, die Reaktion, der Notfallausweis und das Profil zusätzlich als ganze Seite (`today_full`, `reaction_full`,
+  `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)

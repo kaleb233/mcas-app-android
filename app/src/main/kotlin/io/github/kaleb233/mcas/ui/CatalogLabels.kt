@@ -117,3 +117,21 @@ fun conflictFieldLabel(field: String): Int? = when (field) {
     "organSystem" -> R.string.symptom_organ_system
     else -> null
 }
+
+/** Names of the profile's fields in a conflict notice ("also changed elsewhere: …"). */
+fun profileConflictLabel(field: String): Int? = when (field) {
+    "name" -> R.string.profile_name
+    "birthDate" -> R.string.profile_birth_date
+    "bloodType" -> R.string.profile_blood_type
+    "diagnoses" -> R.string.profile_diagnoses
+    "intolerances" -> R.string.profile_intolerances
+    "emergencyMeds" -> R.string.profile_emergency_meds
+    "contacts" -> R.string.profile_contacts
+    "doctors" -> R.string.profile_doctors
+    "emergencyPlan" -> R.string.profile_plan
+    "emergencyPlanAuthor" -> R.string.profile_plan_author
+    "emergencyPlanDate" -> R.string.profile_plan_date
+    "anesthesiaNotes" -> R.string.profile_anesthesia
+    "notes" -> R.string.profile_notes
+    else -> null
+}

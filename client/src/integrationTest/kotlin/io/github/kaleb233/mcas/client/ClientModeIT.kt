@@ -6,6 +6,9 @@ import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorCodes
+import com.mcas.core.api.ProfileContactDto
+import com.mcas.core.api.ProfileDto
+import com.mcas.core.api.ProfileInput
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collect
@@ -25,8 +28,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Client mode against a real server (phase 3c): pairing, safe writes, merging, check-in, deletes, live events and
- * disconnecting – everything the app relies on, without Android.
+ * Client mode against a real server (phase 3c): pairing, safe writes, merging, check-in, deletes, the profile, live
+ * events and disconnecting – everything the app relies on, without Android.
  */
 class ClientModeIT {
     private val server = TestServer.address
@@ -55,6 +58,12 @@ class ClientModeIT {
     private fun Paired.api(at: ServerAddress = address) = RemoteApi(at, token, trust)
 
     private suspend fun drinksOn(api: McasApi, day: LocalDate): List<DrinkDto> = api.get(Endpoints.day, path = mapOf("date" to day.toString())).drinks
+
+    /** The stored profile as the input that keeps it, on its own rev. */
+    private fun ProfileDto.input() = ProfileInput(
+        name, birthDate, bloodType, diagnoses, intolerances, emergencyMeds, contacts, doctors,
+        emergencyPlan, emergencyPlanAuthor, emergencyPlanDate, anesthesiaNotes, notes, baseRev = rev,
+    )
 
     @Test
     fun `pairing with the one-time code gives a token that works until the device is disconnected`(): Unit = runBlocking {
@@ -131,6 +140,44 @@ class ClientModeIT {
         val newer = phone.update(Endpoints.drinks, base.id, drink(day, volume = 350, comment = "Leitungswasser", id = base.id, baseRev = merged.value.rev), System.currentTimeMillis())
         assertEquals(listOf("volumeMl"), newer.conflicts)
         assertEquals(350, newer.value.volumeMl)
+    }
+
+    @Test
+    fun `the profile is saved on its rev, merged with the web and sent again after a lost answer`(): Unit = runBlocking {
+        val paired = pairDevice()
+        val phone = paired.api()
+        // On a fresh server the stored rev is 0: the first save creates the profile.
+        val before = phone.get(Endpoints.profile)
+        val saved = phone.call(Endpoints.saveProfile, before.input().copy(name = "Alex Example", notes = null), editedAt = System.currentTimeMillis()).value
+        assertEquals("Alex Example", saved.name)
+        assertTrue(saved.rev > before.rev)
+
+        // The web adds a note; the phone, still on saved.rev, sets the blood type: both survive.
+        web.call(Endpoints.saveProfile, saved.input().copy(notes = "Latex-free gloves"))
+        Thread.sleep(5)
+        val merged = phone.call(Endpoints.saveProfile, saved.input().copy(bloodType = "A+"), editedAt = System.currentTimeMillis())
+        assertEquals(emptyList(), merged.conflicts)
+        assertEquals("A+", merged.value.bloodType)
+        assertEquals("Latex-free gloves", merged.value.notes)
+
+        // Both change the note: the newer edit (the phone's) wins and the field is named.
+        web.call(Endpoints.saveProfile, merged.value.input().copy(notes = "From the web"))
+        Thread.sleep(5)
+        val newer = phone.call(Endpoints.saveProfile, merged.value.input().copy(notes = "From the phone"), editedAt = System.currentTimeMillis())
+        assertEquals(listOf("notes"), newer.conflicts)
+        assertEquals("From the phone", newer.value.notes)
+
+        // A lost answer: the same request with the same edit time stores the contact once, without a conflict.
+        val again = newer.value.input().copy(contacts = listOf(ProfileContactDto("Sam Example", "partner", "+49 30 0000000")))
+        val editedAt = System.currentTimeMillis()
+        LosingProxy(server).use { proxy ->
+            val lost = assertFailsWith<McasException> { paired.api(at = proxy.address).call(Endpoints.saveProfile, again, editedAt = editedAt) }.problem
+            assertTrue(lost.outcomeUnknown, "$lost")
+        }
+        val resent = phone.call(Endpoints.saveProfile, again, editedAt = editedAt)
+        assertEquals(emptyList(), resent.conflicts)
+        assertEquals(again.contacts, resent.value.contacts)
+        assertEquals("From the phone", resent.value.notes)
     }
 
     @Test
