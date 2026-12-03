@@ -7,6 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalResources
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogColors
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogControls
@@ -19,6 +20,7 @@ import io.github.kaleb233.mcas.preview.Samples
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
 import io.github.kaleb233.mcas.ui.EntryKind
+import io.github.kaleb233.mcas.ui.backup.RestoreStep
 import io.github.kaleb233.mcas.ui.entry.EntryActions
 import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryUiState
@@ -29,6 +31,7 @@ import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
 import io.github.kaleb233.mcas.ui.catalog.CatalogSheetActions
 import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
+import io.github.kaleb233.mcas.ui.screens.DataScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
@@ -41,7 +44,9 @@ import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
+import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
+import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
 import org.junit.Test
 import kotlin.math.roundToInt
 import org.junit.runner.RunWith
@@ -228,6 +233,84 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Test fun licenses() = shot("licenses") { _, _ -> LicensesScreen(onBack = {}) }
+
+    // ---- Standalone mode and its backups (phase 3d) -----------------------------------------------
+
+    @Test fun setupModeUnavailable() = shot("setup_mode_unavailable") { _, scroll ->
+        SetupModeScreen(AppMode.Client, standaloneAvailable = false, scroll = scroll)
+    }
+
+    @Test fun standaloneSetup() = shot("standalone_setup", long = true) { samples, scroll -> StandaloneSetupScreen(samples.standaloneSetup(), scroll = scroll, zone = Samples.ZONE) }
+
+    @Test fun standaloneSetupConfirm() = shot("standalone_setup_confirm", long = true) { samples, scroll ->
+        StandaloneSetupScreen(samples.standaloneSetup(restore = RestoreStep.Confirm(samples.backupSummary)), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun standaloneSetupRefused() = shot("standalone_setup_refused", long = true) { samples, scroll ->
+        StandaloneSetupScreen(samples.standaloneSetup(restore = Samples.REFUSED), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun standaloneFolder() = shot("standalone_folder", long = true) { samples, scroll ->
+        StandaloneSetupScreen(samples.standaloneSetup(folder = true), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun data() = shot("data", long = true) { samples, scroll -> DataScreen(samples.data(), scroll = scroll, zone = Samples.ZONE) }
+
+    @Test fun dataFull() = full("data", 1250) { samples -> DataScreen(samples.data(), zone = Samples.ZONE) }
+
+    @Test fun dataNoFolder() = shot("data_no_folder") { samples, scroll ->
+        DataScreen(samples.data(Samples.Backup.None), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun dataFailing() = shot("data_failing") { samples, scroll ->
+        DataScreen(samples.data(Samples.Backup.Failing), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun dataRestoreFull() = full("data_restore", 1450) { samples ->
+        DataScreen(samples.data(restore = RestoreStep.Confirm(samples.backupSummary)), zone = Samples.ZONE)
+    }
+
+    @Test fun dataRestoredFull() = full("data_restored", 1400) { samples -> DataScreen(samples.data(restored = true), zone = Samples.ZONE) }
+
+    @Test fun unavailable() = shot("unavailable", long = true) { samples, scroll ->
+        UnavailableScreen(samples.unavailable(), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun unavailableNewer() = shot("unavailable_newer") { samples, scroll ->
+        UnavailableScreen(samples.unavailable(LocalReason.NewerApp), scroll = scroll, zone = Samples.ZONE)
+    }
+
+    @Test fun moreStandalone() = shot("more_standalone", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) {
+            MoreScreen(samples.moreStandalone(), scroll = scroll, appVersion = "0.1.2", zone = Samples.ZONE, actions = MoreActions(setLanguage = {}))
+        }
+    }
+
+    @Test fun moreStandaloneOff() = shot("more_standalone_off") { samples, scroll ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreStandalone(Samples.Backup.None), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun moreStandaloneFailing() = shot("more_standalone_failing") { samples, scroll ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreStandalone(Samples.Backup.Failing), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun todayBackupNone() = shot("today_backup_none") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(backupDue = true), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun todayBackupOld() = shot("today_backup_old") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) {
+            TodayScreen(samples.today(backupDue = true, lastBackup = samples.backup(Samples.Backup.Failing).lastSuccess), scroll = scroll, zone = Samples.ZONE)
+        }
+    }
+
+    @Test fun profileStandalone() = shot("profile_standalone", long = true) { samples, scroll ->
+        ProfileScreen(samples.profile(standalone = true), scroll = scroll)
+    }
+
+    @Test fun emergencyCardStandaloneFull() = full("emergency_card_standalone", 1300) { samples ->
+        AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.card(standalone = true), zone = Samples.ZONE) }
+    }
 
     @Test fun catalogColors() = catalog("colors", 900) { CatalogColors() }
 

@@ -31,13 +31,23 @@ import com.mcas.core.api.TagDto
 import com.mcas.core.api.TimelineDto
 import com.mcas.core.api.VitalDto
 import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.ServerAddress
 import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.StoredPairing
+import io.github.kaleb233.mcas.data.backup.BackupFailure
+import io.github.kaleb233.mcas.data.backup.BackupState
+import io.github.kaleb233.mcas.local.BackupSummary
+import io.github.kaleb233.mcas.local.Refusal
 import io.github.kaleb233.mcas.ui.EntryKind
+import io.github.kaleb233.mcas.ui.backup.DataPageState
+import io.github.kaleb233.mcas.ui.backup.RestoreStep
+import io.github.kaleb233.mcas.ui.backup.StandaloneSetupState
+import io.github.kaleb233.mcas.ui.backup.StandaloneStep
+import io.github.kaleb233.mcas.ui.backup.UnavailableState
 import io.github.kaleb233.mcas.ui.card.CardData
 import io.github.kaleb233.mcas.ui.catalog.CatalogItemState
 import io.github.kaleb233.mcas.ui.catalog.CatalogListState
@@ -66,6 +76,7 @@ import io.github.kaleb233.mcas.ui.reactions.ReactionData
 import io.github.kaleb233.mcas.ui.reactions.ReactionsData
 import io.github.kaleb233.mcas.ui.setup.PairForm
 import io.github.kaleb233.mcas.ui.setup.PairUiState
+import io.github.kaleb233.mcas.ui.today.BackupDue
 import io.github.kaleb233.mcas.ui.today.TodayData
 import java.time.LocalDate
 import java.time.LocalTime
@@ -171,7 +182,15 @@ class Samples(private val res: Resources) {
         )
     }
 
-    fun today(offline: Boolean = false, empty: Boolean = false, problem: Problem? = null, loading: Boolean = false): TodayData = TodayData(
+    /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). */
+    fun today(
+        offline: Boolean = false,
+        empty: Boolean = false,
+        problem: Problem? = null,
+        loading: Boolean = false,
+        backupDue: Boolean = false,
+        lastBackup: Long? = null,
+    ): TodayData = TodayData(
         date = TODAY,
         today = TODAY,
         day = if (loading) null else day(empty),
@@ -180,6 +199,7 @@ class Samples(private val res: Resources) {
         problem = problem,
         online = !offline,
         live = if (offline) LiveState.Waiting(Problem.Unreachable, 5_000) else LiveState.Live,
+        backupDue = if (backupDue) BackupDue(lastBackup) else null,
     )
 
     private fun time(text: String) = EntryTime(TODAY.toString(), text)
@@ -342,7 +362,7 @@ class Samples(private val res: Resources) {
     }
 
     /** Entered by the (fictional) person; the doses are their own text, as the profile only stores what they type. */
-    fun card(empty: Boolean = false): CardData {
+    fun card(empty: Boolean = false, standalone: Boolean = false): CardData {
         if (empty) {
             return CardData(
                 TODAY,
@@ -386,14 +406,15 @@ class Samples(private val res: Resources) {
             ScheduleDto(id("p1"), id("cetirizine"), "2026-06-01", null, 10.0, 2, 14, null, 1, created, created),
             ScheduleDto(id("p2"), id("cromoglicate"), "2026-10-15", null, 200.0, 4, 28, null, 1, created, created),
         )
-        return CardData(TODAY, profile, phases, catalog(), loading = false)
+        // Therapy phases only come from the web: standalone mode has none.
+        return CardData(TODAY, profile, if (standalone) emptyList() else phases, catalog(), loading = false)
     }
 
     /**
      * The profile page with the card's profile; the catalogue has one more emergency medication to take over. [empty] is
      * a first profile, [issues] a save stopped by marked fields, [unknown] a save that got no answer.
      */
-    fun profile(empty: Boolean = false, issues: Boolean = false, unknown: Boolean = false): ProfileEditorState {
+    fun profile(empty: Boolean = false, issues: Boolean = false, unknown: Boolean = false, standalone: Boolean = false): ProfileEditorState {
         val stored = card(empty).profile!!
         var draft = stored.toInput()
         if (issues) {
@@ -412,8 +433,46 @@ class Samples(private val res: Resources) {
         return ProfileEditorState(
             TODAY, draft, stored, catalog, loading = false, unknown = unknown,
             issues = if (issues) draft.cleaned().issues(TODAY) else emptySet(),
+            standalone = standalone,
         )
     }
+
+    // ---- Standalone mode and its backups (phase 3d) -----------------------------------------------
+
+    /**
+     * Backups as they stand: [Backup.Daily] into a folder (the last one this night), [Backup.None] after "later" at the
+     * setup, [Backup.Failing] when the folder cannot be reached since this night (the last backup three days ago).
+     */
+    fun backup(kind: Backup = Backup.Daily): BackupState = when (kind) {
+        Backup.None -> BackupState()
+        Backup.Daily -> BackupState(
+            folder = FOLDER, folderName = "MCAS-Backups", lastSuccess = at("03:12"), lastSuccessAutomatic = true, lastAutomatic = at("03:12"),
+        )
+        Backup.Failing -> BackupState(
+            folder = FOLDER,
+            folderName = "MCAS-Backups",
+            lastSuccess = at("03:08", TODAY.minusDays(3)),
+            lastSuccessAutomatic = true,
+            lastAutomatic = at("03:08", TODAY.minusDays(3)),
+            lastFailure = at("03:10"),
+            lastFailureReason = BackupFailure.FolderUnavailable,
+        )
+    }
+
+    /** What a checked backup holds (the summary before restoring). */
+    val backupSummary: BackupSummary get() = BackupSummary(entries = 1_284, newestDay = TODAY.minusDays(1).toString(), lastChange = at("21:40", TODAY.minusDays(1)))
+
+    fun moreStandalone(backup: Backup = Backup.Daily): MoreData = MoreData(standalone = true, settings = AppSettings(), catalog = catalog(), backup = backup(backup))
+
+    fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false): DataPageState =
+        DataPageState(backup(backup), hasPrevious = restored, restore = restore, restored = restored)
+
+    fun standaloneSetup(folder: Boolean = false, restore: RestoreStep? = null): StandaloneSetupState =
+        StandaloneSetupState(step = if (folder) StandaloneStep.Folder else StandaloneStep.Start, restore = restore)
+
+    fun unavailable(reason: LocalReason = LocalReason.Damaged): UnavailableState = UnavailableState(Problem.Local(reason))
+
+    enum class Backup { None, Daily, Failing }
 
     companion object {
         /** The fixed "today" of all samples (same day as the server's test data). */
@@ -421,5 +480,10 @@ class Samples(private val res: Resources) {
 
         /** Sample times are local times of this zone, whatever zone the test machine runs in. */
         val ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+
+        /** A folder the person chose for daily backups (a document tree; only its name shows). */
+        private const val FOLDER = "content://com.android.externalstorage.documents/tree/primary%3AMCAS-Backups"
+
+        val REFUSED = RestoreStep.Refused(Refusal.NotABackup)
     }
 }
