@@ -206,4 +206,5 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [x] 3c-1 – Client-Modus: Verbinden und Erfassen (kaleb233/mcas-app-android#2, Server mit API-Revision 2)
 - [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
 - [ ] 3d – Standalone (Plan freigegeben 03.12.2026, Roadmap des Servers): 3d-1 Profil in der App
-  (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups (Server-Kern 3d-2: kaleb233/mcas-backend#16)
+  (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups (kaleb233/mcas-app-android#5; Server-Kern 3d-2:
+  kaleb233/mcas-backend#16)
