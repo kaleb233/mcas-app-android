@@ -1,6 +1,10 @@
 package io.github.kaleb233.mcas.ui
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -68,7 +73,18 @@ import com.mcas.core.PairingLink
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.ui.backup.DataViewModel
+import io.github.kaleb233.mcas.ui.backup.StandaloneSetupViewModel
+import io.github.kaleb233.mcas.ui.backup.StandaloneStep
+import io.github.kaleb233.mcas.ui.backup.UnavailableViewModel
+import io.github.kaleb233.mcas.ui.screens.DataActions
+import io.github.kaleb233.mcas.ui.screens.DataScreen
+import io.github.kaleb233.mcas.ui.screens.StandaloneSetupActions
+import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
+import io.github.kaleb233.mcas.ui.screens.UnavailableActions
+import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
 import io.github.kaleb233.mcas.designsystem.component.McasSnackbar
 import io.github.kaleb233.mcas.designsystem.component.Notice as NoticeView
 import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
@@ -100,6 +116,18 @@ object SetupModeRoute
 
 @Serializable
 data class PairRoute(val url: String? = null, val code: String? = null)
+
+/** Setting up standalone mode: new or from a backup, then the folder for daily backups. */
+@Serializable
+object StandaloneSetupRoute
+
+/** Standalone mode's data cannot be opened. */
+@Serializable
+object UnavailableRoute
+
+/** "Data on this phone": backups, restoring, deleting (standalone mode). */
+@Serializable
+object DataRoute
 
 @Serializable
 object TodayRoute
@@ -149,7 +177,10 @@ class Platform(
     val dial: (String) -> Unit = {},
 )
 
-/** Setup while unpaired, the journal once paired (ADR 0016: client mode). */
+/**
+ * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the page for
+ * standalone data that cannot be opened.
+ */
 @Composable
 fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform) {
     val session by graph.session.state.collectAsStateWithLifecycle()
@@ -158,7 +189,7 @@ fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platfor
             SessionState.Loading -> Unit
             SessionState.NotSetUp -> SetupFlow(graph, link, onLinkUsed, platform)
             is SessionState.Ready -> MainFlow(graph, link, onLinkUsed, platform)
-            is SessionState.Unavailable -> Unit
+            is SessionState.Unavailable -> UnavailableFlow(graph, (session as SessionState.Unavailable).problem, onLinkUsed)
         }
     }
 }
@@ -174,7 +205,35 @@ private fun SetupFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Uni
     }
     NavHost(nav, startDestination = SetupModeRoute) {
         composable<SetupModeRoute> {
-            SetupModeScreen(AppMode.Client, onContinue = { nav.navigate(PairRoute()) })
+            var mode by rememberSaveable { mutableStateOf(AppMode.Client) }
+            val available by produceState(true) { value = graph.session.standaloneAvailable() }
+            SetupModeScreen(
+                mode,
+                standaloneAvailable = available,
+                onSelect = { mode = it },
+                onContinue = { if (mode == AppMode.Standalone && available) nav.navigate(StandaloneSetupRoute) else nav.navigate(PairRoute()) },
+            )
+        }
+        composable<StandaloneSetupRoute> {
+            val vm: StandaloneSetupViewModel = viewModel { StandaloneSetupViewModel(graph) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.check(it.toString()) } }
+            val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.start(it.toString()) } }
+            BackHandler(enabled = state.step == StandaloneStep.Folder) { vm.back() }
+            StandaloneSetupScreen(
+                state,
+                Modifier.navigationBarsPadding(),
+                zone = graph.zone(),
+                actions = StandaloneSetupActions(
+                    back = { if (!vm.back()) nav.popBackStack() },
+                    startNew = vm::startNew,
+                    chooseBackup = { chooseBackup.tryLaunch(DOCUMENTS) },
+                    useBackup = vm::useBackup,
+                    cancelRestore = vm::cancelRestore,
+                    chooseFolder = { chooseFolder.tryLaunch(null) },
+                    later = { vm.start(null) },
+                ),
+            )
         }
         composable<PairRoute> { entry ->
             val route = entry.toRoute<PairRoute>()
@@ -266,6 +325,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 checkIn = vm::setCheckIn,
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
+                                openBackups = { nav.navigate(DataRoute) },
                             ),
                         )
                     }
@@ -333,6 +393,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             data,
                             appVersion = graph.appVersion,
                             language = platform.language(),
+                            zone = graph.zone(),
                             actions = MoreActions(
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openProfile = { nav.navigate(ProfileRoute) },
@@ -342,6 +403,30 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 disconnect = vm::disconnect,
                                 retryLive = { vm.retryLive() },
                                 openLicenses = { nav.navigate(LicensesRoute) },
+                                openData = { nav.navigate(DataRoute) },
+                            ),
+                        )
+                    }
+                    composable<DataRoute> {
+                        val vm: DataViewModel = viewModel { DataViewModel(graph) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_TYPE)) { uri -> uri?.let { vm.save(it.toString()) } }
+                        val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.useFolder(it.toString()) } }
+                        val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.check(it.toString()) } }
+                        DataScreen(
+                            state,
+                            zone = graph.zone(),
+                            actions = DataActions(
+                                back = { nav.popBackStack() },
+                                save = { save.tryLaunch(vm.manualName()) },
+                                chooseFolder = { chooseFolder.tryLaunch(null) },
+                                setAutomatic = vm::setAutomatic,
+                                setKeepDays = vm::setKeepDays,
+                                chooseBackup = { chooseBackup.tryLaunch(DOCUMENTS) },
+                                restore = vm::restore,
+                                cancelRestore = vm::cancelRestore,
+                                undo = vm::undo,
+                                deleteAll = vm::deleteAll,
                             ),
                         )
                     }
@@ -442,6 +527,50 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp, start = Spacing.md, end = Spacing.md)) { data ->
             McasSnackbar(data.visuals.message)
         }
+    }
+}
+
+/** Standalone mode's data cannot be opened: the person decides what happens (never deleted by itself). */
+@Composable
+private fun UnavailableFlow(graph: AppGraph, problem: Problem.Local, onLinkUsed: () -> Unit) {
+    // A pairing link has nothing to do here; it is not kept for later either.
+    LaunchedEffect(Unit) { onLinkUsed() }
+    val nav = rememberNavController()
+    NavHost(nav, startDestination = UnavailableRoute) {
+        composable<UnavailableRoute> {
+            val vm: UnavailableViewModel = viewModel { UnavailableViewModel(graph, problem) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.check(it.toString()) } }
+            val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_TYPE)) { uri -> uri?.let { vm.saveFile(it.toString()) } }
+            UnavailableScreen(
+                state,
+                Modifier.navigationBarsPadding(),
+                zone = graph.zone(),
+                actions = UnavailableActions(
+                    retry = vm::retry,
+                    chooseBackup = { chooseBackup.tryLaunch(DOCUMENTS) },
+                    start = vm::start,
+                    cancelRestore = vm::cancelRestore,
+                    saveFile = { saveFile.tryLaunch(vm.damagedName()) },
+                    delete = vm::delete,
+                ),
+            )
+        }
+    }
+}
+
+/** Backups are plain SQLite files; this type keeps the name as it is (no extension added). */
+private const val BACKUP_TYPE = "application/octet-stream"
+
+/** Backups come with many types (octet-stream, x-sqlite3, …): any file may be chosen, the checks decide. */
+private val DOCUMENTS = arrayOf("*/*")
+
+/** Phones without the system's file dialog (rare): nothing opens. */
+private fun <I> ActivityResultLauncher<I>.tryLaunch(input: I) {
+    try {
+        launch(input)
+    } catch (e: ActivityNotFoundException) {
+        // No document UI on this device.
     }
 }
 

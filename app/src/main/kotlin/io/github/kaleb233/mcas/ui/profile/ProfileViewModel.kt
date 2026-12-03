@@ -44,6 +44,8 @@ data class ProfileEditorState(
     val issues: Set<ProfileIssue> = emptySet(),
     val confirmingDiscard: Boolean = false,
     val done: Boolean = false,
+    /** Standalone mode: no therapy phases (they are made in the web app), so regular medication goes into the notes. */
+    val standalone: Boolean = false,
 ) {
     val locked: Boolean get() = saving || unknown
 
@@ -66,7 +68,7 @@ class ProfileViewModel(private val graph: AppGraph, private val handle: SavedSta
     init {
         // A draft that survived Android stopping the app wins over what the server has now.
         val kept = handle.get<String>(DRAFT)?.let { McasJson.decodeFromString(ProfileInput.serializer(), it) }
-        _state.update { it.copy(draft = kept, unknown = book.unknown) }
+        _state.update { it.copy(draft = kept, unknown = book.unknown, standalone = graph.standalone) }
         viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         load()

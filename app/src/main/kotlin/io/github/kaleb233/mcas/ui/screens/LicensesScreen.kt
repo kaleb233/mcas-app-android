@@ -26,6 +26,8 @@ private val COMPONENTS = listOf(
     "Kotlin, kotlinx.coroutines, kotlinx.serialization, Ktor" to "Apache License 2.0",
     "AndroidX, Jetpack Compose, Material 3" to "Apache License 2.0",
     "OkHttp, Okio" to "Apache License 2.0",
+    // Bundled for standalone mode (androidx.sqlite's native library).
+    "SQLite" to "Public Domain",
 )
 
 @Composable

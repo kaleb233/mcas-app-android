@@ -45,6 +45,7 @@ import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.more.MoreData
 import io.github.kaleb233.mcas.ui.problemText
+import java.time.ZoneId
 import kotlin.math.abs
 
 /** Languages the app offers itself (Android 13 and later; before that the phone's language applies). */
@@ -60,6 +61,8 @@ data class MoreActions(
     val disconnect: (force: Boolean) -> Unit = {},
     val retryLive: () -> Unit = {},
     val openLicenses: () -> Unit = {},
+    /** Standalone mode: backups, restoring, deleting the data. */
+    val openData: () -> Unit = {},
 )
 
 /** Emergency card, catalogues, connection, appearance, this device and about. */
@@ -70,6 +73,7 @@ fun MoreScreen(
     scroll: ScrollState = rememberScrollState(),
     appVersion: String = "",
     language: LanguageChoice = LanguageChoice.System,
+    zone: ZoneId = ZoneId.systemDefault(),
     actions: MoreActions = MoreActions(),
 ) {
     val pairing = data.pairing
@@ -79,10 +83,28 @@ fun MoreScreen(
             Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            if (pairing != null) {
+            if (data.standalone) {
+                McasCard {
+                    SectionLabel(stringResource(R.string.data_title))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        ToneIcon(TablerIcons.DeviceMobile, Tone.Teal)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_mode_standalone), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_mode_standalone_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    BackupStatusBadge(data.backup)
+                    LastBackup(data.backup, zone)
+                    NavRow(stringResource(R.string.more_data), TablerIcons.Database, Tone.Teal, actions.openData)
+                }
+            }
+            if (pairing != null || data.standalone) {
                 McasCard {
                     NavRow(stringResource(R.string.card_title), TablerIcons.Id, Tone.Red, actions.openCard, description = stringResource(R.string.more_emergency_card_hint))
-                    NavRow(stringResource(R.string.profile_title), TablerIcons.User, Tone.Teal, actions.openProfile, description = stringResource(R.string.profile_more_hint))
+                    NavRow(
+                        stringResource(R.string.profile_title), TablerIcons.User, Tone.Teal, actions.openProfile,
+                        description = stringResource(if (data.standalone) R.string.profile_more_hint_standalone else R.string.profile_more_hint),
+                    )
                 }
                 McasCard {
                     SectionLabel(stringResource(R.string.more_catalogs))
@@ -90,6 +112,8 @@ fun MoreScreen(
                         NavRow(stringResource(type.title), type.icon, type.tone, { actions.openCatalog(type) }, value = data.catalog?.let { "${type.count(it)}" })
                     }
                 }
+            }
+            if (pairing != null) {
                 McasCard {
                     SectionLabel(stringResource(R.string.settings_connection))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

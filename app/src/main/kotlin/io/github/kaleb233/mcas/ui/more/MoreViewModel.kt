@@ -13,6 +13,7 @@ import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.ThemeChoice
+import io.github.kaleb233.mcas.data.backup.BackupState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +32,8 @@ data class MoreData(
     val disconnectProblem: Problem? = null,
     /** For the number of entries per catalogue. */
     val catalog: CatalogDto? = null,
+    /** Standalone mode's backups: last one, daily or not, last failure. */
+    val backup: BackupState = BackupState(),
 )
 
 class MoreViewModel(private val graph: AppGraph) : ViewModel() {
@@ -48,6 +51,7 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.fromServer(null) { it.status }.collect { status -> _state.update { it.copy(status = status) } } }
         viewModelScope.launch { graph.settings.settings.collect { settings -> _state.update { it.copy(settings = settings) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
+        viewModelScope.launch { graph.backups.state.collect { backup -> _state.update { it.copy(backup = backup) } } }
         (graph.session.connection as? RemoteConnection)?.refreshStatus()
     }
 
