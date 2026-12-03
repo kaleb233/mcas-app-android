@@ -32,8 +32,8 @@ und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-
   Speicher) und löscht automatische Backups nach 7, 14 oder 30 Tagen; die drei neuesten bleiben immer, Backups von
   Hand und fremde Dateien fasst sie nie an.
 - **Warnung:** „Heute“ erinnert, wenn das letzte Backup älter als drei Tage ist (oder es noch keins gibt). Schlägt das
-  tägliche Backup fehl, nennt *Mehr* den Grund (Ordner nicht erreichbar, Speicher voll, Schreibfehler); erneutes
-  Wählen des Ordners behebt eine verlorene Berechtigung.
+  tägliche Backup fehl, zeigt *Mehr* „Backup fehlgeschlagen“ und *Backups und Daten* den Grund (Speicherort nicht
+  erreichbar, Speicher voll, Schreibfehler); erneutes Wählen des Ordners behebt eine verlorene Berechtigung.
 - **Einspielen:** Die App prüft eine gewählte Datei, bevor sich etwas ändert (Kennung, Version, Unversehrtheit,
   Verweise, Aufbau), und zeigt Stand und Anzahl der Einträge. Erst nach der Bestätigung ersetzt das Backup die Daten;
   der Stand davor bleibt auf dem Handy und lässt sich mit „Vorherigen Stand zurückholen“ wiederherstellen.
