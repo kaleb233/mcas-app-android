@@ -45,6 +45,7 @@ import io.github.kaleb233.mcas.designsystem.component.FieldLabel
 import io.github.kaleb233.mcas.designsystem.component.LabeledField
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.Notice
+import io.github.kaleb233.mcas.designsystem.component.OutlineButton
 import io.github.kaleb233.mcas.designsystem.component.QuickAddTile
 import io.github.kaleb233.mcas.designsystem.component.SgPicker
 import io.github.kaleb233.mcas.designsystem.component.StatTile
@@ -92,6 +93,8 @@ data class TodayActions(
     val checkIn: (String, JsonElement) -> Unit = { _, _ -> },
     val retry: () -> Unit = {},
     val openCard: () -> Unit = {},
+    /** Standalone mode: the page with the backups. */
+    val openBackups: () -> Unit = {},
 )
 
 /** The journal of one day: switch the day, log, check in, see the timeline (web: Tagebuch). */
@@ -136,6 +139,16 @@ fun TodayScreen(
                 if (status.zoneDiffers) {
                     Notice(stringResource(R.string.hint_zone_title), Tone.Blue, TablerIcons.InfoCircle, text = stringResource(R.string.hint_zone_text, status.info.timeZone, status.phoneZone))
                 }
+            }
+            data.backupDue?.let { due ->
+                val last = due.lastSuccess
+                Notice(
+                    if (last == null) stringResource(R.string.backup_due_none) else stringResource(R.string.backup_due_old, dateTimeText(last, zone)),
+                    Tone.Yellow,
+                    TablerIcons.DatabaseExport,
+                    text = stringResource(R.string.backup_due_text),
+                )
+                OutlineButton(stringResource(R.string.action_open_backups), actions.openBackups, icon = TablerIcons.Database)
             }
             QuickAddGrid(actions.add)
             val day = data.day

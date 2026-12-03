@@ -1,0 +1,246 @@
+package io.github.kaleb233.mcas.client
+
+import com.mcas.core.Ids
+import com.mcas.core.Rules
+import com.mcas.core.api.DrinkDto
+import com.mcas.core.api.DrinkInput
+import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EpisodeInput
+import com.mcas.core.api.ErrorCodes
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.MealInput
+import com.mcas.core.api.ProfileContactDto
+import com.mcas.core.api.ProfileDiagnosisDto
+import com.mcas.core.api.ProfileDto
+import com.mcas.core.api.ProfileInput
+import com.mcas.core.api.Protocol
+import com.mcas.core.api.TagInput
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The stored profile as the input that keeps it, on its own rev. */
+fun ProfileDto.asInput() = ProfileInput(
+    name, birthDate, bloodType, diagnoses, intolerances, emergencyMeds, contacts, doctors,
+    emergencyPlan, emergencyPlanAuthor, emergencyPlanDate, anesthesiaNotes, notes, baseRev = rev,
+)
+
+/**
+ * What every [McasApi] keeps, whether the paired server answers ([RemoteApi], run against the real server in the
+ * integration tests) or the phone's own database (`LocalApi`, module `:local`): creates that may be repeated, merging
+ * with someone else's edits, check-in, final deletes, catalogue entries in use and the profile. Each test writes on
+ * days of its own, so a server shared by all tests keeps them apart.
+ */
+abstract class ApiContract {
+    /** The API as the phone uses it. */
+    protected abstract val phone: McasApi
+
+    /** Someone else changing the same data in between: the web app, or another screen on the phone. */
+    protected abstract val other: McasApi
+
+    /** The zone the server counts days in. */
+    protected open val zone: ZoneId = ZoneId.of("Europe/Berlin")
+
+    private fun at(day: LocalDate, hour: Int, minute: Int = 0): Long = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+    private fun created(): Long = System.currentTimeMillis() - 60_000
+
+    /** A moment after everything written so far: the phone's edit is the newer one. */
+    private fun later(): Long {
+        Thread.sleep(5)
+        return System.currentTimeMillis()
+    }
+
+    private fun drink(day: LocalDate, volume: Int = 250, comment: String? = null, id: String = Ids.newId(), baseRev: Long? = null) = DrinkInput(
+        date = day.toString(),
+        timestamp = at(day, 9, 30),
+        volumeMl = volume,
+        comment = comment,
+        id = id,
+        createdAt = if (baseRev == null) created() else null,
+        baseRev = baseRev,
+    )
+
+    private suspend fun drinksOn(day: LocalDate): List<DrinkDto> = phone.get(Endpoints.day, path = mapOf("date" to day.toString())).drinks
+
+    /** The error code of a refused call; a refusal is a known outcome. */
+    private inline fun refused(block: () -> Unit): String {
+        val problem = assertFailsWith<McasException>(block = block).problem
+        assertTrue(problem is Problem.Server, "$problem")
+        assertFalse(problem.outcomeUnknown, "a refusal leaves nothing unknown: $problem")
+        return problem.code
+    }
+
+    @Test
+    fun `a create repeated with the same id is stored once, with other content it is refused`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 1)
+        val input = drink(day)
+        val first = phone.create(Endpoints.drinks, input)
+        val again = phone.create(Endpoints.drinks, input)
+        assertEquals(first, again)
+        assertEquals(input.id, first.id)
+        assertEquals(input.createdAt, first.createdAt)
+        assertEquals(listOf(first), drinksOn(day))
+        assertEquals(ErrorCodes.ID_CONFLICT, refused { phone.create(Endpoints.drinks, input.copy(volumeMl = 300)) })
+        assertEquals(listOf(first), drinksOn(day))
+    }
+
+    @Test
+    fun `a change on an older rev is merged with the edits made meanwhile, conflicts are named`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 2)
+        val base = phone.create(Endpoints.drinks, drink(day, comment = "Wasser"))
+        val meanwhile = other.update(Endpoints.drinks, base.id, drink(day, volume = 300, comment = "Wasser", id = base.id, baseRev = base.rev), later()).value
+
+        // The phone still knows base.rev and changes only the comment: both changes survive.
+        val merged = phone.update(Endpoints.drinks, base.id, drink(day, comment = "Leitungswasser", id = base.id, baseRev = base.rev), later())
+        assertEquals(emptyList(), merged.conflicts)
+        assertEquals(300, merged.value.volumeMl)
+        assertEquals("Leitungswasser", merged.value.comment)
+        assertTrue(merged.value.rev > meanwhile.rev)
+
+        // Both change the volume: the newer edit (the phone's) wins and the field is named.
+        other.update(Endpoints.drinks, base.id, drink(day, volume = 400, comment = "Leitungswasser", id = base.id, baseRev = merged.value.rev), later())
+        val newer = phone.update(Endpoints.drinks, base.id, drink(day, volume = 350, comment = "Leitungswasser", id = base.id, baseRev = merged.value.rev), later())
+        assertEquals(listOf("volumeMl"), newer.conflicts)
+        assertEquals(350, newer.value.volumeMl)
+
+        // An edit made before the other one loses, and is named too.
+        val early = System.currentTimeMillis()
+        other.update(Endpoints.drinks, base.id, drink(day, volume = 500, comment = "Leitungswasser", id = base.id, baseRev = newer.value.rev), later())
+        val older = phone.update(Endpoints.drinks, base.id, drink(day, volume = 450, comment = "Leitungswasser", id = base.id, baseRev = newer.value.rev), early)
+        assertEquals(listOf("volumeMl"), older.conflicts)
+        assertEquals(500, older.value.volumeMl)
+        assertEquals(listOf(older.value), drinksOn(day))
+    }
+
+    @Test
+    fun `check-in fields are set and cleared one by one, invalid values are refused`(): Unit = runBlocking {
+        val day = "2026-09-03"
+        val path = mapOf("date" to day)
+        val set = phone.call(Endpoints.patchDailyLog, JsonObject(mapOf("energyLevel" to JsonPrimitive(2), "symptomFree" to JsonPrimitive(true))), path, editedAt = later()).value
+        assertEquals(Ids.dailyLogId(day), set.id)
+        assertEquals(2, set.energyLevel)
+        assertEquals(true, set.symptomFree)
+        val cleared = phone.call(Endpoints.patchDailyLog, JsonObject(mapOf("symptomFree" to JsonNull)), path, editedAt = later()).value
+        assertNull(cleared.symptomFree)
+        assertEquals(2, cleared.energyLevel, "other fields stay")
+        assertEquals(ErrorCodes.VALIDATION, refused { phone.call(Endpoints.patchDailyLog, JsonObject(mapOf("energyLevel" to JsonPrimitive(7))), path, editedAt = later()) })
+        assertEquals(cleared, phone.get(Endpoints.day, path = path).dailyLog)
+    }
+
+    @Test
+    fun `deletes are final, may be repeated and name a change they override`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 4)
+        val input = drink(day)
+        val row = phone.create(Endpoints.drinks, input)
+        assertEquals(emptyList(), phone.delete(Endpoints.drinks, row.id, row.rev, later()).conflicts)
+        phone.delete(Endpoints.drinks, row.id, row.rev, later())
+        assertEquals(emptyList(), drinksOn(day))
+        assertEquals(ErrorCodes.DELETED, refused { phone.update(Endpoints.drinks, row.id, drink(day, volume = 300, id = row.id, baseRev = row.rev), later()) })
+        assertEquals(ErrorCodes.DELETED, refused { phone.create(Endpoints.drinks, input) }, "a repeated create does not bring it back")
+
+        // Deleting on an older rev still deletes, and says that it overrode a change.
+        val changed = phone.create(Endpoints.drinks, drink(day, volume = 200))
+        other.update(Endpoints.drinks, changed.id, drink(day, volume = 220, id = changed.id, baseRev = changed.rev), later())
+        assertEquals(listOf(Protocol.DELETED_AFTER_CHANGE), phone.delete(Endpoints.drinks, changed.id, changed.rev, later()).conflicts)
+        assertEquals(emptyList(), drinksOn(day))
+    }
+
+    @Test
+    fun `a catalogue entry in use is archived instead of deleted, also when only suspected`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 5)
+        val suffix = Ids.newId().take(8)
+        val suspected = phone.create(Endpoints.foods, FoodInput(name = "Contract suspect $suffix", id = Ids.newId(), createdAt = created()))
+        val eaten = phone.create(Endpoints.foods, FoodInput(name = "Contract meal $suffix", id = Ids.newId(), createdAt = created()))
+        val tag = phone.create(Endpoints.tags, TagInput(name = "Contract tag $suffix", id = Ids.newId(), createdAt = created()))
+        phone.create(Endpoints.meals, MealInput(date = day.toString(), timestamp = at(day, 12), foodIds = listOf(eaten.id), id = Ids.newId(), createdAt = created()))
+        val reaction = phone.create(
+            Endpoints.episodes,
+            EpisodeInput(
+                date = day.toString(), startTime = at(day, 14), grade = 2, suspectedFoodIds = listOf(suspected.id),
+                suspectedTagIds = listOf(tag.id), id = Ids.newId(), createdAt = created(),
+            ),
+        )
+
+        // Eaten in a meal or only suspected in a reaction: either way the entry stays.
+        assertEquals(ErrorCodes.IN_USE, refused { phone.delete(Endpoints.foods, eaten.id, eaten.rev, later()) })
+        assertEquals(ErrorCodes.IN_USE, refused { phone.delete(Endpoints.foods, suspected.id, suspected.rev, later()) })
+        assertEquals(ErrorCodes.IN_USE, refused { phone.delete(Endpoints.tags, tag.id, tag.rev, later()) })
+        val archived = phone.update(Endpoints.foods, suspected.id, FoodInput(name = suspected.name, isActive = false, baseRev = suspected.rev), later()).value
+        assertFalse(archived.isActive)
+        assertEquals(archived, phone.get(Endpoints.catalog).foods.single { it.id == suspected.id })
+
+        // Without the reaction nothing uses the suspects any more.
+        phone.delete(Endpoints.episodes, reaction.id, reaction.rev, later())
+        phone.delete(Endpoints.foods, suspected.id, archived.rev, later())
+        phone.delete(Endpoints.tags, tag.id, tag.rev, later())
+        val catalog = phone.get(Endpoints.catalog)
+        assertTrue(catalog.foods.none { it.id == suspected.id })
+        assertTrue(catalog.tags.none { it.id == tag.id })
+        assertTrue(catalog.foods.any { it.id == eaten.id }, "still eaten in the meal")
+    }
+
+    @Test
+    fun `the profile is saved on its rev, merged with edits made meanwhile and kept within the rules`(): Unit = runBlocking {
+        // A new profile has rev 0; the first save creates it.
+        val before = phone.get(Endpoints.profile)
+        val saved = phone.call(Endpoints.saveProfile, before.asInput().copy(name = "Alex Example", notes = null), editedAt = later()).value
+        assertEquals("Alex Example", saved.name)
+        assertTrue(saved.rev > before.rev)
+
+        // Someone adds a note; the phone, still on saved.rev, sets the blood type: both survive.
+        other.call(Endpoints.saveProfile, saved.asInput().copy(notes = "Latex-free gloves"), editedAt = later())
+        val merged = phone.call(Endpoints.saveProfile, saved.asInput().copy(bloodType = "A+"), editedAt = later())
+        assertEquals(emptyList(), merged.conflicts)
+        assertEquals("A+", merged.value.bloodType)
+        assertEquals("Latex-free gloves", merged.value.notes)
+
+        // Both change the note: the newer edit (the phone's) wins and the field is named.
+        other.call(Endpoints.saveProfile, merged.value.asInput().copy(notes = "From elsewhere"), editedAt = later())
+        val newer = phone.call(Endpoints.saveProfile, merged.value.asInput().copy(notes = "From the phone"), editedAt = later())
+        assertEquals(listOf("notes"), newer.conflicts)
+        assertEquals("From the phone", newer.value.notes)
+
+        // Sent again with the same edit time (its answer was lost): stored once, nothing named.
+        val contact = newer.value.asInput().copy(contacts = listOf(ProfileContactDto("Sam Example", "partner", "+49 30 0000000")))
+        val editedAt = later()
+        val first = phone.call(Endpoints.saveProfile, contact, editedAt = editedAt)
+        val resent = phone.call(Endpoints.saveProfile, contact, editedAt = editedAt)
+        assertEquals(emptyList(), resent.conflicts)
+        assertEquals(first.value, resent.value)
+
+        // The rules of core: list limits and allowed values.
+        val current = resent.value.asInput()
+        val diagnoses = List(Rules.Profile.MAX_DIAGNOSES + 1) { ProfileDiagnosisDto("Diagnosis $it", "SUSPECTED", null) }
+        assertEquals(ErrorCodes.VALIDATION, refused { phone.call(Endpoints.saveProfile, current.copy(diagnoses = diagnoses), editedAt = later()) })
+        assertEquals(ErrorCodes.VALIDATION, refused { phone.call(Endpoints.saveProfile, current.copy(bloodType = "C+"), editedAt = later()) })
+        assertEquals(resent.value, phone.get(Endpoints.profile))
+    }
+
+    @Test
+    fun `days and reactions are listed for the range asked`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 6)
+        val drink = phone.create(Endpoints.drinks, drink(day, volume = 330))
+        val reaction = phone.create(Endpoints.episodes, EpisodeInput(date = day.toString(), startTime = at(day, 16), grade = 3, id = Ids.newId(), createdAt = created()))
+        val range = mapOf("from" to day.toString(), "to" to day.toString())
+
+        val summary = phone.get(Endpoints.days, query = range).single()
+        assertEquals(day.toString(), summary.date)
+        assertEquals(drink.volumeMl, summary.fluidDayMl)
+        val listed = phone.get(Endpoints.episodeList, query = range).single()
+        assertEquals(reaction.id, listed.episode.id)
+        assertTrue(listed.critical, "grade 3 is one to discuss with a doctor")
+        // Only days with data; no test writes in August.
+        assertEquals(emptyList(), phone.get(Endpoints.days, query = mapOf("from" to "2026-08-01", "to" to "2026-08-03")))
+        assertEquals(ErrorCodes.VALIDATION, refused { phone.get(Endpoints.days, query = mapOf("from" to day.toString(), "to" to day.minusDays(1).toString())) })
+    }
+}

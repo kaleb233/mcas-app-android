@@ -1,5 +1,7 @@
 package io.github.kaleb233.mcas
 
+import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.mcas.core.Ids
 import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.Endpoint
@@ -11,13 +13,20 @@ import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.Pairing
 import io.github.kaleb233.mcas.client.TrustMode
+import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.PairingStore
+import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SettingsStore
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.ThemeChoice
+import io.github.kaleb233.mcas.data.backup.BackupScheduler
+import io.github.kaleb233.mcas.data.backup.BackupService
+import io.github.kaleb233.mcas.data.backup.BackupStore
+import io.github.kaleb233.mcas.data.backup.Documents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,6 +43,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
+import java.io.File
+import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -128,17 +139,82 @@ object TestData {
     val PAIRING = StoredPairing("https://mcas.example.org", TrustMode.System, "device-1", "not-a-token", "Pixel 9", "0.0.13", "Europe/Berlin", NOW)
 }
 
-/** A paired app around [api]; [load] must run before the session has its connection. */
-fun testGraph(api: McasApi, scope: CoroutineScope, store: PairingStore = MemoryPairingStore(TestData.PAIRING), clock: () -> Long = { TestData.NOW }) = AppGraph(
-    settings = FakeSettings(),
-    session = Session(store, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE.id }),
-    connectivity = FakeConnectivity(),
-    pairing = Pairing { _, _ -> api },
-    appScope = scope,
-    clock = clock,
-    zone = { TestData.ZONE },
-    appVersion = "test",
-)
+/**
+ * Real SQLite in the app's unit tests: the bundled driver's library for the computer running them comes from the JVM
+ * build of the same version (see app/build.gradle.kts).
+ */
+val testDriver: SQLiteDriver = BundledSQLiteDriver()
+
+/** Standalone mode's folder for tests that never use it (no database is made there). */
+fun unusedLocalStore(): LocalStore = LocalStore(Files.createTempDirectory("mcas-unused").toFile().apply { deleteOnExit() }, testDriver)
+
+/**
+ * A paired app around [api]; [Session.load] must run before the session has its connection. Work the app does off
+ * the main thread runs at once in tests.
+ */
+fun testGraph(
+    api: McasApi,
+    scope: CoroutineScope,
+    store: PairingStore = MemoryPairingStore(TestData.PAIRING),
+    clock: () -> Long = { TestData.NOW },
+    local: LocalStore = unusedLocalStore(),
+    backupStore: BackupStore = MemoryBackupStore(),
+    documents: Documents = FileDocuments(),
+    scheduler: BackupScheduler = FakeScheduler(),
+): AppGraph {
+    val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    return AppGraph(
+        settings = FakeSettings(),
+        session = session,
+        connectivity = FakeConnectivity(),
+        pairing = Pairing { _, _ -> api },
+        backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        appScope = scope,
+        clock = clock,
+        zone = { TestData.ZONE },
+        appVersion = "test",
+    )
+}
+
+/**
+ * The app in standalone mode with its database in [dir] (real SQLite) and no network: [Session.startStandalone]
+ * makes a new database, [Session.load] opens one.
+ */
+fun standaloneGraph(
+    dir: File,
+    scope: CoroutineScope,
+    clock: () -> Long = { TestData.NOW },
+    backupStore: BackupStore = MemoryBackupStore(),
+    documents: Documents = FileDocuments(),
+    scheduler: BackupScheduler = FakeScheduler(),
+): AppGraph {
+    val session = Session(
+        MemoryPairingStore(),
+        LocalStore(dir, testDriver, clock),
+        scope,
+        connect = { error("standalone mode has no server") },
+        clock = clock,
+        phoneZone = { TestData.ZONE },
+        io = Dispatchers.Unconfined,
+    )
+    return AppGraph(
+        settings = FakeSettings(),
+        session = session,
+        connectivity = FakeConnectivity(online = false),
+        pairing = Pairing { _, _ -> error("standalone mode has no server") },
+        backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        appScope = scope,
+        clock = clock,
+        zone = { TestData.ZONE },
+        appVersion = "test",
+    )
+}
+
+/** The paired server's connection (client-mode tests). */
+val Session.remote: RemoteConnection get() = connection as RemoteConnection
+
+/** The phone's database connection (standalone tests). */
+val Session.local: LocalConnection get() = connection as LocalConnection
 
 /**
  * The app's long-lived scope in tests: on the test scheduler, but not a child of the test (its collectors never end)

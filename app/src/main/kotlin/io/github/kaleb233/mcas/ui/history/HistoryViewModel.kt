@@ -48,7 +48,7 @@ class HistoryViewModel(private val graph: AppGraph, private val handle: SavedSta
         val selected = handle.get<String>(SELECTED)?.let(LocalDate::parse) ?: defaultDay(month, today)
         _state = MutableStateFlow(HistoryData(month, today, selected))
         state = _state.asStateFlow()
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch {
             graph.updates.collect { update ->
                 if (update is Update.All || update is Update.Tables && update.tables.any { it in TodayViewModel.DAY_TABLES }) reloadSoon()
@@ -75,7 +75,7 @@ class HistoryViewModel(private val graph: AppGraph, private val handle: SavedSta
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }

@@ -65,6 +65,12 @@ object TablerIcons {
     val ShieldExclamation: ImageVector by lazy { icon("shield-exclamation", "M15.04 19.745c-.942 .551 -1.964 .976 -3.04 1.255a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 .195 6.015", "M19 16v3", "M19 22v.01") }
     val ActivityHeartbeat: ImageVector by lazy { icon("activity-heartbeat", "M3 12h4.5l1.5 -6l4 12l2 -9l1.5 3h4.5") }
     val LayoutDashboard: ImageVector by lazy { icon("layout-dashboard", "M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1", "M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1", "M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1", "M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1") }
+    val Database: ImageVector by lazy { icon("database", "M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0", "M4 6v6a8 3 0 0 0 16 0v-6", "M4 12v6a8 3 0 0 0 16 0v-6") }
+    val DatabaseExport: ImageVector by lazy { icon("database-export", "M4 6c0 1.657 3.582 3 8 3s8 -1.343 8 -3s-3.582 -3 -8 -3s-8 1.343 -8 3", "M4 6v6c0 1.657 3.582 3 8 3c1.118 0 2.183 -.086 3.15 -.241", "M20 12v-6", "M4 12v6c0 1.657 3.582 3 8 3c.157 0 .312 -.002 .466 -.005", "M16 19h6", "M19 16l3 3l-3 3") }
+    val DatabaseImport: ImageVector by lazy { icon("database-import", "M4 6c0 1.657 3.582 3 8 3s8 -1.343 8 -3s-3.582 -3 -8 -3s-8 1.343 -8 3", "M4 6v6c0 1.657 3.582 3 8 3c.856 0 1.68 -.05 2.454 -.144m5.546 -2.856v-6", "M4 12v6c0 1.657 3.582 3 8 3c.171 0 .341 -.002 .51 -.006", "M19 22v-6", "M22 19l-3 -3l-3 3") }
+    val DeviceFloppy: ImageVector by lazy { icon("device-floppy", "M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2", "M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M14 4l0 4l-6 0l0 -4") }
+    val Folder: ImageVector by lazy { icon("folder", "M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2") }
+    val History: ImageVector by lazy { icon("history", "M12 8l0 4l2 2", "M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5") }
 
     private fun icon(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(

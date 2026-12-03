@@ -8,21 +8,21 @@ import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.Endpoints
 import io.github.kaleb233.mcas.AppGraph
+import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.data.backup.BackupState
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ServerStatus
-import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.Update
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -44,10 +44,14 @@ data class TodayData(
     /** Check-in fields being saved, with the value shown meanwhile. */
     val pendingCheckIn: Map<String, JsonElement> = emptyMap(),
     val checkInProblem: Problem? = null,
+    /** Standalone mode without a recent backup (BackupState.overdue); null when there is nothing to warn about. */
+    val backupDue: BackupDue? = null,
 )
 
+/** When the last backup was made (epoch ms); null: there is none yet. */
+data class BackupDue(val lastSuccess: Long?)
+
 /** The journal of one day: loads it, follows changes from elsewhere and saves the check-in field by field. */
-@OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(private val graph: AppGraph, private val handle: SavedStateHandle) : ViewModel() {
     private fun today(): LocalDate = Instant.ofEpochMilli(graph.clock()).atZone(graph.zone()).toLocalDate()
 
@@ -57,32 +61,35 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     private var loadJob: Job? = null
     private var reloadJob: Job? = null
 
+    /** Standalone mode's backups (null in client mode). Declared before init, which may set it at once. */
+    private var standaloneBackup: BackupState? = null
+
     init {
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
+        viewModelScope.launch { graph.fromServer(LiveState.Off) { it.liveState }.collect { live -> _state.update { it.copy(live = live) } } }
+        viewModelScope.launch { graph.fromServer(null) { it.status }.collect { status -> _state.update { it.copy(status = status) } } }
         viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.catalog else flowOf(null)
-            }.collect { catalog -> _state.update { it.copy(catalog = catalog) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.liveState else flowOf(LiveState.Off)
-            }.collect { live -> _state.update { it.copy(live = live) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.status else flowOf(null)
-            }.collect { status -> _state.update { it.copy(status = status) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.updates else kotlinx.coroutines.flow.emptyFlow()
-            }.collect { update ->
+            graph.updates.collect { update ->
                 if (update is Update.All || update is Update.Tables && update.tables.any { it in DAY_TABLES }) reloadSoon()
             }
         }
         viewModelScope.launch { graph.notices.collect { reloadSoon() } }
+        viewModelScope.launch {
+            combine(graph.session.state, graph.backups.state) { session, backup ->
+                backup.takeIf { (session as? SessionState.Ready)?.connection is LocalConnection }
+            }.collect { backup ->
+                standaloneBackup = backup
+                checkBackup()
+            }
+        }
         load()
+    }
+
+    /** Also on every load: the warning appears once 72 hours have passed, without a change of the backups. */
+    private fun checkBackup() {
+        val due = standaloneBackup?.takeIf { it.overdue(graph.clock()) }?.let { BackupDue(it.lastSuccess) }
+        _state.update { it.copy(backupDue = due) }
     }
 
     fun previousDay() = setDate(_state.value.date.minusDays(1))
@@ -101,7 +108,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }
@@ -116,6 +123,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     }
 
     private fun load(quiet: Boolean = false) {
+        checkBackup()
         val api = graph.session.connection?.api ?: return
         val date = _state.value.date
         loadJob?.cancel()

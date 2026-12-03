@@ -9,6 +9,7 @@ import io.github.kaleb233.mcas.appScope
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.remote
 import io.github.kaleb233.mcas.testGraph
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -98,7 +99,7 @@ class HistoryViewModelTest {
         var fail = false
         api.on(Endpoints.days) { if (fail) McasException(Problem.Unreachable) else listOf(summary("2026-11-02")) }
         val vm = open()
-        val live = graph!!.session.connection!!.live
+        val live = graph!!.session.remote.live
         live.start()
         advanceUntilIdle()
         api.events.emit(LiveEvent.Ready(4))

@@ -329,6 +329,7 @@ private fun Form(draft: ProfileInput, state: ProfileEditorState, actions: Profil
     }
 
     Block(stringResource(R.string.profile_notes)) {
+        if (state.standalone) Hint(stringResource(R.string.profile_regular_meds_hint))
         LabeledField(
             null, draft.notes.orEmpty(), { value -> edit { it.copy(notes = value) } },
             enabled = enabled, singleLine = false, minLines = 3, error = issueText(issues, ProfileField.Notes),

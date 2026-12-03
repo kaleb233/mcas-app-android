@@ -4,6 +4,7 @@ import android.content.res.Resources
 import com.mcas.core.api.API_VERSION
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.Compatibility
+import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
 
 /** Title and explanation of a [Problem], in words a person can act on (no stack traces, no HTTP jargon). */
@@ -12,7 +13,7 @@ data class ProblemText(val title: String, val text: String?)
 /** [writing]: the failed call was a change, so an unknown outcome needs the "send again" explanation. */
 fun problemText(problem: Problem, res: Resources, offline: Boolean = false, writing: Boolean = false): ProblemText {
     fun t(id: Int, vararg args: Any) = res.getString(id, *args)
-    if (offline && problem !is Problem.Server) return ProblemText(t(R.string.problem_offline_title), t(R.string.problem_offline_text))
+    if (offline && problem !is Problem.Server && problem !is Problem.Local) return ProblemText(t(R.string.problem_offline_title), t(R.string.problem_offline_text))
     return when (problem) {
         Problem.HostNotFound -> ProblemText(t(R.string.problem_host_title), t(R.string.problem_host_text))
         Problem.Unreachable -> ProblemText(t(R.string.problem_unreachable_title), t(R.string.problem_unreachable_text))
@@ -33,6 +34,12 @@ fun problemText(problem: Problem, res: Resources, offline: Boolean = false, writ
             else ProblemText(t(R.string.problem_server_old_title), t(R.string.problem_server_old_text, problem.serverVersion, Compatibility.MIN_REVISION))
         Problem.NeedsSetup -> ProblemText(t(R.string.problem_setup_title), t(R.string.problem_setup_text))
         is Problem.Unreadable -> ProblemText(t(R.string.problem_unreadable_title), t(R.string.problem_unreadable_text))
+        is Problem.Local -> when (problem.reason) {
+            LocalReason.StorageFull -> ProblemText(t(R.string.problem_local_full_title), t(R.string.problem_local_full_text))
+            LocalReason.Failed -> ProblemText(t(R.string.problem_local_failed_title), t(R.string.problem_local_failed_text))
+            LocalReason.Damaged -> ProblemText(t(R.string.problem_local_damaged_title), t(R.string.problem_local_damaged_text))
+            LocalReason.NewerApp -> ProblemText(t(R.string.problem_app_old_title), t(R.string.problem_local_newer_text))
+        }
         is Problem.Server -> when {
             problem.pairingInvalid -> ProblemText(t(R.string.pairing_invalid_title), t(R.string.pairing_invalid_text))
             problem.status >= 500 -> ProblemText(t(R.string.problem_server_error_title), if (writing) t(R.string.problem_unknown_text) else null)

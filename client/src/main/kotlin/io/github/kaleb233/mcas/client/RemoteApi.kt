@@ -197,12 +197,7 @@ class RemoteApi(
     }
 
     private fun url(endpoint: Endpoint<*, *>, path: Map<String, String>, query: Map<String, String?>): String {
-        require(path.keys == endpoint.pathParams.toSet()) { "$endpoint needs path parameters ${endpoint.pathParams}, got ${path.keys}" }
-        val allowed = endpoint.query.associateBy { it.name }
-        val unknown = query.keys - allowed.keys
-        require(unknown.isEmpty()) { "$endpoint has no query parameters $unknown" }
-        val missing = endpoint.query.filter { it.required && query[it.name] == null }.map { it.name }
-        require(missing.isEmpty()) { "$endpoint needs query parameters $missing" }
+        endpoint.checkParameters(path, query)
         val builder = URLBuilder(address.baseUrl + endpoint.pathWith(*path.toList().toTypedArray()))
         for ((name, value) in query) if (value != null) builder.parameters.append(name, value)
         return builder.buildString()

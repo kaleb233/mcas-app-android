@@ -7,21 +7,23 @@ import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.data.AppSettings
+import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.ThemeChoice
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.github.kaleb233.mcas.data.backup.BackupState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MoreData(
     val pairing: StoredPairing? = null,
+    /** Standalone mode: the data lives on this phone. */
+    val standalone: Boolean = false,
     val live: LiveState = LiveState.Off,
     val status: ServerStatus? = null,
     val settings: AppSettings = AppSettings(),
@@ -30,9 +32,10 @@ data class MoreData(
     val disconnectProblem: Problem? = null,
     /** For the number of entries per catalogue. */
     val catalog: CatalogDto? = null,
+    /** Standalone mode's backups: last one, daily or not, last failure. */
+    val backup: BackupState = BackupState(),
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class MoreViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(MoreData())
     val state: StateFlow<MoreData> = _state.asStateFlow()
@@ -40,20 +43,16 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             graph.session.state.collect { session ->
-                _state.update { it.copy(pairing = (session as? SessionState.Paired)?.connection?.pairing) }
+                val connection = (session as? SessionState.Ready)?.connection
+                _state.update { it.copy(pairing = (connection as? RemoteConnection)?.pairing, standalone = connection is LocalConnection) }
             }
         }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { if (it is SessionState.Paired) it.connection.liveState else flowOf(LiveState.Off) }
-                .collect { live -> _state.update { it.copy(live = live) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { if (it is SessionState.Paired) it.connection.status else flowOf(null) }
-                .collect { status -> _state.update { it.copy(status = status) } }
-        }
+        viewModelScope.launch { graph.fromServer(LiveState.Off) { it.liveState }.collect { live -> _state.update { it.copy(live = live) } } }
+        viewModelScope.launch { graph.fromServer(null) { it.status }.collect { status -> _state.update { it.copy(status = status) } } }
         viewModelScope.launch { graph.settings.settings.collect { settings -> _state.update { it.copy(settings = settings) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
-        graph.session.connection?.refreshStatus()
+        viewModelScope.launch { graph.backups.state.collect { backup -> _state.update { it.copy(backup = backup) } } }
+        (graph.session.connection as? RemoteConnection)?.refreshStatus()
     }
 
     fun setTheme(theme: ThemeChoice) {
@@ -69,5 +68,5 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun retryLive() = graph.session.connection?.live?.retryNow()
+    fun retryLive() = graph.session.connection?.retry()
 }

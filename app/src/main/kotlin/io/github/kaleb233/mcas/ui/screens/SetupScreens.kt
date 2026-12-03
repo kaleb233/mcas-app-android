@@ -43,11 +43,15 @@ import androidx.compose.ui.platform.LocalResources
 
 enum class AppMode { Client, Standalone, Sync }
 
-/** First start: what the app is (and is not), then the mode. Standalone modes are visible but come later. */
+/**
+ * First start: what the app is (and is not), then the mode. "Only on this phone" needs the bundled SQLite to load;
+ * the mode with sync is visible but comes later.
+ */
 @Composable
 fun SetupModeScreen(
     selected: AppMode,
     modifier: Modifier = Modifier,
+    standaloneAvailable: Boolean = true,
     scroll: ScrollState = rememberScrollState(),
     onSelect: (AppMode) -> Unit = {},
     onContinue: () -> Unit = {},
@@ -79,8 +83,8 @@ fun SetupModeScreen(
             TablerIcons.DeviceMobile,
             selected == AppMode.Standalone,
             { onSelect(AppMode.Standalone) },
-            enabled = false,
-            badge = later,
+            enabled = standaloneAvailable,
+            badge = if (standaloneAvailable) null else stringResource(R.string.setup_mode_standalone_unavailable),
         )
         ChoiceCard(
             stringResource(R.string.setup_mode_sync),

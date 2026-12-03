@@ -48,7 +48,7 @@ class EmergencyCardViewModel(private val graph: AppGraph) : ViewModel() {
     private var loadJob: Job? = null
 
     init {
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch {
             graph.updates.collect { update ->
@@ -63,7 +63,7 @@ class EmergencyCardViewModel(private val graph: AppGraph) : ViewModel() {
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }

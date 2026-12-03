@@ -12,6 +12,7 @@ import io.github.kaleb233.mcas.TestData
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.remote
 import io.github.kaleb233.mcas.testGraph
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -86,7 +87,7 @@ class TodayViewModelTest {
         val graph = testGraph(api, appScope()).also { it.session.load() }
         val vm = TodayViewModel(graph, SavedStateHandle())
         advanceUntilIdle()
-        val connection = graph.session.connection!!
+        val connection = graph.session.remote
         connection.live.start()
         advanceUntilIdle()
         api.events.emit(LiveEvent.Ready(10))

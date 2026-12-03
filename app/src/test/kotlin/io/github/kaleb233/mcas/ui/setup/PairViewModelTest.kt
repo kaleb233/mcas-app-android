@@ -62,7 +62,7 @@ class PairViewModelTest {
         assertEquals("http://192.168.1.20:8420", store.stored?.baseUrl)
         assertEquals("device-9", store.stored?.deviceId)
         assertEquals(TrustMode.System, store.stored?.trust)
-        assertIs<SessionState.Paired>(graph.session.state.value)
+        assertIs<SessionState.Ready>(graph.session.state.value)
     }
 
     @Test
@@ -100,7 +100,7 @@ class PairViewModelTest {
         vm.pair()
         advanceUntilIdle()
         assertTrue(vm.state.value.storeFailed)
-        assertEquals(SessionState.Unpaired, graph.session.state.value)
+        assertEquals(SessionState.NotSetUp, graph.session.state.value)
     }
 
     @Test

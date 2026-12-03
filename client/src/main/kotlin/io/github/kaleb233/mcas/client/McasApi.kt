@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * The server's API as the app uses it: every call goes through an endpoint description of `core`, so paths,
  * parameters, bodies and their serializers are the server's own. In client mode a [RemoteApi] talks to the paired
- * server; standalone mode (3d) answers the same calls from the phone's database.
+ * server; in standalone mode `LocalApi` (module `:local`) answers the same calls from the phone's own database.
  */
 interface McasApi {
     /**
@@ -25,6 +25,18 @@ interface McasApi {
 
     /** Live events while collected; ends with a [McasException] when the stream cannot open or breaks. */
     fun events(): Flow<LiveEvent>
+}
+
+/**
+ * Fails for path or query parameters that [this] endpoint does not take or that it misses: a mistake in the app, not
+ * in the data, so it is never sent anywhere.
+ */
+fun Endpoint<*, *>.checkParameters(path: Map<String, String>, query: Map<String, String?>) {
+    require(path.keys == pathParams.toSet()) { "$this needs path parameters $pathParams, got ${path.keys}" }
+    val unknown = query.keys - this.query.map { it.name }.toSet()
+    require(unknown.isEmpty()) { "$this has no query parameters $unknown" }
+    val missing = this.query.filter { it.required && query[it.name] == null }.map { it.name }
+    require(missing.isEmpty()) { "$this needs query parameters $missing" }
 }
 
 /** A successful answer; [conflicts] names fields both sides had changed (the newer edit won). */

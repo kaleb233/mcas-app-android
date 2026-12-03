@@ -89,7 +89,7 @@ class ReactionViewModel(
             val sent = unknown.sentJson?.let { McasJson.decodeFromString(EpisodeInput.serializer(), it) }
             _state.update { it.copy(unknown = true, pending = sent?.let { input -> Suspects(input.suspectedFoodIds, input.suspectedTagIds) }) }
         }
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch {
             graph.updates.collect { update ->
@@ -122,7 +122,7 @@ class ReactionViewModel(
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }
