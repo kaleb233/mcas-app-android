@@ -23,6 +23,10 @@ import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SettingsStore
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.ThemeChoice
+import io.github.kaleb233.mcas.data.backup.BackupScheduler
+import io.github.kaleb233.mcas.data.backup.BackupService
+import io.github.kaleb233.mcas.data.backup.BackupStore
+import io.github.kaleb233.mcas.data.backup.Documents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -154,24 +158,37 @@ fun testGraph(
     store: PairingStore = MemoryPairingStore(TestData.PAIRING),
     clock: () -> Long = { TestData.NOW },
     local: LocalStore = unusedLocalStore(),
-) = AppGraph(
-    settings = FakeSettings(),
-    session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined),
-    connectivity = FakeConnectivity(),
-    pairing = Pairing { _, _ -> api },
-    appScope = scope,
-    clock = clock,
-    zone = { TestData.ZONE },
-    appVersion = "test",
-)
+    backupStore: BackupStore = MemoryBackupStore(),
+    documents: Documents = FileDocuments(),
+    scheduler: BackupScheduler = FakeScheduler(),
+): AppGraph {
+    val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    return AppGraph(
+        settings = FakeSettings(),
+        session = session,
+        connectivity = FakeConnectivity(),
+        pairing = Pairing { _, _ -> api },
+        backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        appScope = scope,
+        clock = clock,
+        zone = { TestData.ZONE },
+        appVersion = "test",
+    )
+}
 
 /**
  * The app in standalone mode with its database in [dir] (real SQLite) and no network: [Session.startStandalone]
  * makes a new database, [Session.load] opens one.
  */
-fun standaloneGraph(dir: File, scope: CoroutineScope, clock: () -> Long = { TestData.NOW }) = AppGraph(
-    settings = FakeSettings(),
-    session = Session(
+fun standaloneGraph(
+    dir: File,
+    scope: CoroutineScope,
+    clock: () -> Long = { TestData.NOW },
+    backupStore: BackupStore = MemoryBackupStore(),
+    documents: Documents = FileDocuments(),
+    scheduler: BackupScheduler = FakeScheduler(),
+): AppGraph {
+    val session = Session(
         MemoryPairingStore(),
         LocalStore(dir, testDriver, clock),
         scope,
@@ -179,14 +196,19 @@ fun standaloneGraph(dir: File, scope: CoroutineScope, clock: () -> Long = { Test
         clock = clock,
         phoneZone = { TestData.ZONE },
         io = Dispatchers.Unconfined,
-    ),
-    connectivity = FakeConnectivity(online = false),
-    pairing = Pairing { _, _ -> error("standalone mode has no server") },
-    appScope = scope,
-    clock = clock,
-    zone = { TestData.ZONE },
-    appVersion = "test",
-)
+    )
+    return AppGraph(
+        settings = FakeSettings(),
+        session = session,
+        connectivity = FakeConnectivity(online = false),
+        pairing = Pairing { _, _ -> error("standalone mode has no server") },
+        backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        appScope = scope,
+        clock = clock,
+        zone = { TestData.ZONE },
+        appVersion = "test",
+    )
+}
 
 /** The paired server's connection (client-mode tests). */
 val Session.remote: RemoteConnection get() = connection as RemoteConnection

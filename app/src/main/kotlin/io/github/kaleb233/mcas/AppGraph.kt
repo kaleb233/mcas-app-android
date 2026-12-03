@@ -20,6 +20,10 @@ import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.SettingsStore
 import io.github.kaleb233.mcas.data.Update
+import io.github.kaleb233.mcas.data.backup.AndroidDocuments
+import io.github.kaleb233.mcas.data.backup.BackupService
+import io.github.kaleb233.mcas.data.backup.DataStoreBackupStore
+import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,6 +65,8 @@ class AppGraph(
     val session: Session,
     val connectivity: Connectivity,
     val pairing: Pairing,
+    /** Standalone mode's backups (by hand, daily, restore). */
+    val backups: BackupService,
     /** Saves continue here when their sheet is closed (ADR 0018: a save is never cut off by navigation). */
     val appScope: CoroutineScope,
     val clock: () -> Long = System::currentTimeMillis,
@@ -110,8 +116,12 @@ class AppGraph(
                 connect = { pairing -> RemoteApi(pairing.address, pairing.token, pairing.trust) },
             )
             val connectivity = AndroidConnectivity(context) { session.connection?.retry() }
-            val graph = AppGraph(DataStoreSettings(context), session, connectivity, Pairing(), scope)
-            scope.launch { session.load() }
+            val backups = BackupService(session, DataStoreBackupStore(context), AndroidDocuments(context), WorkManagerScheduler(context))
+            val graph = AppGraph(DataStoreSettings(context), session, connectivity, Pairing(), backups, scope)
+            scope.launch {
+                session.load()
+                backups.ensureScheduled()
+            }
             // Live updates only while the app is visible: no connection in the background (battery, privacy).
             ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {

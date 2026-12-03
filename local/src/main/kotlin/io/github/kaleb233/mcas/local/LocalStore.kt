@@ -30,6 +30,9 @@ class LocalStore(
 
     private val tmp: File get() = File(dir, "tmp")
 
+    /** Copies for backups while they are written elsewhere; apart from `tmp/`, which a restore cleans up. */
+    private val copies: File get() = File(dir, "copies")
+
     fun exists(): Boolean = file.isFile
 
     /** Whether the bundled SQLite runs on this phone (its native library loads). */
@@ -172,9 +175,33 @@ class LocalStore(
         rename(replaced, previous)
     }
 
+    /**
+     * A consistent copy of [db] for a backup (`VACUUM INTO`): a plain SQLite file in `copies/`, never the database
+     * itself. The caller removes it with [discardCopy] once it is written; [open] and [delete] clean up what is left.
+     */
+    fun backupCopy(db: LocalDatabase): File = failing {
+        copies.mkdirs()
+        val copy = File.createTempFile("backup-", ".db", copies)
+        // VACUUM INTO refuses a file that exists; the name stays this caller's own.
+        copy.delete()
+        try {
+            db.copyTo(copy)
+            copy
+        } catch (t: Throwable) {
+            discard(copy)
+            throw t
+        }
+    }
+
+    fun discardCopy(copy: File) {
+        require(copy.parentFile == copies) { "not a backup copy" }
+        discard(copy)
+    }
+
     /** Removes standalone mode's files from this phone; backups elsewhere stay. Its database must be closed. */
     fun delete() = failing {
         tmp.deleteRecursively()
+        copies.deleteRecursively()
         discard(previous)
         // The database last: until it is gone, the app still counts as set up.
         journal(file).delete()
@@ -190,6 +217,8 @@ class LocalStore(
         val replaced = File(tmp, REPLACED)
         if (replaced.isFile && !previous.exists() && !journal(replaced).exists()) rename(replaced, previous)
         tmp.deleteRecursively()
+        // Copies of a backup the app did not finish (only open() calls this, before any backup can run).
+        copies.deleteRecursively()
     }
 
     /** Brings [target] (new or a checked copy) to the current schema and adds the built-in rows; closes it again. */

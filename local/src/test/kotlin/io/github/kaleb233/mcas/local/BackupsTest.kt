@@ -17,6 +17,7 @@ import java.time.LocalDateTime
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -97,6 +98,30 @@ class BackupsTest {
         assertEquals(1, File(store.dir, "tmp").listFiles()!!.size, "only the first copy is left")
         store.openFrom(first).use { db -> assertEquals(1, LocalApi(db, zone = { berlin }).drinksOn("2026-11-19").size) }
         assertNull(File(store.dir, "tmp").listFiles()?.firstOrNull(), "opening cleans up")
+    }
+
+    @Test
+    fun `a backup copy is a checked backup of the data, apart from the database, and cleaned up`() {
+        val store = standalone()
+        val copy = store.withDatabase { db ->
+            runBlocking { LocalApi(db, zone = { berlin }).create(Endpoints.drinks, drink("2026-11-19")) }
+            store.backupCopy(db)
+        }
+        assertEquals("copies", copy.parentFile.name)
+        val checked = folder.root.resolve("checked.db")
+        copy.copyTo(checked)
+        assertEquals(1, assertIs<BackupVerdict.Usable>(Backups.check(driver, checked)).summary.entries)
+        store.discardCopy(copy)
+        assertFalse(copy.exists())
+        assertFailsWith<IllegalArgumentException> { store.discardCopy(store.file) }
+
+        // Left over from a backup the app did not finish: gone when the database opens again, and when it is deleted.
+        val left = store.withDatabase { store.backupCopy(it) }
+        store.open().close()
+        assertFalse(left.exists())
+        store.withDatabase { store.backupCopy(it) }
+        store.delete()
+        assertEquals(emptyList(), store.dir.list()!!.toList())
     }
 
     @Test

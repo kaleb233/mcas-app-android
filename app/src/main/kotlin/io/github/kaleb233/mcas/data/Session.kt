@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.ZoneId
@@ -179,6 +181,23 @@ class Session(
         failure {
             withContext(io) { local.undoRestore(current.database) }
             current.reloaded()
+        }
+    }
+
+    /**
+     * A consistent copy of standalone mode's data for a backup, handed to [use] and deleted afterwards; null when the
+     * app is not in standalone mode. Only making the copy waits for other changes of the mode – writing it somewhere
+     * (a slow cloud folder) does not hold them up. A failed copy throws [LocalStoreException].
+     */
+    suspend fun <T> withBackupCopy(use: suspend (File) -> T): T? {
+        val copy = changing.withLock {
+            val current = connection as? LocalConnection ?: return null
+            withContext(io) { local.backupCopy(current.database) }
+        }
+        try {
+            return use(copy)
+        } finally {
+            withContext(NonCancellable + io) { local.discardCopy(copy) }
         }
     }
 

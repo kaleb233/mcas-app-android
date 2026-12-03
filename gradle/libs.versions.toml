@@ -16,6 +16,7 @@ coroutines = "1.11.0"
 datastore = "1.3.0"
 androidxTestCore = "1.7.0"
 sqlite = "2.7.1"
+work = "2.12.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -57,6 +58,9 @@ androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
 # Its JVM build carries the native library for the computer running the app's unit tests.
 androidx-sqlite-bundled-jvm = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
+# Daily backups in standalone mode; started on demand, not at app start (see the manifest).
+androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
+androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 # Shared with the server: comes from the backend submodule (composite build), so it has no version here.
 mcas-core = { module = "com.mcas:core" }
 
