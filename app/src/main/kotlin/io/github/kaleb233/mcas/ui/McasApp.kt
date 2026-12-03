@@ -1,5 +1,6 @@
 package io.github.kaleb233.mcas.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,6 +55,9 @@ import io.github.kaleb233.mcas.ui.screens.CardActions
 import io.github.kaleb233.mcas.ui.screens.CatalogActions
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
+import io.github.kaleb233.mcas.ui.screens.ProfileActions
+import io.github.kaleb233.mcas.ui.screens.ProfileScreen
+import io.github.kaleb233.mcas.ui.profile.ProfileViewModel
 import io.github.kaleb233.mcas.ui.screens.HistoryActions
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionActions
@@ -125,6 +129,10 @@ data class CatalogItemRoute(val type: String, val id: String? = null)
 
 @Serializable
 object EmergencyCardRoute
+
+/** The profile behind the card: a page over the tabs (a long form, saved or discarded as a whole). */
+@Serializable
+object ProfileRoute
 
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
@@ -206,6 +214,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             val text = when (notice) {
                 is Notice.Saved -> conflictText(res, R.string.notice_saved, notice.conflicts)
                 is Notice.Deleted -> conflictText(res, R.string.notice_deleted, notice.conflicts)
+                is Notice.ProfileSaved -> conflictText(res, R.string.profile_saved, notice.conflicts, ::profileConflictLabel)
                 Notice.GoneMeanwhile -> res.getString(R.string.error_deleted)
                 is Notice.Failed -> res.getString(R.string.notice_not_saved, problemText(notice.problem, res).title)
             }
@@ -324,6 +333,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             language = platform.language(),
                             actions = MoreActions(
                                 openCard = { nav.navigate(EmergencyCardRoute) },
+                                openProfile = { nav.navigate(ProfileRoute) },
                                 openCatalog = { type -> nav.navigate(CatalogRoute(type.name)) },
                                 setTheme = vm::setTheme,
                                 setLanguage = platform.setLanguage,
@@ -355,8 +365,37 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                         EmergencyCardScreen(
                             data,
                             zone = graph.zone(),
-                            actions = CardActions(back = { nav.popBackStack() }, dial = platform.dial, retry = vm::refresh),
+                            actions = CardActions(back = { nav.popBackStack() }, edit = { nav.navigate(ProfileRoute) }, dial = platform.dial, retry = vm::refresh),
                         )
+                    }
+                    dialog<ProfileRoute>(
+                        // Back asks before unsaved changes are lost, so the dialog itself never closes on back.
+                        dialogProperties = DialogProperties(
+                            usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false,
+                            dismissOnBackPress = false,
+                            dismissOnClickOutside = false,
+                        ),
+                    ) {
+                        val vm: ProfileViewModel = viewModel { ProfileViewModel(graph, createSavedStateHandle()) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
+                        BackHandler(onBack = vm::back)
+                        PageDialog {
+                            ProfileScreen(
+                                state,
+                                actions = ProfileActions(
+                                    back = vm::back,
+                                    edit = vm::edit,
+                                    takeOverMedications = vm::takeOverMedications,
+                                    takeOverFoods = vm::takeOverFoods,
+                                    save = vm::save,
+                                    discard = vm::discard,
+                                    keepEditing = vm::keepEditing,
+                                    retry = vm::retry,
+                                ),
+                            )
+                        }
                     }
                     composable<LicensesRoute> { LicensesScreen(onBack = { nav.popBackStack() }) }
                     dialog<EntryRoute>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { entry ->
@@ -424,6 +463,12 @@ private fun EntryDialog(content: @Composable () -> Unit) {
     }
 }
 
+/** A whole page over the tabs and above the keyboard (the profile). */
+@Composable
+private fun PageDialog(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding().statusBarsPadding()) { content() }
+}
+
 private fun rootOf(destination: Destination): Any = when (destination) {
     Destination.Today -> TodayRoute
     Destination.History -> HistoryRoute
@@ -439,9 +484,14 @@ private fun navigateTo(nav: NavHostController, destination: Destination) {
     }
 }
 
-private fun conflictText(res: android.content.res.Resources, base: Int, conflicts: List<String>): String {
+private fun conflictText(
+    res: android.content.res.Resources,
+    base: Int,
+    conflicts: List<String>,
+    label: (String) -> Int? = ::conflictFieldLabel,
+): String {
     val fields = conflicts.mapNotNull { field ->
-        if (field == com.mcas.core.api.Protocol.DELETED_AFTER_CHANGE) res.getString(R.string.notice_deleted_after_change) else conflictFieldLabel(field)?.let(res::getString)
+        if (field == com.mcas.core.api.Protocol.DELETED_AFTER_CHANGE) res.getString(R.string.notice_deleted_after_change) else label(field)?.let(res::getString)
     }.distinct()
     return if (fields.isEmpty()) res.getString(base) else res.getString(base) + " · " + res.getString(R.string.notice_conflicts, fields.joinToString(", "))
 }

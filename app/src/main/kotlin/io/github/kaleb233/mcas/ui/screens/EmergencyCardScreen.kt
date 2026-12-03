@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.McasTopBar
 import io.github.kaleb233.mcas.designsystem.component.Notice
+import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
 import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
@@ -57,6 +59,8 @@ import java.time.ZoneId
 
 data class CardActions(
     val back: () -> Unit = {},
+    /** Opens the profile, where everything on the card is entered. */
+    val edit: () -> Unit = {},
     /** Opens the phone app with the number (never calls by itself). */
     val dial: (String) -> Unit = {},
     val retry: () -> Unit = {},
@@ -79,8 +83,10 @@ fun EmergencyCardScreen(
 ) {
     val res = LocalResources.current
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        McasTopBar(stringResource(R.string.card_title), onBack = actions.back, backLabel = stringResource(R.string.action_back))
         val profile = data.profile
+        McasTopBar(stringResource(R.string.card_title), onBack = actions.back, backLabel = stringResource(R.string.action_back)) {
+            if (profile != null && !data.empty) IconButton(actions.edit) { Icon(TablerIcons.Pencil, stringResource(R.string.profile_edit)) }
+        }
         when {
             !data.online && profile != null -> ConnectionBanner(stringResource(R.string.offline_banner), action = stringResource(R.string.action_retry), onAction = actions.retry)
             data.problem != null && profile != null ->
@@ -102,6 +108,7 @@ fun EmergencyCardScreen(
                 data.empty -> {
                     Header(profile, actions)
                     Notice(stringResource(R.string.card_empty_title), Tone.Blue, TablerIcons.InfoCircle, text = stringResource(R.string.card_hint))
+                    PrimaryButton(stringResource(R.string.profile_fill), actions.edit, Modifier.fillMaxWidth(), icon = TablerIcons.Pencil)
                 }
                 else -> Card(data, profile, zone, actions)
             }

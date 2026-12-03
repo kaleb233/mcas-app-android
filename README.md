@@ -12,9 +12,9 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3c – Client-Modus.** Die App koppelt sich mit dem eigenen MCAS-Server und erfasst und zeigt alles über dessen
-REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine Tagebuch-Daten. Als Nächstes kommt
-der Standalone-Modus (3d). Plan und Entscheidungen:
+**Phase 3c – Client-Modus**, dazu aus 3d das Profil. Die App koppelt sich mit dem eigenen MCAS-Server und erfasst und
+zeigt alles über dessen REST-API; auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel, keine
+Tagebuch-Daten. Als Nächstes kommt der Standalone-Modus (3d). Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3. Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
@@ -38,8 +38,12 @@ der Standalone-Modus (3d). Plan und Entscheidungen:
   noch verwendet wird, lässt sich nicht löschen – die App bietet dann „Archivieren“ an. Die Verträglichkeit eines
   Lebensmittels setzt nur der Mensch.
 - **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – nur online (er wird
-  bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Ausgefüllt wird das Profil in der Web-App unter
-  *Berichte → Notfallausweis*; Telefonnummern öffnen die Telefon-App.
+  bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Telefonnummern öffnen die Telefon-App.
+- **Profil:** Grundlage von Notfallausweis und Arztbericht, in der App (*Mehr → Profil* oder der Stift im Ausweis)
+  wie in der Web-App auszufüllen: Person, Diagnosen, Notfallmedikation, Notfallplan, Unverträglichkeiten, Narkose,
+  Kontakte, Ärztinnen und Ärzte, Hinweise. Alles trägt der Mensch ein; aus dem Katalog lassen sich nur Namen
+  übernehmen (Notfall-Medikamente ohne Dosis, „meiden“-Lebensmittel als Unverträglichkeit). Gespeichert wird wie bei
+  Einträgen sicher: ohne Antwort ist das Formular gesperrt, und „Erneut senden“ schickt dieselben Daten.
 - **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0).
 
 ## Bauen

@@ -39,6 +39,9 @@ sealed interface Notice {
 
     data class Deleted(val conflicts: List<String> = emptyList()) : Notice
 
+    /** The profile was saved; the emergency card loads it again. */
+    data class ProfileSaved(val conflicts: List<String> = emptyList()) : Notice
+
     /** The entry was deleted elsewhere while it was being edited. */
     data object GoneMeanwhile : Notice
 
