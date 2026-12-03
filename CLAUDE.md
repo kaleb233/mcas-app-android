@@ -197,6 +197,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   Konfiguration mit eigener Factory; deshalb `-keepnames` für `BackupWorker` (gespeicherter Klassenname).
 - Testmethoden in `androidTest` ohne Leerzeichen: D8 lehnt solche Namen unter API 30 ab (minSdk 29) – deshalb läuft
   `ApiContract` (Backtick-Namen) nur auf der JVM.
+- Regex: Android kompiliert Muster mit ICU und lehnt ein einzelnes `}` ab (die JVM und Robolectric nicht) – `{` und
+  `}` immer escapen. Ein solcher Fehler in `core` (`Endpoint`, seit 3a) fiel erst im Emulator-Test auf.
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
   (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
