@@ -7,7 +7,7 @@ plugins {
 }
 
 // The phone's own database (standalone mode, ADR 0021) as plain Kotlin/JVM like :client: its tests run on the JVM
-// with the JVM build of the same bundled SQLite, which Robolectric could not load.
+// with the JVM build of the same bundled SQLite and share the API contract with the client's integration tests.
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

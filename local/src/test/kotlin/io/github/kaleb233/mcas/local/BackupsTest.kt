@@ -79,6 +79,27 @@ class BackupsTest {
     }
 
     @Test
+    fun `every check has its own copy, so an earlier one still stands for its file`() {
+        val source = standalone()
+        val empty = folder.root.resolve("empty.db")
+        val one = folder.root.resolve("one.db")
+        source.withDatabase { db ->
+            db.copyTo(empty)
+            runBlocking { LocalApi(db, zone = { berlin }).create(Endpoints.drinks, drink("2026-11-19")) }
+            db.copyTo(one)
+        }
+        val store = standalone()
+        val first = store.prepared(one)
+        val second = store.prepared(empty)
+        assertEquals(1, first.summary.entries)
+        assertEquals(0, second.summary.entries)
+        store.discard(second)
+        assertEquals(1, File(store.dir, "tmp").listFiles()!!.size, "only the first copy is left")
+        store.openFrom(first).use { db -> assertEquals(1, LocalApi(db, zone = { berlin }).drinksOn("2026-11-19").size) }
+        assertNull(File(store.dir, "tmp").listFiles()?.firstOrNull(), "opening cleans up")
+    }
+
+    @Test
     fun `a backup starts standalone mode, also in place of a database that cannot be opened`() {
         val source = standalone()
         val backup = folder.root.resolve("backup.db")

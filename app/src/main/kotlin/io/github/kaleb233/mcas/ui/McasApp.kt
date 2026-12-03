@@ -156,8 +156,9 @@ fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platfor
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         when (session) {
             SessionState.Loading -> Unit
-            SessionState.Unpaired -> SetupFlow(graph, link, onLinkUsed, platform)
-            is SessionState.Paired -> MainFlow(graph, link, onLinkUsed, platform)
+            SessionState.NotSetUp -> SetupFlow(graph, link, onLinkUsed, platform)
+            is SessionState.Ready -> MainFlow(graph, link, onLinkUsed, platform)
+            is SessionState.Unavailable -> Unit
         }
     }
 }
@@ -223,8 +224,9 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
     }
     LaunchedEffect(link) {
         if (link != null) {
-            snackbar.showSnackbar(res.getString(R.string.pair_already_paired))
             onLinkUsed()
+            // Never pairs by itself: in client mode the app is paired already, standalone mode has no server yet.
+            snackbar.showSnackbar(res.getString(if (graph.standalone) R.string.pair_standalone else R.string.pair_already_paired))
         }
     }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).

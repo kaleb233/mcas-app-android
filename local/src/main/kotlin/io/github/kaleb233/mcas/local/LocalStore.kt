@@ -98,14 +98,14 @@ class LocalStore(
 
     /**
      * Copies [source] privately and checks it ([Backups.check]). A usable copy is brought to the current schema and
-     * waits for [restore] or [openFrom]; nothing else changes. Lack of space or a failing storage is an exception, a
-     * file that cannot be used is [RestoreCheck.Refused].
+     * waits for [restore] or [openFrom] (or [discard]); nothing else changes. Each check has its own copy, so an older
+     * [Prepared] never stands for another file. Lack of space or a failing storage is an exception, a file that cannot
+     * be used is [RestoreCheck.Refused].
      */
     fun prepareRestore(source: InputStream): RestoreCheck = failing {
-        val copy = File(tmp, "restore.db")
+        tmp.mkdirs()
+        val copy = File.createTempFile("restore-", ".db", tmp)
         try {
-            tmp.mkdirs()
-            discard(copy)
             source.use { input -> copy.outputStream().use { input.copyTo(it) } }
             when (val verdict = Backups.check(driver, copy)) {
                 is BackupVerdict.Refused -> {
@@ -122,6 +122,9 @@ class LocalStore(
             throw t
         }
     }
+
+    /** Removes a checked backup that will not be used. */
+    fun discard(prepared: Prepared) = discard(prepared.file)
 
     /**
      * Starts with [prepared]: when setting up, or in place of a database that cannot be opened. That one stays on the
@@ -220,13 +223,18 @@ class LocalStore(
 
     private fun journal(file: File) = File(file.path + "-journal")
 
-    /** Runs [block]; any other failure becomes a [LocalStoreException] with what it means for the person. */
+    /**
+     * Runs [block]; any other failure becomes a [LocalStoreException] with what it means for the person – also a
+     * native SQLite library that does not load on this phone.
+     */
     private inline fun <T> failing(block: () -> T): T = try {
         block()
     } catch (e: LocalStoreException) {
         throw e
     } catch (e: Exception) {
         throw LocalStoreException(LocalErrors.problemOf(e), e)
+    } catch (e: LinkageError) {
+        throw LocalStoreException(Problem.Local(LocalReason.Failed, "SQLite not available: ${e.message}"), e)
     }
 
     companion object {

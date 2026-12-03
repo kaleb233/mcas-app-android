@@ -45,7 +45,7 @@ class ReactionsViewModel(private val graph: AppGraph, private val handle: SavedS
     private var reloadJob: Job? = null
 
     init {
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch {
             graph.updates.collect { update ->
@@ -66,7 +66,7 @@ class ReactionsViewModel(private val graph: AppGraph, private val handle: SavedS
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }

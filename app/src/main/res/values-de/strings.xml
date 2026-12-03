@@ -274,6 +274,7 @@
     <string name="notice_saved">Gespeichert</string>
     <string name="pair_address_invalid">Keine gültige Adresse.</string>
     <string name="pair_already_paired">Die App ist schon gekoppelt. Zum Neu-Koppeln erst unter „Mehr“ trennen.</string>
+    <string name="pair_standalone">Dieses Handy speichert die Daten selbst. Verbinden mit einem Server kommt mit dem Abgleich in einer späteren Version.</string>
     <string name="pair_change">Ändern</string>
     <string name="pair_check">Verbinden</string>
     <string name="pair_checking">Verbinde …</string>
@@ -325,6 +326,13 @@
     <string name="problem_unreachable_title">Server nicht erreichbar</string>
     <string name="problem_unreadable_text">Die Antwort des Servers ließ sich nicht lesen. Passen App und Server zusammen?</string>
     <string name="problem_unreadable_title">Unerwartete Antwort</string>
+    <string name="problem_local_full_title">Speicher des Handys voll</string>
+    <string name="problem_local_full_text">Nichts wurde gespeichert. Gib auf dem Handy Speicher frei und versuche es erneut – deine Eingaben bleiben im Formular.</string>
+    <string name="problem_local_failed_title">Speicherfehler auf dem Handy</string>
+    <string name="problem_local_failed_text">Lesen oder Schreiben der Daten auf diesem Handy ist fehlgeschlagen; halb gespeichert wurde nichts. Bitte erneut versuchen.</string>
+    <string name="problem_local_damaged_title">Daten beschädigt</string>
+    <string name="problem_local_damaged_text">Die Daten auf diesem Handy lassen sich nicht lesen. Spiele unter Mehr → Daten auf diesem Handy ein Backup ein.</string>
+    <string name="problem_local_newer_text">Die Daten auf diesem Handy stammen von einer neueren Version der App. Bitte die App aktualisieren.</string>
     <string name="reaction_clear_end">Ende entfernen</string>
     <string name="reaction_end">Ende</string>
     <string name="reaction_end_date">Ende am</string>

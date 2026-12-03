@@ -55,6 +55,8 @@ androidx-lifecycle-viewmodel-savedstate = { module = "androidx.lifecycle:lifecyc
 # interfaces; the app and the JVM tests pick the bundled build for their platform.
 androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
 androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+# Its JVM build carries the native library for the computer running the app's unit tests.
+androidx-sqlite-bundled-jvm = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
 # Shared with the server: comes from the backend submodule (composite build), so it has no version here.
 mcas-core = { module = "com.mcas:core" }
 

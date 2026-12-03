@@ -91,9 +91,44 @@ kotlin {
     }
 }
 
+// Unit tests run standalone mode on real SQLite: the Android build of the bundled driver loads `sqliteJni` from
+// java.library.path, which AGP fills from the unit tests' jniLibs folders. The JVM build of the same version carries
+// the library for the computer running the tests.
+val sqliteNatives: Configuration = configurations.create("sqliteNatives") {
+    isTransitive = false
+    isCanBeConsumed = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+    }
+}
+dependencies.add(sqliteNatives.name, libs.androidx.sqlite.bundled.jvm)
+val hostNatives: String = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+    when {
+        "linux" in os -> if (arm) "linux_arm64" else "linux_x64"
+        "mac" in os -> "osx_arm64"
+        else -> "windows_x64"
+    }
+}
+val sqliteNativesDir = layout.buildDirectory.dir("sqlite-natives")
+val extractSqliteNatives = tasks.register<Sync>("extractSqliteNatives") {
+    from({ sqliteNatives.map { zipTree(it) } }) {
+        include("natives/$hostNatives/*")
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(sqliteNativesDir)
+}
+android.sourceSets.getByName("test").jniLibs.srcDir(sqliteNativesDir.get().asFile)
+tasks.withType<Test>().configureEach { dependsOn(extractSqliteNatives) }
+
 dependencies {
     implementation(project(":designsystem"))
     implementation(project(":client"))
+    implementation(project(":local"))
+    implementation(libs.androidx.sqlite.bundled)
     implementation(libs.mcas.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

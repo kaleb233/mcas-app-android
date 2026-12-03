@@ -28,7 +28,7 @@ class CatalogViewModel(private val graph: AppGraph, private val handle: SavedSta
     val state: StateFlow<CatalogListState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         graph.session.connection?.refreshCatalog()
     }
@@ -46,7 +46,7 @@ class CatalogViewModel(private val graph: AppGraph, private val handle: SavedSta
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
     }
 

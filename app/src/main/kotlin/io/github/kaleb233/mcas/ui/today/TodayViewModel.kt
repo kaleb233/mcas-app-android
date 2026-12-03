@@ -13,16 +13,12 @@ import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ServerStatus
-import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.Update
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -47,7 +43,6 @@ data class TodayData(
 )
 
 /** The journal of one day: loads it, follows changes from elsewhere and saves the check-in field by field. */
-@OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(private val graph: AppGraph, private val handle: SavedStateHandle) : ViewModel() {
     private fun today(): LocalDate = Instant.ofEpochMilli(graph.clock()).atZone(graph.zone()).toLocalDate()
 
@@ -58,26 +53,12 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     private var reloadJob: Job? = null
 
     init {
-        viewModelScope.launch { graph.connectivity.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
+        viewModelScope.launch { graph.fromServer(LiveState.Off) { it.liveState }.collect { live -> _state.update { it.copy(live = live) } } }
+        viewModelScope.launch { graph.fromServer(null) { it.status }.collect { status -> _state.update { it.copy(status = status) } } }
         viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.catalog else flowOf(null)
-            }.collect { catalog -> _state.update { it.copy(catalog = catalog) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.liveState else flowOf(LiveState.Off)
-            }.collect { live -> _state.update { it.copy(live = live) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.status else flowOf(null)
-            }.collect { status -> _state.update { it.copy(status = status) } }
-        }
-        viewModelScope.launch {
-            graph.session.state.flatMapLatest { session ->
-                if (session is SessionState.Paired) session.connection.updates else kotlinx.coroutines.flow.emptyFlow()
-            }.collect { update ->
+            graph.updates.collect { update ->
                 if (update is Update.All || update is Update.Tables && update.tables.any { it in DAY_TABLES }) reloadSoon()
             }
         }
@@ -101,7 +82,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     fun refresh() {
         graph.session.connection?.let {
             it.refreshCatalog()
-            it.live.retryNow()
+            it.retry()
         }
         load()
     }

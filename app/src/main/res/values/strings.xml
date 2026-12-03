@@ -274,6 +274,7 @@
     <string name="notice_saved">Saved</string>
     <string name="pair_address_invalid">Not a valid address.</string>
     <string name="pair_already_paired">The app is already paired. To pair again, disconnect under “More” first.</string>
+    <string name="pair_standalone">This phone keeps the data itself. Connecting it to a server comes with sync in a later version.</string>
     <string name="pair_change">Change</string>
     <string name="pair_check">Connect</string>
     <string name="pair_checking">Connecting …</string>
@@ -325,6 +326,13 @@
     <string name="problem_unreachable_title">Server not reachable</string>
     <string name="problem_unreadable_text">The server’s answer could not be read. Do app and server match?</string>
     <string name="problem_unreadable_title">Unexpected answer</string>
+    <string name="problem_local_full_title">Phone storage full</string>
+    <string name="problem_local_full_text">Nothing was saved. Free up space on the phone and try again – what you entered stays in the form.</string>
+    <string name="problem_local_failed_title">Storage error on the phone</string>
+    <string name="problem_local_failed_text">Reading or writing the data on this phone failed; nothing was half saved. Please try again.</string>
+    <string name="problem_local_damaged_title">Data damaged</string>
+    <string name="problem_local_damaged_text">The data on this phone cannot be read. Restore a backup under More → Data on this phone.</string>
+    <string name="problem_local_newer_text">The data on this phone comes from a newer version of the app. Please update the app.</string>
     <string name="reaction_clear_end">Remove end</string>
     <string name="reaction_end">End</string>
     <string name="reaction_end_date">End on</string>
