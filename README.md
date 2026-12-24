@@ -99,12 +99,25 @@ der Datenbank, Backups und Einspielen. Gegen einen laufenden Server (z. B. das I
 MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest
 ```
 
-Auf einem echten Android läuft nur der Gerätetest des Standalone-Modus (die CI startet dafür einen Emulator mit
-Android 10); `python3 scripts/check_apk.py app/build/outputs/apk/preview/app-preview.apk` prüft, dass die
-Migrationen und SQLite für alle ABIs in der APK stecken (16-KB-Seiten).
+`python3 scripts/check_apk.py app/build/outputs/apk/preview/app-preview.apk` prüft, dass die Migrationen und SQLite
+für alle ABIs in der APK stecken (16-KB-Seiten).
+
+Auf einem echten Android laufen zwei Tests; die CI startet dafür je einen Emulator:
+
+- **Gerätetest des Standalone-Modus** (Android 10, die älteste unterstützte Version): Datenbank, Backups und Einspielen.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
+```
+
+- **Update-Test** (Android 16): Die CI baut die vorige Version (das letzte Release, solange es keins gibt den Stand von
+  `main` davor) und diese, beide wie das Release mit R8 und mit demselben Schlüssel. Das Skript richtet die vorige
+  Version ein, erfasst ein Getränk, installiert diese Version darüber und prüft, dass das Getränk in „Heute“ steht und
+  sich öffnen lässt; danach dasselbe von dieser Version auf sich selbst. Lokal mit einem laufenden Emulator, nach
+  `./gradlew :app:assemblePreview` in beiden Checkouts:
+
+```bash
+python3 scripts/update_test.py ../mcas-app-android-previous .
 ```
 
 Voraussetzungen: JDK 21 und das Android-SDK mit `platforms;android-37.2` und `build-tools;36.0.0`
@@ -154,7 +167,8 @@ Secrets im Repository (*Settings → Secrets and variables → Actions*):
 | `PREVIEW_KEY_ALIAS`, `RELEASE_KEY_ALIAS` | `preview` bzw. `release` |
 | `PREVIEW_KEY_PASSWORD`, `RELEASE_KEY_PASSWORD` | Passwort des Schlüssels |
 
-Den Release-Schlüssel sicher aufbewahren: Ohne ihn lassen sich installierte Releases nicht mehr aktualisieren.
+Den Release-Schlüssel sicher aufbewahren: Ohne ihn lassen sich installierte Releases nicht mehr aktualisieren. Die CI
+veröffentlicht deshalb kein Release, das mit einem anderen Schlüssel signiert ist als das letzte.
 
 ## Lizenz
 
