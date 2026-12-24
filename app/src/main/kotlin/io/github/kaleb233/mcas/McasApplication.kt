@@ -9,8 +9,9 @@ import androidx.work.WorkerParameters
 import io.github.kaleb233.mcas.data.backup.BackupWorker
 
 class McasApplication : Application(), Configuration.Provider {
+    /** Set once at the start; tests put their own in its place. */
     lateinit var graph: AppGraph
-        private set
+        internal set
 
     override fun onCreate() {
         super.onCreate()

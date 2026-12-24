@@ -1,5 +1,6 @@
 package io.github.kaleb233.mcas
 
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.mcas.core.Ids
@@ -145,8 +146,16 @@ object TestData {
  */
 val testDriver: SQLiteDriver = BundledSQLiteDriver()
 
-/** Standalone mode's folder for tests that never use it (no database is made there). */
-fun unusedLocalStore(): LocalStore = LocalStore(Files.createTempDirectory("mcas-unused").toFile().apply { deleteOnExit() }, testDriver)
+/**
+ * Standalone mode's folder for tests that never use it (no database is made there). Without SQLite: a test on
+ * Robolectric would load its library in a class loader of its own, and the JVM then refuses it to all other tests.
+ */
+fun unusedLocalStore(): LocalStore = LocalStore(
+    Files.createTempDirectory("mcas-unused").toFile().apply { deleteOnExit() },
+    object : SQLiteDriver {
+        override fun open(fileName: String): SQLiteConnection = error("this test has no database")
+    },
+)
 
 /**
  * A paired app around [api]; [Session.load] must run before the session has its connection. Work the app does off
@@ -161,10 +170,11 @@ fun testGraph(
     backupStore: BackupStore = MemoryBackupStore(),
     documents: Documents = FileDocuments(),
     scheduler: BackupScheduler = FakeScheduler(),
+    settings: SettingsStore = FakeSettings(),
 ): AppGraph {
     val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
     return AppGraph(
-        settings = FakeSettings(),
+        settings = settings,
         session = session,
         connectivity = FakeConnectivity(),
         pairing = Pairing { _, _ -> api },

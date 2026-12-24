@@ -41,14 +41,18 @@ ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0
   Access Framework (Datei von Hand, Ordner für die täglichen), täglich mit WorkManager 2.12 (startet nur bei Bedarf).
 - Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79. Der
   Standalone-Modus läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf
-  einmal auf einem Emulator mit Android 10 (`app/src/androidTest`, `StandaloneDeviceTest`).
+  einmal auf einem Emulator mit Android 10 (`app/src/androidTest`, `StandaloneDeviceTest`). Update-Test
+  (`scripts/update_test.py`, Emulator mit Android 16): vorige Version einrichten und etwas erfassen, diese darüber
+  installieren – der Eintrag muss noch da sein und sich öffnen lassen.
 - Build-Typen: `debug` (`.debug`), `preview` (`.preview`, Vorschau-Schlüssel oder Debug-Schlüssel), `release` (R8,
   Release-Schlüssel). Schlüssel über `MCAS_KEYSTORE_FILE`/`_PASSWORD`, `MCAS_KEY_ALIAS`/`_PASSWORD` (nur CI).
 - CI `.github/workflows/ci.yml`: `lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test
   :client:integrationTest assemblePreview`, danach `scripts/check_apk.py` (Migrationen, SQLite je ABI, 16-KB-Seiten),
-  Vorschau-APK als Artefakt; Job `device` (Emulator API 29, x86_64) führt `connectedDebugAndroidTest` aus; Job
-  `server-image` prüft `:client:integrationTest` gegen `ghcr.io/kaleb233/mcas-backend:latest`; auf `main` signiertes
-  Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256), nur nach `check` und `device`.
+  Vorschau-APK als Artefakt; Job `device` (Emulator API 29, x86_64) führt `connectedDebugAndroidTest` aus; Job `update`
+  (Emulator API 36) baut die vorige Version (letztes Release, sonst `HEAD^1`) und diese und führt den Update-Test aus;
+  Job `server-image` prüft `:client:integrationTest` gegen `ghcr.io/kaleb233/mcas-backend:latest`; auf `main` signiertes
+  Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256), nur nach `check`, `device` und `update` und nur mit dem
+  Schlüssel des letzten Releases.
 
 ## Struktur
 
@@ -93,9 +97,9 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
                             Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar)
 app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph), BackupFakes (Ordner, Planer), ScreenshotTest (Matrix),
-                            Variant, preview/Samples (synthetische DTOs), StringsTest, LabelsTest, ViewModel-,
-                            Entwurfs-, Speicher-, Sitzungs- und Backup-Tests; androidx/sqlite/SQLiteException
-                            (Test-Ersatz)
+                            Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild), StringsTest,
+                            LabelsTest, ViewModel-, Entwurfs-, Speicher-, Sitzungs- und Backup-Tests;
+                            androidx/sqlite/SQLiteException (Test-Ersatz)
 app/src/androidTest/kotlin/…  StandaloneDeviceTest (nur auf dem CI-Emulator, Android 10)
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
 designsystem/…/designsystem/{theme, component, icon, catalog}
@@ -103,6 +107,7 @@ backend/                    Git-Submodul kaleb233/mcas-backend (core)
 docs/design.md, docs/design/*.jpg   Gestaltung und Kontaktbögen
 scripts/contact_sheets.py   Kontaktbögen aus den Referenzbildern (Pillow)
 scripts/check_apk.py        APK-Prüfung: Migrationen, SQLite je ABI, 16-KB-Ausrichtung der nativen Bibliotheken
+scripts/update_test.py      Update-Test im Emulator über die Oberfläche (R8-Build, Texte aus strings.xml je Version)
 LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 ```
 
@@ -190,7 +195,9 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - SQLite in den Unit-Tests von `:app`: Die Android-Variante des gebündelten Treibers lädt `sqliteJni` aus
   `java.library.path`; `app/build.gradle.kts` entpackt dafür die Bibliothek des Rechners aus der JVM-Variante
   (`extractSqliteNatives`) in die jniLibs der Unit-Tests. `androidx.sqlite.SQLiteException` gibt es dort nicht (Androids
-  Stub verliert die Meldung mit dem Fehlercode) – ein Test-Ersatz gleichen Namens liegt in `app/src/test`.
+  Stub verliert die Meldung mit dem Fehlercode) – ein Test-Ersatz gleichen Namens liegt in `app/src/test`. Tests mit
+  Robolectric dürfen SQLite nicht öffnen: Die JVM lädt die Bibliothek nur in einem Klassenlader, danach scheitern alle
+  anderen Tests mit Datenbank (`unusedLocalStore` hat deshalb keinen echten Treiber).
 - Tests mit echter Datenbank: `Session` und `BackupService` bekommen `io = Dispatchers.Unconfined`, damit
   `advanceUntilIdle` auch die Datenbank-Arbeit abwartet (`testGraph`, `standaloneGraph`).
 - WorkManager startet nur bei Bedarf: Das Manifest entfernt seinen Initializer, `McasApplication` liefert die
@@ -199,6 +206,13 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   `ApiContract` (Backtick-Namen) nur auf der JVM.
 - Regex: Android kompiliert Muster mit ICU und lehnt ein einzelnes `}` ab (die JVM und Robolectric nicht) – `{` und
   `}` immer escapen. Ein solcher Fehler in `core` (`Endpoint`, seit 3a) fiel erst im Emulator-Test auf.
+- Der Update-Test bedient die vorige und diese Version über die Oberfläche. Ändert sich der Weg durch die Einrichtung
+  oder das Blatt „Trinken“, muss `set_up()` in `scripts/update_test.py` vorübergehend beide Wege können; neue Texte
+  allein stören nicht, umbenannte Schlüssel schon. `uiautomator dump` liefert auch Texte, die nie gezeichnet wurden:
+  Ob die App lebt, zeigt erst eine Reaktion auf einen Tipp.
+- Compose beobachtet nur, was die Composition selbst liest – ein Zustand, der nur in `SideEffect { }` gelesen wird,
+  löst nichts aus. So blieb der Start im Standalone-Modus leer, sobald die Datenbank nach den Einstellungen geladen
+  war (`MainActivity`, seit 3c-1; fiel erst im Update-Test auf, jetzt `MainActivityTest`).
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
   (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
@@ -207,6 +221,6 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [x] 3b – Gerüst, CI, Design-System, Muster-Ansichten, Screenshot-Matrix (kaleb233/mcas-app-android#1)
 - [x] 3c-1 – Client-Modus: Verbinden und Erfassen (kaleb233/mcas-app-android#2, Server mit API-Revision 2)
 - [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
-- [ ] 3d – Standalone (Plan freigegeben 03.12.2026, Roadmap des Servers): 3d-1 Profil in der App
-  (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups (kaleb233/mcas-app-android#5; Server-Kern 3d-2:
-  kaleb233/mcas-backend#16)
+- [x] 3d – Standalone: 3d-1 Profil in der App (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups
+  (kaleb233/mcas-app-android#5; Server-Kern 3d-2: kaleb233/mcas-backend#16)
+- [ ] 3e – Sync (Plan folgt, Roadmap des Servers)
