@@ -209,9 +209,10 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Der Update-Test bedient die vorige und diese Version über die Oberfläche. Ändert sich der Weg durch die Einrichtung
   oder das Blatt „Trinken“, muss `set_up()` in `scripts/update_test.py` vorübergehend beide Wege können; neue Texte
   allein stören nicht, umbenannte Schlüssel schon. `uiautomator dump` liefert auch Texte, die nie gezeichnet wurden:
-  Ob die App lebt, zeigt erst eine Reaktion auf einen Tipp. Die Meldung „… isn't responding“ über den Startbildschirm
-  des frischen Emulators mit „Close app“ beantworten: Nach „Wait“ kommt sie alle fünf Sekunden wieder und schluckt
-  irgendwann einen Tipp.
+  Ob die App lebt, zeigt erst eine Reaktion auf einen Tipp. Ein frisch gestarteter Emulator verschluckt Tipps (Meldung
+  „… isn't responding“ über seinen Startbildschirm, Neustart der App für neue Systemfarben): Jeder Tipp geht über
+  `tap(…, worked)`, das ihn wiederholt, bis der Bildschirm die Wirkung zeigt. Meldungen mit „Close app“ schließen – nach
+  „Wait“ kommen sie alle fünf Sekunden wieder.
 - Compose beobachtet nur, was die Composition selbst liest – ein Zustand, der nur in `SideEffect { }` gelesen wird,
   löst nichts aus. So blieb der Start im Standalone-Modus leer, sobald die Datenbank nach den Einstellungen geladen
   war (`MainActivity`, seit 3c-1; fiel erst im Update-Test auf, jetzt `MainActivityTest`).

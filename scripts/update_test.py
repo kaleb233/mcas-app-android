@@ -12,6 +12,9 @@ Usage: python3 scripts/update_test.py <previous checkout> <this checkout>
 The preview APK is built like the release (R8), so there is no way in for test code: the script reads the screen and
 taps, as a person would. The texts to look for come from the strings.xml of each checkout. After a failure,
 build/update-test/ holds the screen and the log.
+
+An emulator that has just started swallows taps: it reports its own launcher as not responding, on top of the app, and
+restarts the app for new system colours. So every tap has to show an effect, or the script taps again.
 """
 import json
 import re
@@ -24,11 +27,13 @@ from xml.etree import ElementTree
 
 ACTIVITY = "io.github.kaleb233.mcas.MainActivity"
 TIMEOUT = 120
+PATIENCE = 10  # seconds until a tap without any effect counts as lost
 AMOUNT = "333"
 REPORT = Path("build/update-test")
 SCREEN = "/sdcard/update-test.xml"
 
 Node = ElementTree.Element
+Match = Callable[[Node], bool]
 
 
 class Failure(Exception):
@@ -56,20 +61,36 @@ def adb(*args: str) -> str:
 
 
 def screen() -> list[Node]:
-    """The elements on the screen, top to bottom; nothing while the screen is still changing."""
+    """The elements on the screen, top to bottom; nothing while it is still changing or a message covers the app."""
     try:
         # Without the rm, a dump that gives up would leave the last screen's file behind.
         adb("shell", f"rm -f {SCREEN}; uiautomator dump {SCREEN}")
-        return list(ElementTree.fromstring(adb("exec-out", "cat", SCREEN)).iter("node"))
+        nodes = list(ElementTree.fromstring(adb("exec-out", "cat", SCREEN)).iter("node"))
     except (Failure, ElementTree.ParseError):
         return []
+    # “… isn't responding”: not “Wait”, after that Android brings the message back every five seconds.
+    close = next((node for node in nodes if node.get("resource-id") == "android:id/aerr_close"), None)
+    if close is not None:
+        print(f"Closing a message: {texts_on(nodes)}", flush=True)
+        press(close)
+        return []
+    return nodes
 
 
 def texts_on(nodes: list[Node]) -> str:
     return " | ".join(node.get("text") for node in nodes if node.get("text")) or "nothing"
 
 
-def find(what: str, matches: Callable[[Node], bool]) -> Node:
+def text(value: str) -> Match:
+    return lambda node: node.get("text") == value
+
+
+def press(node: Node) -> None:
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+
+
+def find(what: str, matches: Match) -> Node:
     """The first element that matches; scrolls down as long as there is none."""
     width, height = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[-2:])
     deadline = time.monotonic() + TIMEOUT
@@ -80,50 +101,66 @@ def find(what: str, matches: Callable[[Node], bool]) -> Node:
                 return node
         if time.monotonic() > deadline:
             raise Failure(f"no {what} within {TIMEOUT} s, the screen shows: {texts_on(nodes)}")
-        # “… isn't responding”: an emulator that has just started says so about its own launcher, on top of the app.
-        # After “Wait”, Android brings the message back every five seconds, and it swallows the tap it meets.
-        close = [node for node in nodes if node.get("resource-id") == "android:id/aerr_close"]
-        if close:
-            print(f"Closing a message on top of the app: {texts_on(nodes)}")
-            tap(close[0])
-        elif nodes:
+        if nodes:
             adb("shell", f"input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 4 // 10} 500")
 
 
-def find_text(text: str) -> Node:
-    return find(f"“{text}”", lambda node: node.get("text") == text)
-
-
-def tap(node: Node) -> None:
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-    adb("shell", f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+def tap(what: str, matches: Match, worked: Match) -> Node:
+    """Taps the first element that matches until another one shows that it worked; returns that one."""
+    press(find(what, matches))
+    tapped = time.monotonic()
+    deadline = tapped + TIMEOUT
+    while True:
+        nodes = screen()
+        for node in nodes:
+            if worked(node):
+                return node
+        if time.monotonic() > deadline:
+            raise Failure(f"tapping {what} does nothing within {TIMEOUT} s, the screen shows: {texts_on(nodes)}")
+        again = next(filter(matches, nodes), None)
+        if again is not None and time.monotonic() - tapped > PATIENCE:
+            print(f"Tapping {what} again", flush=True)
+            press(again)
+            tapped = time.monotonic()
 
 
 def start(version: Version) -> None:
     adb("shell", f"am start -W -n {version.application_id}/{ACTIVITY}")
 
 
-def find_drink(version: Version) -> Node:
+def is_text_field(node: Node) -> bool:
+    return node.get("class") == "android.widget.EditText"
+
+
+def is_drink(version: Version) -> Match:
     """The entry in the timeline; the day's total above it reads the same, but only the entry opens."""
-    text = version.texts["unit_ml"].replace("%1$s", AMOUNT)
-    return find(
-        f"entry “{text}”",
-        lambda node: node.get("clickable") == "true" and any(part.get("text") == text for part in node.iter("node")),
-    )
+    drink = text(version.texts["unit_ml"].replace("%1$s", AMOUNT))
+    return lambda node: node.get("clickable") == "true" and any(map(drink, node.iter("node")))
 
 
 def set_up(version: Version) -> None:
     """From scratch: standalone mode and one drink."""
+    texts = version.texts
     subprocess.run(["adb", "uninstall", version.application_id], capture_output=True)  # fails when there is none yet
     adb("install", str(version.apk))
     start(version)
-    for step in ("setup_mode_standalone", "action_continue", "standalone_new", "action_later", "kind_drink"):
-        tap(find_text(version.texts[step]))
-    find_text(version.texts["drink_volume"])  # the sheet is open: Today has text fields of its own
-    tap(find("text field", lambda node: node.get("class") == "android.widget.EditText"))
+    for _ in range(5):
+        # Which mode is chosen cannot be read from the screen, only where “Continue” leads.
+        press(find("standalone mode", text(texts["setup_mode_standalone"])))
+        next_page = (texts["standalone_new"], texts["pair_title"])
+        page = tap("“Continue”", text(texts["action_continue"]), lambda node: node.get("text") in next_page)
+        if page.get("text") == texts["standalone_new"]:
+            break
+        print("Choosing standalone mode again", flush=True)
+        adb("shell", "input keyevent BACK")
+    tap("“Start afresh”", text(texts["standalone_new"]), text(texts["action_later"]))
+    tap("“Later”", text(texts["action_later"]), text(texts["kind_drink"]))
+    tap("“Drink”", text(texts["kind_drink"]), text(texts["drink_volume"]))
+    tap("the amount", is_text_field, lambda node: is_text_field(node) and node.get("focused") == "true")
     adb("shell", f"input text {AMOUNT}")
-    tap(find_text(version.texts["action_save"]))
-    find_drink(version)
+    find(f"amount {AMOUNT}", lambda node: is_text_field(node) and node.get("text") == AMOUNT)
+    tap("“Save”", text(texts["action_save"]), text(texts["kind_drink"]))
+    find("entry of the drink", is_drink(version))
 
 
 def update(old: Version, new: Version) -> None:
@@ -133,9 +170,8 @@ def update(old: Version, new: Version) -> None:
     adb("install", "-r", str(new.apk))
     start(new)
     # The drink must open as well: its text is there even when the app never gets to draw its window.
-    tap(find_drink(new))
-    find_text(new.texts["drink_volume"])
-    print(f"{old.name} updated to {new.name}: the data is still there")
+    tap("the entry of the drink", is_drink(new), text(new.texts["drink_volume"]))
+    print(f"{old.name} updated to {new.name}: the data is still there", flush=True)
 
 
 def save_report() -> None:
