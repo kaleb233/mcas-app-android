@@ -81,9 +81,11 @@ def find(what: str, matches: Callable[[Node], bool]) -> Node:
         if time.monotonic() > deadline:
             raise Failure(f"no {what} within {TIMEOUT} s, the screen shows: {texts_on(nodes)}")
         # “… isn't responding”: an emulator that has just started says so about its own launcher, on top of the app.
-        waits = [node for node in nodes if node.get("resource-id") == "android:id/aerr_wait"]
-        if waits:
-            tap(waits[0])
+        # After “Wait”, Android brings the message back every five seconds, and it swallows the tap it meets.
+        close = [node for node in nodes if node.get("resource-id") == "android:id/aerr_close"]
+        if close:
+            print(f"Closing a message on top of the app: {texts_on(nodes)}")
+            tap(close[0])
         elif nodes:
             adb("shell", f"input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 4 // 10} 500")
 
