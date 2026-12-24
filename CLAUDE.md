@@ -7,7 +7,7 @@ Native Android-App zum MCAS Tracker Server (`kaleb233/mcas-backend`, Phase 3 der
 Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Modus → 3d Standalone → 3e Sync → 3f ff.
 Plan, Entscheidungen und Spezifikation des nächsten Schritts stehen im Server-Repo: `docs/roadmap.md` (Phase 3),
 ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung), 0020 (Versionen),
-0021 (Standalone-Kern).
+0021 (Standalone-Kern), 0022 (Abgleich).
 **Öffentlich**, Lizenz AGPL-3.0-only.
 
 ## Arbeitsweise
@@ -29,30 +29,32 @@ ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0
   minSdk 29, **targetSdk 36** (höchste Robolectric-Stufe; Lint-Check `OldTargetApi` deshalb aus).
 - Module: `:app` (Ansichten, ViewModels, Daten, Tests), `:designsystem` (Theme, Farben, Schrift, Icons, Komponenten,
   Katalog), `:client` (reines Kotlin/JVM: API-Client, Fehlerklassen, Live-Verbindung; Ktor 3.6 mit OkHttp 5) und
-  `:local` (reines Kotlin/JVM: eigene Datenbank des Standalone-Modus über die Treiber-Schnittstelle von
-  `androidx.sqlite`, `LocalApi`, Backup-Regeln). `core` (DTOs, Endpunkte, Protokoll, Regeln, IDs, Merge; seit 3d-2
-  auch Speicher, Services, `Operations` und die SQL-Migrationen, ADR 0021) kommt aus dem Submodul `backend/` per
-  Composite Build (`implementation(libs.mcas.core)`, Build-Name fest `backend`); lokal gegen den Arbeitsstand:
+  `:local` (reines Kotlin/JVM: eigene Datenbank über die Treiber-Schnittstelle von `androidx.sqlite`, `LocalApi`,
+  Backup-Regeln, `SyncEngine`). `core` (DTOs, Endpunkte, Protokoll, Regeln, IDs, Merge; seit 3d-2 auch Speicher,
+  Services, `Operations` und die SQL-Migrationen, seit 3e-1 die Regeln des Abgleichs) kommt aus dem Submodul `backend/`
+  per Composite Build (`implementation(libs.mcas.core)`, Build-Name fest `backend`); lokal gegen den Arbeitsstand:
   `-Pmcas.backendDir=../mcas-backend`.
 - Daten: Kopplung als AES-GCM-Block mit Android-Keystore in `noBackupFilesDir`, Einstellungen in DataStore,
   Navigation Compose (typsichere Routen), DI von Hand (`AppGraph`), ViewModels mit `SavedStateHandle`.
 - Standalone: gebündeltes SQLite (`androidx.sqlite:sqlite-bundled` 2.7.1; ABIs arm64-v8a, armeabi-v7a, x86_64) in
   `noBackupFilesDir/standalone/mcas.db`, Journal DELETE, eine Verbindung hinter einer Sperre. Backups über das Storage
   Access Framework (Datei von Hand, Ordner für die täglichen), täglich mit WorkManager 2.12 (startet nur bei Bedarf).
-- Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79. Der
-  Standalone-Modus läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf
-  einmal auf einem Emulator mit Android 10 (`app/src/androidTest`, `StandaloneDeviceTest`). Update-Test
+- Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79. Die eigene
+  Datenbank läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf einmal
+  auf einem Emulator mit Android 10 (`app/src/androidTest`: `StandaloneDeviceTest`, `SyncDeviceTest`). Abgleich: `core`s
+  `SyncContract` auf diesem SQLite, `SyncEngineTest` mit `InProcessServer`, `:local:integrationTest` gegen den echten
+  Server. `:app:appFlowTest` (`AppFlowTest`) bedient die ganze App: Navigation, Ansichten, ViewModels, SQLite. Update-Test
   (`scripts/update_test.py`, Emulator mit Android 16): vorige Version einrichten und etwas erfassen, diese darüber
   installieren – der Eintrag muss noch da sein und sich öffnen lassen.
 - Build-Typen: `debug` (`.debug`), `preview` (`.preview`, Vorschau-Schlüssel oder Debug-Schlüssel), `release` (R8,
   Release-Schlüssel). Schlüssel über `MCAS_KEYSTORE_FILE`/`_PASSWORD`, `MCAS_KEY_ALIAS`/`_PASSWORD` (nur CI).
-- CI `.github/workflows/ci.yml`: `lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test
-  :client:integrationTest assemblePreview`, danach `scripts/check_apk.py` (Migrationen, SQLite je ABI, 16-KB-Seiten),
-  Vorschau-APK als Artefakt; Job `device` (Emulator API 29, x86_64) führt `connectedDebugAndroidTest` aus; Job `update`
-  (Emulator API 36) baut die vorige Version (letztes Release, sonst `HEAD^1`) und diese und führt den Update-Test aus;
-  Job `server-image` prüft `:client:integrationTest` gegen `ghcr.io/kaleb233/mcas-backend:latest`; auf `main` signiertes
-  Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256), nur nach `check`, `device` und `update` und nur mit dem
-  Schlüssel des letzten Releases.
+- CI `.github/workflows/ci.yml`: `lint testDebugUnitTest :app:appFlowTest verifyRoborazziDebug :client:test :local:test
+  :client:integrationTest :local:integrationTest assemblePreview`, danach `scripts/check_apk.py` (Migrationen, SQLite je
+  ABI, 16-KB-Seiten), Vorschau-APK als Artefakt; Job `device` (Emulator API 29, x86_64) führt `connectedDebugAndroidTest`
+  aus; Job `update` (Emulator API 36) baut die vorige Version (letztes Release, sonst `HEAD^1`) und diese und führt den
+  Update-Test aus; Job `server-image` prüft beide `integrationTest` gegen `ghcr.io/kaleb233/mcas-backend:latest`; auf
+  `main` signiertes Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256), nur nach `check`, `device` und `update`
+  und nur mit dem Schlüssel des letzten Releases.
 
 ## Struktur
 
@@ -61,20 +63,26 @@ client/src/main/…/client/   McasApi (Aufruf über core-Endpunkte), RemoteApi (
                             Weiterleitungen, TrustMode), Problem (Fehlerklassen, outcomeUnknown), ServerAddress,
                             Pairing + Compatibility (API-Revision), LiveConnection (SSE, Backoff)
 client/src/test, integrationTest/   Unit-Tests (MockEngine, eigener SSE-Server, TLS) / gegen den echten Server
-client/src/testFixtures/    ApiContract: gemeinsamer McasApi-Vertrag (echter Server und LocalApi)
+client/src/testFixtures/    ApiContract: gemeinsamer McasApi-Vertrag (echter Server und LocalApi); TestServer (startet den
+                            echten Server), WebSession, LosingProxy (verliert Antworten)
 local/src/main/…/local/     LocalStore (Datei anlegen/öffnen/migrieren, Backup-Kopie, Einspielen prüfen und tauschen,
-                            vorheriger Stand), LocalDatabase (SqlDatabase von core über androidx.sqlite), LocalApi
-                            (Operations von core hinter McasApi), Backups (Namen, Prüfung, Aufbewahrung), LocalErrors
-local/src/test/             echtes SQLite (JVM): Vertrag von core, ApiContract, Lebenszyklus, Backups, Ablehnungen
+                            vorheriger Stand, Vermerk „gleicht ab“, geladene Datei übernehmen), LocalDatabase (SqlDatabase
+                            von core über androidx.sqlite; `committed` sagt, ob der Abgleich schrieb), LocalApi (Operations
+                            von core hinter McasApi), Backups (Namen, Prüfung, Aufbewahrung), LocalErrors, SyncEngine (wann
+                            abgeglichen wird, SyncState, Antworten als Decision), ServerLoad (alles vom Server in eine neue
+                            Datei)
+local/src/test/             echtes SQLite (JVM): Verträge von core, ApiContract, Lebenszyklus, Backups, SyncEngine, ServerLoad
+local/src/integrationTest/  SyncIT: Handys und Web am echten Server, Abbrüche, Wiederherstellung
+local/src/testFixtures/     InProcessServer: Server-Hälfte im selben Prozess (auch für :app und den Emulator)
 app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── McasApplication.kt, AppGraph.kt  Verdrahtung, App-Scope, Notices (Snackbars), Live nur im Vordergrund,
 │                           WorkManager-Konfiguration (eigene Factory für den BackupWorker)
 ├── MainActivity.kt         Edge-to-edge, Splash wartet auf Kopplung bzw. Datenbank, Deep Link einmalig, keine
 │                           Recents-Vorschau
 ├── data/                   PairingStore (verschlüsselt), Settings (DataStore), Session (Laden, nicht eingerichtet,
-│                           bereit, nicht lesbar; Standalone beginnen, Einspielen, Verlassen) + Connection (Remote:
-│                           Katalog, Status, Updates, Kopplung ungültig; Local), Writes (RowSave, sendRow: sicheres
-│                           Speichern), Connectivity
+│                           bereit, Daten werden geladen, nicht lesbar; alle Wechsel des Modus) + Connection
+│                           (RemoteConnection, LocalConnection mit optionalem Sync), ServerLink (API, Live, Status und
+│                           Trennen des gekoppelten Servers), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
 ├── data/backup/            BackupService (von Hand mit SHA-256-Prüfung, täglich mit .partial und Aufbewahrung,
 │                           Prüfen vor dem Einspielen), BackupState (DataStore), BackupWork (WorkManager),
 │                           Documents (SAF)
@@ -87,20 +95,23 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/entry/               Drafts (Entwürfe, Regeln aus core.Rules), EntryViewModel, EntrySheets (acht Arten)
 ├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs)
 ├── ui/backup/              Standalone-Einrichtung, „Daten auf diesem Handy“, Daten nicht lesbar (ViewModels)
+├── ui/sync/                SyncNotice (was zu tun ist), ViewModels (Laden, Abgleich, Klären), IssueTexts (Einträge und
+│                           Fragen in Worten)
 ├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
 ├── ui/catalog/             Fünf Kataloge: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei in_use
-├── ui/card/                Notfallausweis: Profil + laufende Therapiephasen; im Client-Modus nur online
+├── ui/card/                Notfallausweis: Profil + laufende Therapiephasen; nur im Client-Modus nur online
 ├── ui/profile/             Profil-Editor: Entwürfe (Aufräumen wie das Web, Prüfung mit Rules.Profile, Übernahme aus dem
 │                           Katalog nur mit Namen), ViewModel mit sicherem Speichern; Seite als Vollbild-Dialogziel
 ├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
-                            Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar)
-app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph), BackupFakes (Ordner, Planer), ScreenshotTest (Matrix),
-                            Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild), StringsTest,
-                            LabelsTest, ViewModel-, Entwurfs-, Speicher-, Sitzungs- und Backup-Tests;
-                            androidx/sqlite/SQLiteException (Test-Ersatz)
-app/src/androidTest/kotlin/…  StandaloneDeviceTest (nur auf dem CI-Emulator, Android 10)
+                            Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
+                            (Laden, Abgleich, Klären)
+app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes (Ordner, Planer), ScreenshotTest
+                            (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
+                            AppFlowTest (die ganze App, eigener Task), StringsTest, LabelsTest, ViewModel-, Entwurfs-,
+                            Speicher-, Sitzungs-, Abgleich- und Backup-Tests; androidx/sqlite/SQLiteException (Test-Ersatz)
+app/src/androidTest/kotlin/…  StandaloneDeviceTest, SyncDeviceTest (nur auf dem CI-Emulator, Android 10)
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
 designsystem/…/designsystem/{theme, component, icon, catalog}
 backend/                    Git-Submodul kaleb233/mcas-backend (core)
@@ -135,22 +146,34 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - **Kataloge:** Verträglichkeit setzt nur der Mensch (Vorgabe `UNKNOWN`); Löschen zweistufig, `in_use` → „Archivieren“
   anbieten, nie still archivieren. Symptom-Tags (`SYMPTOM`) sind nie Verdacht.
 - **Notfallausweis im Client-Modus nur online** (Entscheidung 30.11.2026): bei jedem Öffnen laden, nichts speichern,
-  nichts kürzen. Im Standalone-Modus kommt er aus der eigenen Datenbank (offline).
+  nichts kürzen. Mit eigener Datenbank (Standalone, Abgleich) kommt er von dort (offline).
 - **Profil** (ADR 0015): alles trägt der Mensch ein; aus dem Katalog nur Namen übernehmen (Notfall-Medikamente nie mit
   Dosis, „meiden“-Lebensmittel nie als schwer); Grenzen nur aus `Rules.Profile`. Angefangene Zeilen ohne Pflichtfeld
   markieren statt still verwerfen. Gespeichertes Profil meldet `Notice.ProfileSaved` (der Ausweis lädt neu – eigene
   Änderungen kommen nicht als Live-Ereignis zurück).
-- **Standalone (ADR 0021):** Der Modus ist „Datei vorhanden“, ohne eigene Einstellung. Schreibquelle
-  `WriteContext.LOCAL`, Zeitzone des Handys. Fehler der eigenen Datenbank sind `Problem.Local` (nie `outcomeUnknown`,
-  nie „Kopplung ungültig“). Eine Datei, die sich nicht öffnen lässt, nie still löschen: Seite mit dem Grund („Daten
-  beschädigt“; von einer neueren App: „App aktualisieren“), Backup einspielen, Datei sichern, zweistufig neu beginnen.
-  Der Notfallausweis ist im Standalone-Modus offline da; Therapiephasen gibt es dort nicht.
+- **Standalone (ADR 0021):** Der Modus ist „Datei vorhanden“, ohne eigene Einstellung (mit einem Vermerk in der Datei:
+  Abgleich). Schreibquelle `WriteContext.LOCAL`, Zeitzone des Handys. Fehler der eigenen Datenbank sind `Problem.Local`
+  (nie `outcomeUnknown`, nie „Kopplung ungültig“). Eine Datei, die sich nicht öffnen lässt, nie still löschen: Seite mit
+  dem Grund („Daten beschädigt“; von einer neueren App: „App aktualisieren“), Backup einspielen (mit Abgleich: vom Server
+  neu laden), Datei sichern, zweistufig neu beginnen. Therapiephasen gibt es im Standalone-Modus nicht.
 - **Backups:** normale SQLite-Datei ohne Passwort, Hinweis auf unverschlüsselte Gesundheitsdaten. Von Hand: zurücklesen
   und SHA-256 vergleichen, bei Fehler die Datei löschen. Täglich: erst `.partial`, dann umbenennen; Aufbewahrung nur für
   eigene `-auto.db` (die drei neuesten bleiben), Backups von Hand und fremde Dateien nie anfassen. Einspielen erst nach
   Prüfung (Kennung, Version, `integrity_check`, `foreign_key_check`, Schema wie frisch angelegt), Zusammenfassung und
   Bestätigung; der aktuelle Stand bleibt als `pre-restore.db` („Vorherigen Stand zurückholen“). Kein
   Android-Cloud-Backup. „Heute“ warnt nach 72 h ohne erfolgreiches Backup.
+- **Abgleich (ADR 0022):** Zusammenführen, Fragen und Senden regelt nur `core` (`PhoneSync`); die App entscheidet, wann.
+  - *Modus:* Datei mit Vermerk (`LocalStore.isSynced`) = Abgleich, auch ohne Kopplung („Nicht mehr gekoppelt“, nie still
+    Standalone). Keine Datei, aber Kopplung mit `sync = true` = die Daten fehlen noch (`SessionState.Fetching`).
+  - *Nur solange die App sichtbar ist* (`AppGraph.runWhileVisible`): Öffnen, 1 s nach dem Speichern, Live-Ereignis, Netz
+    zurück, Verlassen, „Jetzt abgleichen“. Wo nur der Mensch weiterhilft (`SyncEngine.needsPerson`), kein Wiederholen.
+  - *Nichts still entscheiden:* keine Vorauswahl; eine Antwort gilt nur für das, was die Person sah
+    (`SyncEngine.answer(saw, …)`, sonst `Decision.Outdated` und „Inzwischen hat sich etwas geändert“).
+  - Ansichten lesen und schreiben nur über `LocalApi`, nie am Abgleich vorbei. Jedes Formular nennt mit `baseRev` den
+    gesehenen Stand (auch der Check-in), sonst merkt `core` nicht, dass dazwischen etwas vom Server kam.
+  - Laden und Neuladen immer in `tmp/loading.db`, übernommen erst, wenn alles da ist; ein vorhandener Stand bleibt als
+    vorheriger Stand. „Backup einspielen“ gibt es hier nicht, und „Heute“ erinnert nicht an Backups.
+  - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 3, der Client-Modus 2.
 - **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
   401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
   nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
@@ -200,6 +223,13 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   anderen Tests mit Datenbank (`unusedLocalStore` hat deshalb keinen echten Treiber).
 - Tests mit echter Datenbank: `Session` und `BackupService` bekommen `io = Dispatchers.Unconfined`, damit
   `advanceUntilIdle` auch die Datenbank-Arbeit abwartet (`testGraph`, `standaloneGraph`).
+- Robolectric und SQLite zusammen gibt es nur in `AppFlowTest`: eigener Task `appFlowTest` mit eigener JVM; die
+  normalen Unit-Tests schließen ihn aus. Er bedient `McasApp` direkt: `MainActivity` hält das erste Bild zurück, bis die
+  Daten gelesen sind, und Robolectric wartet darauf endlos. Beim Warten die Uhr weiterstellen (`until`), sonst startet
+  kein Abgleich von selbst; auf Zeitüberschreitung nennt der Test, was auf dem Bildschirm steht.
+- Wiederholungs-Timer enden nie, solange der Server „weg“ ist: In Tests `advanceTimeBy` statt `advanceUntilIdle`.
+- 429 von Maven Central: In `gradle.properties` wirken nur `org.gradle.internal.repository.max.tentatives` und
+  `.initial.backoff`; die ähnlichen Namen `…network.retry.*` tun beim Herunterladen nichts.
 - WorkManager startet nur bei Bedarf: Das Manifest entfernt seinen Initializer, `McasApplication` liefert die
   Konfiguration mit eigener Factory; deshalb `-keepnames` für `BackupWorker` (gespeicherter Klassenname).
 - Testmethoden in `androidTest` ohne Leerzeichen: D8 lehnt solche Namen unter API 30 ab (minSdk 29) – deshalb läuft
@@ -226,4 +256,7 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
 - [x] 3d – Standalone: 3d-1 Profil in der App (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups
   (kaleb233/mcas-app-android#5; Server-Kern 3d-2: kaleb233/mcas-backend#16)
-- [ ] 3e – Sync (Plan folgt, Roadmap des Servers)
+- [ ] 3e – Abgleich (Plan freigegeben 24.12.2026; Spezifikation in der Roadmap des Servers):
+  - [x] 3e-1 Server und `core` (kaleb233/mcas-backend#18)
+  - [x] 3e-2 Abgleich mit Daten vom Server (kaleb233/mcas-app-android#8)
+  - [ ] 3e-3 Standalone-Daten zum Server mitnehmen
