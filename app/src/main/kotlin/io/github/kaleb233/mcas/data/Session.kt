@@ -236,7 +236,9 @@ class Session(
             fetch.load.cancel()
             fetch.close()
             val before = fetch.before
-            if ((before as? SessionState.Ready)?.connection is RemoteConnection) store.save(fetch.pairing.copy(sync = false))
+            val connection = (before as? SessionState.Ready)?.connection
+            if (connection is RemoteConnection) store.save(fetch.pairing.copy(sync = false))
+            (connection as? LocalConnection)?.sync?.engine?.resume(other = false)
             _state.value = before
         }
     }
@@ -348,11 +350,12 @@ class Session(
     /** Brings back the previous state (and keeps the replaced one the same way). */
     suspend fun undoRestore(): Problem.Local? = changing.withLock {
         val current = connection as? LocalConnection ?: return@withLock null
+        val engine = current.sync?.engine
+        engine?.pause()
         failure {
-            current.sync?.engine?.pause()
             withContext(io) { local.undoRestore(current.database) }
             current.reloaded()
-        }
+        }?.also { engine?.resume(other = false) }
     }
 
     /**

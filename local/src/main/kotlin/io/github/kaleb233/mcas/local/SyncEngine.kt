@@ -88,6 +88,7 @@ class SyncEngine(
 
     /** The app is in use: only then something runs without the person having changed anything. */
     private var inUse = false
+    private var paused = false
     private var running: Job? = null
     private var again = false
     private var timer: Job? = null
@@ -112,22 +113,33 @@ class SyncEngine(
         if (timer?.isActive == true || state.value.pending > 0) now()
     }
 
-    /** The network is back, or the person asks for a run. Android also tells an app nobody looks at about networks. */
+    /** The network is back. Android also tells an app nobody looks at. */
     fun retry() {
         if (inUse) now()
     }
 
-    /** Stops at once, also in the middle of a run, before the data is replaced: a run can end anywhere (ADR 0022). */
+    /**
+     * The data is about to be replaced: stops at once, also in the middle of a run (it can end anywhere, ADR 0022), and
+     * starts none until [resume]. A run in between would put a page for the old data into the new.
+     */
     suspend fun pause() {
-        inUse = false
+        paused = true
         timer?.cancel()
         retry?.cancel()
         running?.cancelAndJoin()
         _state.update { it.copy(running = false) }
     }
 
+    /** The data can be used again. If it is [other] data than before, what had stopped the sync no longer counts. */
+    fun resume(other: Boolean) {
+        paused = false
+        if (other) _state.update { it.copy(problem = null) }
+        if (inUse) now() else scope.launch { refresh() }
+    }
+
     /** Runs at once, or once more after the run that is going on; the job ends when that is done. */
     fun now(): Job {
+        if (paused) return Job().also { it.complete() }
         timer?.cancel()
         retry?.cancel()
         running?.takeIf { it.isActive }?.let {
@@ -144,7 +156,7 @@ class SyncEngine(
 
     /** Something was saved or announced: runs in a second, together with what else happens until then. */
     fun soon() {
-        if (timer?.isActive == true) return
+        if (paused || timer?.isActive == true) return
         timer = scope.launch {
             delay(BUNDLE_MS)
             timer = null

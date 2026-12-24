@@ -195,7 +195,7 @@ class LocalConnection(
     fun reloaded() {
         changed(Update.All)
         refreshCatalog()
-        sync?.engine?.now()
+        sync?.engine?.resume(other = true)
     }
 
     override fun start() {

@@ -178,6 +178,36 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `nothing runs while the data is replaced, then it goes on by itself`() = syncing { phone ->
+        phone.engine.pause()
+        val calls = phone.network.calls.size
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        phone.engine.soon()
+        phone.engine.now().join()
+        phone.engine.retry()
+        advanceTimeBy(3_600_000)
+        assertEquals(calls, phone.network.calls.size, "a run would mix the old data with the new")
+
+        phone.network.down = Problem.Unreachable
+        phone.engine.resume(other = false)
+        runCurrent()
+        assertEquals(1, phone.state.pending)
+        phone.network.down = null
+        advanceTimeBy(30_001)
+        assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl }, "the app is still in use, so it tries again")
+
+        // Not in use: what changed is shown, nothing is sent.
+        phone.engine.stop()
+        phone.engine.pause()
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        runCurrent()
+        val quiet = phone.network.calls.size
+        phone.engine.resume(other = true)
+        advanceUntilIdle()
+        assertEquals(quiet to 1, phone.network.calls.size to phone.state.pending)
+    }
+
+    @Test
     fun `a lost answer leaves neither a duplicate nor a question`() = syncing { phone ->
         phone.network.after = { endpoint ->
             if (endpoint === Endpoints.syncPush) {

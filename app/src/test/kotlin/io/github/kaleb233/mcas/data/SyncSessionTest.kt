@@ -80,7 +80,8 @@ class SyncSessionTest {
         graph.session.fetch()
         advanceUntilIdle()
         assertNotNull(graph.sync, "synced")
-        graph.session.connection!!.start()
+        // Like AppGraph.runWhileVisible: whatever connection is ready gets started.
+        appScope().launch { graph.session.state.collect { (it as? SessionState.Ready)?.connection?.start() } }
         advanceUntilIdle()
         return graph
     }
@@ -260,6 +261,40 @@ class SyncSessionTest {
         advanceUntilIdle()
         assertEquals(listOf(100, 200), graph.session.local.api.volumes())
         assertTrue(assertIs<Problem.Server>(graph.sync!!.engine.state.value.problem).dataReplaced, "the question is open again")
+    }
+
+    @Test
+    fun `the sync goes on by itself after the data was replaced, given up or refused`() = runTest {
+        server.web.drink(100)
+        val graph = synced()
+        val engine = graph.sync!!.engine
+
+        suspend fun goesOn(volume: Int) {
+            // Fails once, and is tried again without anyone asking.
+            api.down = Problem.Unreachable
+            graph.session.local.api.drink(volume)
+            advanceTimeBy(5_000)
+            assertEquals(Problem.Unreachable, engine.state.value.problem)
+            api.down = null
+            advanceTimeBy(300_000)
+            assertTrue(volume in server.web.volumes(), "$volume")
+            assertNull(engine.state.value.problem)
+        }
+
+        graph.session.fetchAgain()
+        runCurrent()
+        graph.session.cancelFetch()
+        goesOn(1)
+        assertIs<Problem.Local>(graph.session.undoRestore(), "there is no previous state yet")
+        goesOn(2)
+        graph.session.fetchAgain()
+        graph.session.fetch()
+        advanceUntilIdle()
+        goesOn(3)
+        assertNull(graph.session.undoRestore())
+        advanceUntilIdle()
+        goesOn(4)
+        assertEquals(server.web.volumes(), graph.session.local.api.volumes())
     }
 
     @Test
