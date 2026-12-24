@@ -47,7 +47,7 @@ class LocalApiTest {
         val api = LocalApi(db)
         val committed = async(start = CoroutineStart.UNDISPATCHED) { db.committed.first() }
         val food = api.create(Endpoints.foods, FoodInput(name = "Reis"))
-        assertEquals(setOf("food_items"), committed.await())
+        assertEquals(Commit(setOf("food_items"), bySync = false), committed.await())
         val sources = db.read { sql -> sql.query("SELECT source FROM change_log WHERE rowId = ?", food.id) { it.getString(1) } }
         assertEquals(listOf(WriteContext.LOCAL), sources)
     }

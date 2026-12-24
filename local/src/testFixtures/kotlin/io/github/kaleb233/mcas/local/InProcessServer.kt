@@ -1,0 +1,126 @@
+package io.github.kaleb233.mcas.local
+
+import androidx.sqlite.SQLiteDriver
+import com.mcas.core.api.API_REVISION
+import com.mcas.core.api.API_VERSION
+import com.mcas.core.api.ApiException
+import com.mcas.core.api.Endpoint
+import com.mcas.core.api.Endpoints
+import com.mcas.core.api.ErrorCodes
+import com.mcas.core.api.InfoDto
+import com.mcas.core.api.SyncPushInput
+import com.mcas.core.service.DayService
+import com.mcas.core.service.EntryService
+import com.mcas.core.service.Operations
+import com.mcas.core.service.Params
+import com.mcas.core.service.ProfileService
+import com.mcas.core.service.VitalService
+import com.mcas.core.service.WriteContext
+import com.mcas.core.store.RowStore
+import com.mcas.core.sync.SyncService
+import io.github.kaleb233.mcas.client.Answer
+import io.github.kaleb233.mcas.client.LiveEvent
+import io.github.kaleb233.mcas.client.McasApi
+import io.github.kaleb233.mcas.client.McasException
+import io.github.kaleb233.mcas.client.Problem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import java.io.File
+import java.time.ZoneId
+import kotlin.test.assertIs
+
+/**
+ * A server in the same process: core's half of the sync and its operations on a database of their own in [dir]. The
+ * calls of a phone go through [api], where a test can lose them; [web] reads and writes like the web app.
+ */
+class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> Long, private val zone: ZoneId) : AutoCloseable {
+    private val files = LocalStore(dir, driver, clock)
+    private val database = files.create()
+    private val store = RowStore(clock)
+    private val entries = EntryService(database, store)
+    private val operations =
+        Operations(entries, DayService(database, store, zone) { false }, ProfileService(database, store, zone), VitalService(database, store, entries, zone), clock, zone)
+    private var epoch = 1
+    private val sync = SyncService(database, store, entries, operations) { "epoch-$epoch" }
+
+    /** What `GET /api/info` says; a test may let the server be older. */
+    var revision = API_REVISION
+
+    val web: McasApi = object : McasApi {
+        override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> =
+            Answer(answer(WriteContext(), endpoint, input, path, query))
+
+        override fun events(): Flow<LiveEvent> = MutableSharedFlow()
+    }
+
+    fun api(device: String = "device-1") = DeviceApi("device:$device")
+
+    /** A copy of everything as it is now, for [restore]. */
+    fun backup(): ByteArray {
+        val copy = files.backupCopy(database)
+        return copy.readBytes().also { files.discardCopy(copy) }
+    }
+
+    /** Puts a backup back: what was written since is gone, and the phones see other data than before. */
+    fun restore(backup: ByteArray) {
+        files.restore(database, assertIs<LocalStore.RestoreCheck.Ready>(files.prepareRestore(backup.inputStream())).prepared)
+        epoch++
+    }
+
+    override fun close() = database.close()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <I, O> answer(context: WriteContext, endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>): O {
+        val params = object : Params {
+            override fun path(name: String): String = path.getValue(name)
+
+            override fun query(name: String): String? = query[name]
+        }
+        return try {
+            WriteContext.within(context) {
+                when (endpoint) {
+                    Endpoints.info -> InfoDto("MCAS Tracker Server", "0.0.0", "8", zone.id, false, clock(), 26_214_400, apiVersion = API_VERSION, apiRevision = revision) as O
+                    Endpoints.syncChanges, Endpoints.syncPush -> {
+                        if (revision < API_REVISION) throw ApiException(404, ErrorCodes.NOT_FOUND)
+                        if (endpoint == Endpoints.syncPush) {
+                            sync.push(input as SyncPushInput) as O
+                        } else {
+                            sync.changes(query.getValue("since")!!.toLong(), query["mark"], query.getValue("tables")!!.split(','), pageSize) as O
+                        }
+                    }
+                    Endpoints.unpair -> Unit as O
+                    else -> operations.handle(endpoint, input, params)
+                }
+            }
+        } catch (e: ApiException) {
+            throw McasException(Problem.Server(e.status, e.code, e.message), e)
+        }
+    }
+
+    /** Rows per page of the sync. */
+    var pageSize = SyncService.PAGE
+
+    /** The server as one phone reaches it. [before] and [after] run around every call: one that throws loses it, or its answer. */
+    inner class DeviceApi(private val source: String) : McasApi {
+        val calls = mutableListOf<Endpoint<*, *>>()
+        val live = MutableSharedFlow<LiveEvent>()
+        var before: suspend (Endpoint<*, *>) -> Unit = {}
+        var after: suspend (Endpoint<*, *>) -> Unit = {}
+
+        /** While set, every call fails with this. */
+        var down: Problem? = null
+
+        override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> {
+            calls += endpoint
+            down?.let { throw McasException(it) }
+            before(endpoint)
+            val answer = answer(WriteContext(source, merge = editedAt != null), endpoint, input, path, query)
+            after(endpoint)
+            return Answer(answer)
+        }
+
+        override fun events(): Flow<LiveEvent> = live
+
+        fun callsTo(endpoint: Endpoint<*, *>): Int = calls.count { it === endpoint }
+    }
+}

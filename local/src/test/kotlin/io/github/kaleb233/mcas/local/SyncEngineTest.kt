@@ -1,0 +1,358 @@
+package io.github.kaleb233.mcas.local
+
+import com.mcas.core.api.DrinkDto
+import com.mcas.core.api.DrinkInput
+import com.mcas.core.api.Endpoints
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.MealInput
+import com.mcas.core.store.exec
+import com.mcas.core.sync.SyncAnswer
+import com.mcas.core.sync.SyncQuestion
+import com.mcas.core.sync.SyncSide
+import io.github.kaleb233.mcas.client.LocalReason
+import io.github.kaleb233.mcas.client.McasApi
+import io.github.kaleb233.mcas.client.McasException
+import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.client.create
+import io.github.kaleb233.mcas.client.delete
+import io.github.kaleb233.mcas.client.get
+import io.github.kaleb233.mcas.client.update
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** When the sync runs, what it tells the screens, and how it gets over failures – with a server in the same process. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SyncEngineTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val day = "2026-11-19"
+
+    /** A phone that has loaded the server's data; its app is in use until [close]. */
+    private inner class Phone(test: TestScope, val server: InProcessServer, val database: LocalDatabase, paired: Boolean = true) {
+        val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler) + SupervisorJob())
+        val network = server.api()
+        val engine = SyncEngine(database, network.takeIf { paired }, scope, { test.now() }, Dispatchers.Unconfined, retryMs = listOf(30_000, 60_000))
+        val api = LocalApi(database, { test.now() }, { berlin }, Dispatchers.Unconfined, clash = engine.phone)
+        val state get() = engine.state.value
+
+        fun close() {
+            scope.cancel()
+            database.close()
+        }
+    }
+
+    private fun TestScope.now(): Long = START + testScheduler.currentTime
+
+    private fun syncing(fill: suspend (McasApi) -> Unit = {}, test: suspend TestScope.(Phone) -> Unit) = runTest {
+        InProcessServer(folder.newFolder("server"), driver, { now() }, berlin).use { server ->
+            fill(server.web)
+            val store = LocalStore(folder.newFolder("phone"), driver) { now() }
+            val phone = Phone(this, server, store.adopt(ServerLoad(store, server.api(), { now() }, Dispatchers.Unconfined).load()))
+            try {
+                phone.engine.start()
+                advanceUntilIdle()
+                test(phone)
+            } finally {
+                phone.close()
+            }
+        }
+    }
+
+    private suspend fun McasApi.drinks(): List<DrinkDto> = get(Endpoints.day, path = mapOf("date" to day)).drinks
+
+    private suspend fun McasApi.change(drink: DrinkDto, volume: Int, editedAt: Long = START) = update(
+        Endpoints.drinks, drink.id, DrinkInput(date = drink.date, timestamp = drink.timestamp, volumeMl = volume, comment = drink.comment, baseRev = drink.rev), editedAt,
+    )
+
+    @Test
+    fun `what is saved goes out a second later, several changes together`() = syncing { phone ->
+        val runs = phone.network.callsTo(Endpoints.syncPush)
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        runCurrent()
+        assertEquals(emptyList(), phone.server.web.drinks(), "not yet")
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertEquals(listOf(100, 200), phone.server.web.drinks().map { it.volumeMl }.sorted())
+        assertEquals(runs + 1, phone.network.callsTo(Endpoints.syncPush), "one message")
+        assertEquals(0, phone.state.pending)
+        assertEquals(now() - 1, phone.state.lastSuccess)
+    }
+
+    @Test
+    fun `news of the server arrive and are told apart from what the app wrote`() = syncing { phone ->
+        val commits = mutableListOf<Commit>()
+        phone.scope.launch { phone.database.committed.collect { commits += it } }
+        advanceUntilIdle()
+        phone.server.web.create(Endpoints.drinks, drink(day, 300))
+        phone.engine.soon()
+        advanceUntilIdle()
+        assertEquals(listOf(300), phone.api.drinks().map { it.volumeMl })
+        assertEquals(listOf(Commit(setOf("drink_entries"), bySync = true)), commits)
+        assertEquals(1, phone.network.callsTo(Endpoints.syncChanges) - 1, "taking it over does not start another run")
+    }
+
+    @Test
+    fun `a change during a run is not forgotten`() = syncing { phone ->
+        val gate = CompletableDeferred<Unit>()
+        phone.network.before = { if (it === Endpoints.syncPush) gate.await() }
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertTrue(phone.state.running)
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(phone.state.running)
+        assertEquals(listOf(100, 200), phone.server.web.drinks().map { it.volumeMl }.sorted())
+    }
+
+    @Test
+    fun `without the server everything is kept and sent once it answers again`() = syncing { phone ->
+        phone.network.down = Problem.Unreachable
+        val saved = now()
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        advanceTimeBy(5_000)
+        assertEquals(Problem.Unreachable, phone.state.problem)
+        assertEquals(1 to saved, phone.state.pending to phone.state.pendingSince, "it says what waits, and since when")
+
+        // By itself with growing pauses …
+        val calls = phone.network.callsTo(Endpoints.syncChanges)
+        advanceTimeBy(30_000)
+        assertEquals(calls + 1, phone.network.callsTo(Endpoints.syncChanges))
+        advanceTimeBy(30_000)
+        assertEquals(calls + 1, phone.network.callsTo(Endpoints.syncChanges), "the second pause is longer")
+        advanceTimeBy(30_000)
+        assertEquals(calls + 2, phone.network.callsTo(Endpoints.syncChanges))
+
+        // … or at once when the network is back.
+        phone.network.down = null
+        phone.engine.now()
+        runCurrent()
+        assertNull(phone.state.problem)
+        assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl })
+    }
+
+    @Test
+    fun `leaving the app sends what waits and then stays quiet`() = syncing { phone ->
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        runCurrent()
+        phone.engine.stop()
+        runCurrent()
+        assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl }, "without waiting for the second")
+
+        // Nothing to send: nothing happens.
+        val calls = phone.network.calls.size
+        phone.engine.stop()
+        advanceUntilIdle()
+        assertEquals(calls, phone.network.calls.size)
+
+        // The last attempt fails: no retry while the app is not in use.
+        phone.network.down = Problem.HostNotFound
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        phone.engine.stop()
+        advanceUntilIdle()
+        val failed = phone.network.calls.size
+        advanceTimeBy(3_600_000)
+        assertEquals(failed, phone.network.calls.size)
+        assertEquals(1, phone.state.pending)
+    }
+
+    @Test
+    fun `a lost answer leaves neither a duplicate nor a question`() = syncing { phone ->
+        phone.network.after = { endpoint ->
+            if (endpoint === Endpoints.syncPush) {
+                phone.network.after = {}
+                throw McasException(Problem.ConnectionLost)
+            }
+        }
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertEquals(Problem.ConnectionLost, phone.state.problem)
+        phone.engine.now()
+        runCurrent()
+        assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl })
+        assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
+    }
+
+    @Test
+    fun `the same field changed on both sides is a question, its answer goes out`() = syncing({ it.create(Endpoints.drinks, drink(day, 100)) }) { phone ->
+        phone.server.web.change(phone.server.web.drinks().single(), 200)
+        phone.api.change(phone.api.drinks().single(), 300)
+        advanceUntilIdle()
+        val issue = phone.state.issues.single()
+        assertNull(issue.question)
+        assertEquals(setOf("volumeMl"), issue.fields)
+        assertEquals("web", issue.serverUpdatedBy)
+        assertEquals(300 to 200, phone.api.drinks().single().volumeMl to phone.server.web.drinks().single().volumeMl, "each side keeps its value")
+        assertEquals(0, phone.state.pending, "what waits for an answer does not count as waiting to be sent")
+
+        assertNull(phone.engine.answer(issue.table.name, issue.id, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))))
+        advanceUntilIdle()
+        assertEquals(emptyList(), phone.state.issues)
+        assertEquals(300, phone.server.web.drinks().single().volumeMl)
+    }
+
+    @Test
+    fun `an edit on top of the server's news asks instead of deciding`() = syncing({ it.create(Endpoints.drinks, drink(day, 100)) }) { phone ->
+        // The sheet is open while the server's change arrives, then it is saved.
+        val open = phone.api.drinks().single()
+        phone.server.web.change(phone.server.web.drinks().single(), 200)
+        phone.engine.now()
+        advanceUntilIdle()
+        val answer = phone.api.change(open, 300, editedAt = now())
+        assertEquals(listOf("volumeMl"), answer.conflicts)
+        advanceUntilIdle()
+        assertEquals(setOf("volumeMl"), phone.state.issues.single().fields)
+
+        assertNull(phone.engine.answerAll(SyncSide.SERVER))
+        advanceUntilIdle()
+        assertEquals(200 to 200, phone.api.drinks().single().volumeMl to phone.server.web.drinks().single().volumeMl)
+        assertEquals(emptyList(), phone.state.issues)
+    }
+
+    @Test
+    fun `a replaced server stops the sync until the person joins both`() = syncing({ it.create(Endpoints.drinks, drink(day, 100)) }) { phone ->
+        val backup = phone.server.backup()
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        advanceUntilIdle()
+        phone.server.restore(backup)
+        assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl })
+
+        phone.engine.now()
+        advanceUntilIdle()
+        assertTrue(assertIs<Problem.Server>(phone.state.problem).dataReplaced)
+        val calls = phone.network.calls.size
+        phone.api.create(Endpoints.drinks, drink(day, 300))
+        advanceTimeBy(3_600_000)
+        assertEquals(calls, phone.network.calls.size, "nothing goes on by itself")
+        assertEquals(1, phone.state.pending, "but it is known what waits")
+
+        assertNull(phone.engine.startOver())
+        advanceUntilIdle()
+        assertNull(phone.state.problem)
+        assertEquals(listOf(100, 200, 300), phone.server.web.drinks().map { it.volumeMl }.sorted(), "what the server had lost comes back")
+        assertEquals(emptyList(), phone.state.issues)
+    }
+
+    @Test
+    fun `a revoked pairing and an old server wait for the person`() = syncing { phone ->
+        phone.network.down = Problem.Server(401, "device_revoked")
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        advanceUntilIdle()
+        assertTrue(assertIs<Problem.Server>(phone.state.problem).pairingInvalid)
+        val calls = phone.network.calls.size
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        advanceTimeBy(3_600_000)
+        assertEquals(calls to 2, phone.network.calls.size to phone.state.pending)
+
+        // An older server version was installed again: the reason is its version, not a missing page.
+        phone.network.down = null
+        phone.server.revision = 2
+        phone.engine.start()
+        advanceUntilIdle()
+        assertEquals(Problem.Incompatible(1, 2, "0.0.0", needed = 3), phone.state.problem)
+        phone.server.revision = 3
+        phone.engine.start()
+        advanceUntilIdle()
+        assertNull(phone.state.problem)
+        assertEquals(2, phone.server.web.drinks().size)
+    }
+
+    @Test
+    fun `without a pairing the phone goes on and knows what waits`() = runTest {
+        InProcessServer(folder.newFolder("server"), driver, { now() }, berlin).use { server ->
+            val store = LocalStore(folder.newFolder("phone"), driver) { now() }
+            val phone = Phone(this, server, store.adopt(ServerLoad(store, server.api(), { now() }, Dispatchers.Unconfined).load()), paired = false)
+            phone.engine.start()
+            phone.api.create(Endpoints.drinks, drink(day, 100))
+            advanceUntilIdle()
+            assertEquals(1, phone.state.pending)
+            assertEquals(emptyList(), phone.network.calls)
+            phone.close()
+        }
+    }
+
+    @Test
+    fun `what the server refuses is shown with its reason, the rest goes on`() = syncing { phone ->
+        // A category this server's rules do not know, as if the app were newer.
+        val food = phone.api.create(Endpoints.foods, FoodInput(name = "Nori"))
+        phone.database.write { it.exec("UPDATE food_items SET category = 'ALGAE' WHERE id = ?", food.id) }
+        phone.api.create(Endpoints.drinks, drink(day, 200))
+        advanceUntilIdle()
+        val issue = phone.state.issues.single()
+        assertEquals(SyncQuestion.REJECTED to food.id, issue.question to issue.id)
+        assertEquals("validation", issue.code)
+        assertEquals(listOf(200), phone.server.web.drinks().map { it.volumeMl })
+
+        // Put right, it goes out by itself.
+        phone.api.update(Endpoints.foods, food.id, FoodInput(name = "Nori", category = "OTHER", baseRev = food.rev), now())
+        advanceUntilIdle()
+        assertEquals(emptyList(), phone.state.issues)
+        assertEquals(listOf("Nori"), phone.server.web.get(Endpoints.catalog).foods.map { it.name })
+    }
+
+    @Test
+    fun `deleted here and still used on the server is asked`() = syncing({ web ->
+        val food = web.create(Endpoints.foods, FoodInput(name = "Reis"))
+        web.create(Endpoints.meals, MealInput(date = "2026-11-19", timestamp = START - 86_400_000, foodIds = listOf(food.id)))
+    }) { phone ->
+        phone.network.down = Problem.Unreachable
+        val meal = phone.api.get(Endpoints.day, path = mapOf("date" to day)).meals.single()
+        phone.api.delete(Endpoints.meals, meal.id, meal.rev, now())
+        val food = phone.api.get(Endpoints.catalog).foods.single()
+        phone.api.delete(Endpoints.foods, food.id, food.rev, now())
+        phone.server.web.create(Endpoints.meals, MealInput(date = day, timestamp = START - 500, foodIds = listOf(food.id)))
+        phone.network.down = null
+        phone.engine.now()
+        advanceUntilIdle()
+        assertEquals(SyncQuestion.IN_USE, phone.state.issues.single().question)
+        assertNull(phone.engine.answer("food_items", food.id, SyncAnswer.Archive))
+        advanceUntilIdle()
+        assertFalse(phone.server.web.get(Endpoints.catalog).foods.single().isActive)
+    }
+
+    @Test
+    fun `closing the connection during a run is quiet`() = syncing { phone ->
+        val gate = CompletableDeferred<Unit>()
+        phone.network.before = { gate.await() }
+        phone.engine.now()
+        runCurrent()
+        phone.close()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(phone.state.running, "nobody updates a state nobody watches")
+    }
+
+    @Test
+    fun `a failing database is named as the phone's problem`() = syncing { phone ->
+        phone.server.web.create(Endpoints.drinks, drink(day, 100))
+        phone.database.close()
+        phone.engine.now()
+        advanceTimeBy(1_000)
+        assertEquals(LocalReason.Failed, assertIs<Problem.Local>(phone.state.problem).reason)
+    }
+
+    private companion object {
+        const val START = 1_795_132_800_000L // 2026-11-20T00:00:00Z
+    }
+}

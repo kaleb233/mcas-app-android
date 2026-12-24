@@ -65,10 +65,16 @@ sealed interface Problem {
 
         /** The token no longer works: the device was disconnected in the web app or the data was replaced. */
         val pairingInvalid: Boolean get() = status == 401 && (code == ErrorCodes.DEVICE_REVOKED || code == ErrorCodes.UNAUTHORIZED)
+
+        /**
+         * The sync stopped: the server has other data than the phone last saw, e.g. from a restored backup
+         * (ADR 0022). The person decides how to go on.
+         */
+        val dataReplaced: Boolean get() = status == 409 && code == ErrorCodes.EPOCH_CHANGED
     }
 
-    /** The server speaks another API level or is older than this app needs (ADR 0020). */
-    data class Incompatible(val apiVersion: Int, val apiRevision: Int, val serverVersion: String) : Problem
+    /** The server speaks another API level or is older than this app needs: revision [needed] at least (ADR 0020). */
+    data class Incompatible(val apiVersion: Int, val apiRevision: Int, val serverVersion: String, val needed: Int = Compatibility.MIN_REVISION) : Problem
 
     /** The server has no account yet: set it up in the browser first. */
     data object NeedsSetup : Problem

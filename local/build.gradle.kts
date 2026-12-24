@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.android.lint)
     `java-library`
+    `java-test-fixtures`
 }
 
 // The phone's own database (standalone mode, ADR 0021) as plain Kotlin/JVM like :client: its tests run on the JVM
@@ -24,6 +25,9 @@ dependencies {
     api(project(":client"))
     // Only the driver interfaces: they are the same on Android and the JVM, the bundled driver itself is not.
     api(libs.androidx.sqlite)
+
+    // A server in the same process for the sync's tests, here and in the app. Without a driver: the app brings its own.
+    testFixturesImplementation(libs.kotlin.test.junit)
 
     testImplementation(libs.androidx.sqlite.bundled)
     testImplementation(testFixtures(project(":client")))

@@ -12,11 +12,17 @@ object Compatibility {
     /** The oldest server revision with everything client mode relies on (protocol in `core`, `critical`). */
     const val MIN_REVISION = 2
 
-    /** Why the server at hand does not fit, or null. */
-    fun problem(info: InfoDto): Problem? = when {
-        info.apiVersion != API_VERSION || info.apiRevision < MIN_REVISION -> Problem.Incompatible(info.apiVersion, info.apiRevision, info.version)
-        info.needsSetup -> Problem.NeedsSetup
-        else -> null
+    /** The server revision that brought the sync (ADR 0022). */
+    const val SYNC_REVISION = 3
+
+    /** Why the server at hand does not fit, or null; with [sync] it also has to sync with a phone's own database. */
+    fun problem(info: InfoDto, sync: Boolean = false): Problem? {
+        val needed = if (sync) SYNC_REVISION else MIN_REVISION
+        return when {
+            info.apiVersion != API_VERSION || info.apiRevision < needed -> Problem.Incompatible(info.apiVersion, info.apiRevision, info.version, needed)
+            info.needsSetup -> Problem.NeedsSetup
+            else -> null
+        }
     }
 }
 
@@ -28,11 +34,12 @@ data class Paired(val address: ServerAddress, val trust: TrustMode, val deviceId
  * [check] the address, then [pair] with the one-time code. Both use a client without token.
  */
 class Pairing(private val connect: (ServerAddress, TrustMode) -> McasApi = { address, trust -> RemoteApi(address, null, trust) }) {
-    suspend fun check(address: ServerAddress, trust: TrustMode): InfoDto {
+    /** With [sync], the server also has to be one that syncs. */
+    suspend fun check(address: ServerAddress, trust: TrustMode, sync: Boolean = false): InfoDto {
         val api = connect(address, trust)
         try {
             val info = api.get(Endpoints.info)
-            Compatibility.problem(info)?.let { throw McasException(it) }
+            Compatibility.problem(info, sync)?.let { throw McasException(it) }
             return info
         } finally {
             (api as? AutoCloseable)?.close()
