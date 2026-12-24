@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalResources
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.mcas.core.sync.SyncSide
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
@@ -35,6 +36,7 @@ import io.github.kaleb233.mcas.ui.screens.DataScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
+import io.github.kaleb233.mcas.ui.screens.LoadScreen
 import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
@@ -43,8 +45,12 @@ import io.github.kaleb233.mcas.ui.screens.ProfileActions
 import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
+import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
+import io.github.kaleb233.mcas.ui.screens.SettleScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
 import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
+import io.github.kaleb233.mcas.ui.screens.SyncScreen
+import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
 import org.junit.Test
@@ -311,6 +317,96 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun emergencyCardStandaloneFull() = full("emergency_card_standalone", 1300) { samples ->
         AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.card(standalone = true), zone = Samples.ZONE) }
     }
+
+    // ---- With sync (phase 3e) ---------------------------------------------------------------------
+
+    @Test fun pairingConfirmSync() = shot("pairing_confirm_sync", long = true) { samples, scroll -> PairScreen(samples.pair(confirm = true, sync = true), scroll = scroll) }
+
+    @Test fun syncStart() = shot("sync_start", long = true) { _, scroll -> AppScaffold(Destination.More, {}) { SyncStartScreen(scroll = scroll) } }
+
+    @Test fun syncLoad() = shot("sync_load") { samples, scroll -> LoadScreen(samples.load(), scroll = scroll) }
+
+    @Test fun syncLoadProblem() = shot("sync_load_problem", long = true) { samples, scroll ->
+        LoadScreen(samples.load(problem = Problem.ConnectionLost, replaces = true), scroll = scroll)
+    }
+
+    @Test fun moreSync() = shot("more_sync", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreSync(), scroll = scroll, appVersion = "0.1.2", zone = Samples.ZONE) }
+    }
+
+    @Test fun moreSyncQuestions() = shot("more_sync_questions") { samples, scroll ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreSync(Samples.Sync.Questions), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Composable
+    private fun Sync(samples: Samples, kind: Samples.Sync, scroll: ScrollState = rememberScrollState(), leaveProblem: Problem? = null) =
+        AppScaffold(Destination.More, {}) { SyncScreen(samples.syncPage(kind, leaveProblem), now = samples.now, scroll = scroll, zone = Samples.ZONE) }
+
+    @Test fun sync() = shot("sync", long = true) { samples, scroll -> Sync(samples, Samples.Sync.Ok, scroll) }
+
+    @Test fun syncReplaced() = shot("sync_replaced", long = true) { samples, scroll -> Sync(samples, Samples.Sync.Replaced, scroll) }
+
+    @Test fun syncQuestionsFull() = full("sync_questions", 1050) { samples -> Sync(samples, Samples.Sync.Questions) }
+
+    @Test fun syncWaitingFull() = full("sync_waiting", 1150) { samples -> Sync(samples, Samples.Sync.Waiting) }
+
+    @Test fun syncUnpairedFull() = full("sync_unpaired", 800) { samples -> Sync(samples, Samples.Sync.Unpaired) }
+
+    @Test fun syncLeaveProblemFull() = full("sync_leave_problem", 1150) { samples -> Sync(samples, Samples.Sync.Ok, leaveProblem = Problem.Unreachable) }
+
+    @Test fun settle() = shot("settle", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { SettleScreen(samples.settle(), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun settleAllFull() = full("settle_all", 950) { samples ->
+        AppScaffold(Destination.More, {}) { SettleScreen(samples.settle(confirming = SyncSide.SERVER), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleFields() = shot("settle_fields", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) {
+            SettleItemScreen(samples.settleItem(samples.issueFields, mapOf("volumeMl" to SyncSide.PHONE)), scroll = scroll, zone = Samples.ZONE)
+        }
+    }
+
+    @Test fun settleDeleted() = shot("settle_deleted", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueDeleted), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun settleChangedFull() = full("settle_changed", 860) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueFields).copy(changed = true), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleInUseFull() = full("settle_in_use", 850) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueInUse), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleRejectedFull() = full("settle_rejected", 700) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueRejected), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleEmptyFull() = full("settle_empty", 500) { samples ->
+        AppScaffold(Destination.More, {}) { SettleScreen(samples.settle().copy(issues = emptyList()), zone = Samples.ZONE) }
+    }
+
+    @Test fun todaySyncQuestions() = shot("today_sync_questions") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Questions), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun todaySyncWaiting() = shot("today_sync_waiting") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Waiting), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun todaySyncUnpairedFull() = full("today_sync_unpaired", 640) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Unpaired), zone = Samples.ZONE) }
+    }
+
+    @Test fun todaySyncReplacedFull() = full("today_sync_replaced", 640) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Replaced), zone = Samples.ZONE) }
+    }
+
+    @Test fun dataSyncFull() = full("data_sync", 1250) { samples -> DataScreen(samples.data(synced = true), zone = Samples.ZONE) }
+
+    @Test fun unavailableSyncFull() = full("unavailable_sync", 950) { samples -> UnavailableScreen(samples.unavailable(synced = true), zone = Samples.ZONE) }
 
     @Test fun catalogColors() = catalog("colors", 900) { CatalogColors() }
 
