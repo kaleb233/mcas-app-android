@@ -136,7 +136,7 @@ data class DataActions(
     val deleteAll: () -> Unit = {},
 )
 
-/** "Data on this phone" (standalone mode): backups by hand and daily, restoring, and leaving the mode. */
+/** "Data on this phone": backups by hand and daily; in standalone mode also restoring and leaving the mode. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DataScreen(
@@ -198,7 +198,7 @@ fun DataScreen(
             }
             McasCard {
                 CardTitle(stringResource(R.string.standalone_restore))
-                Text(stringResource(R.string.restore_text), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(if (state.synced) R.string.restore_sync_text else R.string.restore_text), style = MaterialTheme.typography.bodyMedium)
                 state.problem?.let { problem ->
                     val text = problemText(problem, res)
                     Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
@@ -212,14 +212,16 @@ fun DataScreen(
                         state.restore, zone, stringResource(R.string.action_restore), actions.restore, actions.cancelRestore, actions.chooseBackup,
                         note = stringResource(R.string.backup_replaces),
                     )
-                    else -> OutlineButton(stringResource(R.string.action_choose_backup), actions.chooseBackup, icon = TablerIcons.DatabaseImport)
+                    !state.synced -> OutlineButton(stringResource(R.string.action_choose_backup), actions.chooseBackup, icon = TablerIcons.DatabaseImport)
                 }
                 if (state.hasPrevious && !state.restoring && state.restore == null) {
                     OutlineButton(stringResource(R.string.action_undo_restore), actions.undo, icon = TablerIcons.History)
-                    Hint(stringResource(R.string.undo_restore_text))
+                    Hint(stringResource(if (state.synced) R.string.undo_load_text else R.string.undo_restore_text))
                 }
             }
             Notice(stringResource(R.string.backup_unencrypted_title), Tone.Yellow, TablerIcons.Lock, text = stringResource(R.string.backup_unencrypted_text))
+            // With sync, the page "Sync" has the ways to end it.
+            if (state.synced) return@Column
             McasCard {
                 CardTitle(stringResource(R.string.leave_title))
                 Text(stringResource(R.string.leave_text), style = MaterialTheme.typography.bodyMedium)
@@ -244,9 +246,11 @@ data class UnavailableActions(
     val cancelRestore: () -> Unit = {},
     val saveFile: () -> Unit = {},
     val delete: () -> Unit = {},
+    /** A synced phone: load everything from the server again. */
+    val fetchAgain: () -> Unit = {},
 )
 
-/** Standalone mode's data cannot be opened: what happened, and what the person can do – nothing happens by itself. */
+/** The data on this phone cannot be opened: what happened, and what the person can do – nothing happens by itself. */
 @Composable
 fun UnavailableScreen(
     state: UnavailableState,
@@ -270,21 +274,29 @@ fun UnavailableScreen(
             } else {
                 OutlineButton(stringResource(R.string.action_retry), actions.retry, icon = TablerIcons.Refresh)
             }
-            McasCard {
-                CardTitle(stringResource(R.string.standalone_restore))
-                Text(stringResource(R.string.unavailable_restore_text), style = MaterialTheme.typography.bodyMedium)
-                state.startProblem?.let { problem ->
-                    val problemText = problemText(problem, res)
-                    Notice(problemText.title, Tone.Red, TablerIcons.AlertCircle, text = problemText.text)
+            if (state.synced) {
+                McasCard {
+                    CardTitle(stringResource(R.string.unavailable_load_title))
+                    Text(stringResource(R.string.unavailable_load_text), style = MaterialTheme.typography.bodyMedium)
+                    PrimaryButton(stringResource(R.string.unavailable_load_title), actions.fetchAgain, icon = TablerIcons.DatabaseImport)
                 }
-                when {
-                    state.starting -> Hint(stringResource(R.string.backup_restoring))
-                    state.checking -> Hint(stringResource(R.string.backup_checking))
-                    state.restore != null -> RestoreCard(
-                        state.restore, zone, stringResource(R.string.action_restore), actions.start, actions.cancelRestore, actions.chooseBackup,
-                        note = stringResource(R.string.backup_replaces_damaged),
-                    )
-                    else -> OutlineButton(stringResource(R.string.action_choose_backup), actions.chooseBackup, icon = TablerIcons.DatabaseImport)
+            } else {
+                McasCard {
+                    CardTitle(stringResource(R.string.standalone_restore))
+                    Text(stringResource(R.string.unavailable_restore_text), style = MaterialTheme.typography.bodyMedium)
+                    state.startProblem?.let { problem ->
+                        val problemText = problemText(problem, res)
+                        Notice(problemText.title, Tone.Red, TablerIcons.AlertCircle, text = problemText.text)
+                    }
+                    when {
+                        state.starting -> Hint(stringResource(R.string.backup_restoring))
+                        state.checking -> Hint(stringResource(R.string.backup_checking))
+                        state.restore != null -> RestoreCard(
+                            state.restore, zone, stringResource(R.string.action_restore), actions.start, actions.cancelRestore, actions.chooseBackup,
+                            note = stringResource(R.string.backup_replaces_damaged),
+                        )
+                        else -> OutlineButton(stringResource(R.string.action_choose_backup), actions.chooseBackup, icon = TablerIcons.DatabaseImport)
+                    }
                 }
             }
             McasCard {
@@ -299,13 +311,18 @@ fun UnavailableScreen(
                 state.saveProblem?.let { problem -> Notice(problemText(problem, res).title, Tone.Red, TablerIcons.AlertCircle) }
             }
             McasCard {
-                CardTitle(stringResource(R.string.unavailable_restart_title))
-                Text(stringResource(R.string.unavailable_restart_text), style = MaterialTheme.typography.bodyMedium)
+                CardTitle(stringResource(if (state.synced) R.string.sync_online_only else R.string.unavailable_restart_title))
+                Text(stringResource(if (state.synced) R.string.sync_online_only_text else R.string.unavailable_restart_text), style = MaterialTheme.typography.bodyMedium)
                 state.deleteProblem?.let { problem ->
                     Notice(stringResource(R.string.leave_failed), Tone.Red, TablerIcons.AlertCircle, text = problemText(problem, res).title)
                 }
                 if (!state.deleting) {
-                    ConfirmDeleteButton(stringResource(R.string.action_delete_restart), stringResource(R.string.action_delete_restart_confirm), actions.delete, icon = TablerIcons.Trash)
+                    ConfirmDeleteButton(
+                        stringResource(if (state.synced) R.string.sync_online_only_action else R.string.action_delete_restart),
+                        stringResource(if (state.synced) R.string.sync_online_only_confirm else R.string.action_delete_restart_confirm),
+                        actions.delete,
+                        icon = TablerIcons.Trash,
+                    )
                 }
             }
         }

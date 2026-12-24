@@ -82,6 +82,9 @@ class LocalDatabase internal constructor(private val driver: SQLiteDriver, val f
         }
     }
 
+    /** Runs [block], which may use several transactions, without anyone else reading or writing in between. */
+    internal fun <T> alone(block: () -> T): T = lock.withLock(block)
+
     /** Statements outside a transaction, e.g. the schema runner, which starts one per script itself. */
     internal fun <T> withConnection(block: (Sql) -> T): T = lock.withLock { block(SqliteSql(current())) }
 

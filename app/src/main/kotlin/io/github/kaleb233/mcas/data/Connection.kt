@@ -1,26 +1,19 @@
 package io.github.kaleb233.mcas.data
 
 import com.mcas.core.api.CatalogDto
-import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
-import com.mcas.core.api.InfoDto
-import io.github.kaleb233.mcas.client.Answer
-import io.github.kaleb233.mcas.client.LiveConnection
 import io.github.kaleb233.mcas.client.LiveEvent
-import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.McasApi
-import io.github.kaleb233.mcas.client.McasException
-import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.local.LocalApi
 import io.github.kaleb233.mcas.local.LocalDatabase
+import io.github.kaleb233.mcas.local.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,7 +22,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.ZoneId
-import kotlin.math.abs
 
 /** What the visible screens reload after a change somewhere else. */
 sealed interface Update {
@@ -40,21 +32,16 @@ sealed interface Update {
     data class Tables(val tables: Set<String>) : Update
 }
 
-/** How this phone's clock and zone relate to the server's – entries carry phone times. */
-data class ServerStatus(val info: InfoDto, val clockSkewMs: Long, val phoneZone: String) {
-    /** The server refuses rows dated more than five minutes ahead; warn early. */
-    val clockOff: Boolean get() = abs(clockSkewMs) > 2 * 60_000
-
-    val zoneDiffers: Boolean get() = info.timeZone != phoneZone
-}
-
 /**
  * Where the data lives while the app runs (ADR 0016): the paired server ([RemoteConnection]) or the phone's own
- * database in standalone mode ([LocalConnection]). Both answer the same [api] and keep the catalogue (names of foods,
- * tags, …) at hand.
+ * database ([LocalConnection]), alone or in step with a server. Both answer the same [api] and keep the catalogue
+ * (names of foods, tags, …) at hand.
  */
 sealed class Connection(protected val scope: CoroutineScope) {
     abstract val api: McasApi
+
+    /** The paired server; null in standalone mode, and as long as a synced phone has lost its pairing. */
+    abstract val server: ServerLink?
 
     private val _catalog = MutableStateFlow<CatalogDto?>(null)
     val catalog: StateFlow<CatalogDto?> = _catalog.asStateFlow()
@@ -92,7 +79,13 @@ sealed class Connection(protected val scope: CoroutineScope) {
         _catalog.value?.let { _catalog.value = change(it) }
     }
 
-    /** "Try again" on a screen: reconnects at once where there is something to reconnect. */
+    /** The app is visible: only then it talks to the server by itself (battery, privacy). */
+    abstract fun start()
+
+    /** The app was left. */
+    abstract fun stop()
+
+    /** "Try again" on a screen, or the network is back: reconnects at once where there is something to reconnect. */
     abstract fun retry()
 
     open fun close() {
@@ -108,32 +101,16 @@ sealed class Connection(protected val scope: CoroutineScope) {
     }
 }
 
-/**
- * The paired server: the API (whose failures are watched for a revoked pairing), the live connection, the server's
- * status and what changed elsewhere.
- */
-class RemoteConnection(
-    val pairing: StoredPairing,
-    private val remote: McasApi,
-    scope: CoroutineScope,
-    private val clock: () -> Long,
-    private val phoneZone: () -> ZoneId,
-    private val onPairingInvalid: (Problem.Server) -> Unit,
-) : Connection(scope) {
-    override val api: McasApi = WatchedApi(remote) { problem -> if (problem is Problem.Server && problem.pairingInvalid) onPairingInvalid(problem) }
-    private val ownSource = "device:${pairing.deviceId}"
-
-    val live = LiveConnection(remote, scope)
-    val liveState: StateFlow<LiveState> get() = live.state
-
-    private val _status = MutableStateFlow<ServerStatus?>(null)
-    val status: StateFlow<ServerStatus?> = _status.asStateFlow()
+/** Client mode: every call goes to the paired server, its live events say what changed elsewhere. */
+class RemoteConnection(override val server: ServerLink, scope: CoroutineScope) : Connection(scope) {
+    override val api: McasApi get() = server.api
+    val pairing: StoredPairing get() = server.pairing
 
     private var lastRev: Long? = null
 
     init {
         scope.launch {
-            live.events.collect { event ->
+            server.live.events.collect { event ->
                 when (event) {
                     is LiveEvent.Ready -> {
                         val before = lastRev
@@ -142,12 +119,11 @@ class RemoteConnection(
                             changed(Update.All)
                             refreshCatalog()
                         }
-                        if (before == null) refreshStatus()
+                        if (before == null) server.refreshStatus()
                     }
                     is LiveEvent.Change -> {
                         lastRev = maxOf(lastRev ?: 0, event.rev)
-                        // The app's own writes are no news to its screens.
-                        if (event.sources.any { it != ownSource }) changed(Update.Tables(event.tables.toSet()))
+                        if (server.isNews(event)) changed(Update.Tables(event.tables.toSet()))
                         if (event.tables.any { it in CATALOG_TABLES }) refreshCatalog()
                     }
                     LiveEvent.Reset -> {
@@ -159,31 +135,25 @@ class RemoteConnection(
         }
     }
 
-    /** Server version, zone and the clock difference (round trip halved). */
-    fun refreshStatus() {
-        scope.launch {
-            runCatching {
-                val sent = clock()
-                val info = api.get(Endpoints.info)
-                val received = clock()
-                _status.value = ServerStatus(info, info.serverTime - (sent + received) / 2, phoneZone().id)
-            }
-        }
-    }
+    override fun start() = server.live.start()
 
-    override fun retry() = live.retryNow()
+    override fun stop() = server.live.stop()
+
+    override fun retry() = server.live.retryNow()
 
     override fun close() {
-        live.stop()
         super.close()
-        (remote as? AutoCloseable)?.close()
+        server.close()
     }
 }
 
+/** The sync of the phone's database (ADR 0022): [engine] runs it over [link], which is null while the pairing is lost. */
+class Sync(val link: ServerLink?, val engine: SyncEngine)
+
 /**
- * Standalone mode (ADR 0021): the phone's own database, answered by [LocalApi] in the phone's time zone. Nobody else
- * writes, so nothing arrives from elsewhere; the catalogue follows the app's own changes, and a restored backup
- * reloads everything ([reloaded]).
+ * The phone's own database (ADR 0021), answered by [LocalApi] in the phone's time zone. In standalone mode nobody else
+ * writes. With [sync], the engine keeps it in step with the server: every screen still reads and writes here and
+ * reloads what the sync brings; an edit that meets a change of the server becomes a question.
  */
 class LocalConnection(
     val database: LocalDatabase,
@@ -191,40 +161,63 @@ class LocalConnection(
     clock: () -> Long,
     zone: () -> ZoneId,
     io: CoroutineDispatcher,
+    /** Null in standalone mode. */
+    val sync: Sync? = null,
 ) : Connection(scope) {
-    override val api: McasApi = LocalApi(database, clock, zone, io)
+    override val api: McasApi = LocalApi(database, clock, zone, io, clash = sync?.engine?.phone)
+    override val server: ServerLink? get() = sync?.link
 
     init {
         scope.launch {
-            database.committed.collect { tables -> if (tables.any { it in CATALOG_TABLES }) refreshCatalog() }
+            database.committed.collect { commit ->
+                // The app's own writes are no news to its screens.
+                if (commit.bySync) changed(Update.Tables(commit.tables))
+                if (commit.tables.any { it in CATALOG_TABLES }) refreshCatalog()
+            }
+        }
+        sync?.link?.let { link ->
+            scope.launch {
+                link.live.events.collect { event ->
+                    when (event) {
+                        is LiveEvent.Ready -> {
+                            if (link.status.value == null) link.refreshStatus()
+                            sync.engine.soon()
+                        }
+                        is LiveEvent.Change -> if (link.isNews(event)) sync.engine.soon()
+                        LiveEvent.Reset -> sync.engine.now()
+                    }
+                }
+            }
         }
     }
 
-    /** The data was replaced (a backup restored, or the state before it brought back). */
+    /** The data was replaced (a backup restored, the state before it brought back, or the server's data loaded again). */
     fun reloaded() {
         changed(Update.All)
         refreshCatalog()
+        sync?.engine?.now()
     }
 
-    /** Nothing to reconnect: the screens load again by themselves. */
-    override fun retry() = Unit
+    override fun start() {
+        sync?.link?.live?.start()
+        sync?.engine?.start()
+    }
+
+    override fun stop() {
+        sync?.link?.live?.stop()
+        sync?.engine?.stop()
+    }
+
+    /** The screens load by themselves; only the sync has something to reconnect. */
+    override fun retry() {
+        sync?.link?.live?.retryNow()
+        sync?.engine?.retry()
+    }
 
     /** Waits for a statement that is running; call it off the main thread. */
     override fun close() {
         super.close()
+        sync?.link?.close()
         database.close()
     }
-}
-
-/** Passes every failure to [watch] before it reaches the caller. */
-private class WatchedApi(private val api: McasApi, private val watch: (Problem) -> Unit) : McasApi {
-    override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> =
-        try {
-            api.call(endpoint, input, path, query, editedAt)
-        } catch (e: McasException) {
-            watch(e.problem)
-            throw e
-        }
-
-    override fun events(): Flow<LiveEvent> = api.events()
 }

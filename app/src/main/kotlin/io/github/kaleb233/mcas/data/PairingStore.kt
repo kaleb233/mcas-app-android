@@ -30,12 +30,14 @@ data class StoredPairing(
     val serverVersion: String,
     val serverZone: String,
     val pairedAt: Long,
+    /** The person wants the data on this phone, too (ADR 0022): as long as it is not there, it has to be loaded. */
+    val sync: Boolean = false,
 ) {
     val address: ServerAddress get() = ServerAddress.parse(baseUrl) ?: error("stored address unreadable")
 
     companion object {
-        fun of(paired: Paired, deviceName: String, pairedAt: Long) = StoredPairing(
-            paired.address.baseUrl, paired.trust, paired.deviceId, paired.token, deviceName, paired.info.version, paired.info.timeZone, pairedAt,
+        fun of(paired: Paired, deviceName: String, pairedAt: Long, sync: Boolean = false) = StoredPairing(
+            paired.address.baseUrl, paired.trust, paired.deviceId, paired.token, deviceName, paired.info.version, paired.info.timeZone, pairedAt, sync,
         )
     }
 }

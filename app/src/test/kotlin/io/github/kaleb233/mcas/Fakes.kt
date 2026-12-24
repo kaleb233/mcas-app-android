@@ -14,6 +14,7 @@ import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.Pairing
 import io.github.kaleb233.mcas.client.TrustMode
+import io.github.kaleb233.mcas.local.InProcessServer
 import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.Connectivity
@@ -213,6 +214,37 @@ fun standaloneGraph(
         connectivity = FakeConnectivity(online = false),
         pairing = Pairing { _, _ -> error("standalone mode has no server") },
         backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        appScope = scope,
+        clock = clock,
+        zone = { TestData.ZONE },
+        appVersion = "test",
+    )
+}
+
+/** A server for the sync's tests: real SQLite in [dir], in the same process. */
+fun testServer(dir: File, clock: () -> Long = { TestData.NOW }) = InProcessServer(dir, testDriver, clock, TestData.ZONE)
+
+/**
+ * The app with a server it can sync with, reached through [api]; the phone's database is real SQLite in [dir]. What
+ * mode it is in follows from [store] and [dir] once [Session.load] has run.
+ */
+fun syncGraph(
+    dir: File,
+    api: McasApi,
+    scope: CoroutineScope,
+    store: PairingStore = MemoryPairingStore(TestData.PAIRING),
+    clock: () -> Long = { TestData.NOW },
+    backupStore: BackupStore = MemoryBackupStore(),
+    scheduler: BackupScheduler = FakeScheduler(),
+    online: Boolean = true,
+): AppGraph {
+    val session = Session(store, LocalStore(dir, testDriver, clock), scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    return AppGraph(
+        settings = FakeSettings(),
+        session = session,
+        connectivity = FakeConnectivity(online),
+        pairing = Pairing { _, _ -> api },
+        backups = BackupService(session, backupStore, FileDocuments(), scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },

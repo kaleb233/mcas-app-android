@@ -2,10 +2,13 @@ package io.github.kaleb233.mcas.local
 
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.SyncPageDto
+import com.mcas.core.merge.FieldValues
 import com.mcas.core.store.RowStore
 import com.mcas.core.sync.PhoneSync
 import com.mcas.core.sync.SyncAnswer
+import com.mcas.core.sync.SyncContent
 import com.mcas.core.sync.SyncIssue
+import com.mcas.core.sync.SyncQuestion
 import com.mcas.core.sync.SyncSide
 import com.mcas.core.sync.SyncTables
 import com.mcas.core.sync.run
@@ -19,6 +22,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -31,6 +35,8 @@ import kotlinx.coroutines.withContext
 
 /** Where the sync of the phone's database stands. */
 data class SyncState(
+    /** False until the rest was read from the database once. */
+    val known: Boolean = false,
     /** Changes are being exchanged right now. */
     val running: Boolean = false,
     /** When everything was last loaded and sent, apart from what waits for an answer (epoch ms); null if never. */
@@ -43,6 +49,18 @@ data class SyncState(
     /** Why the last run stopped; null once one came through. */
     val problem: Problem? = null,
 )
+
+/** What became of something the person decided. */
+sealed interface Decision {
+    /** Carried out; it goes to the server next. */
+    data object Done : Decision
+
+    /** Not carried out: what they saw has changed in the meantime, so they have to look again. */
+    data object Outdated : Decision
+
+    /** Not carried out: the phone's database failed. */
+    data class Failed(val problem: Problem.Local) : Decision
+}
 
 /**
  * Keeps the phone's database in step with the server while the app is in use (ADR 0022); the rules are core's
@@ -68,7 +86,7 @@ class SyncEngine(
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
-    /** The app is in use: only then a failed run is tried again by itself. */
+    /** The app is in use: only then something runs without the person having changed anything. */
     private var inUse = false
     private var running: Job? = null
     private var again = false
@@ -92,6 +110,20 @@ class SyncEngine(
         inUse = false
         retry?.cancel()
         if (timer?.isActive == true || state.value.pending > 0) now()
+    }
+
+    /** The network is back, or the person asks for a run. Android also tells an app nobody looks at about networks. */
+    fun retry() {
+        if (inUse) now()
+    }
+
+    /** Stops at once, also in the middle of a run, before the data is replaced: a run can end anywhere (ADR 0022). */
+    suspend fun pause() {
+        inUse = false
+        timer?.cancel()
+        retry?.cancel()
+        running?.cancelAndJoin()
+        _state.update { it.copy(running = false) }
     }
 
     /** Runs at once, or once more after the run that is going on; the job ends when that is done. */
@@ -120,24 +152,41 @@ class SyncEngine(
         }
     }
 
-    /** Carries out what the person decided about a row and sends it. */
-    suspend fun answer(table: String, id: String, answer: SyncAnswer): Problem.Local? = decide { phone.answer(table, id, answer) }
+    /**
+     * Carries out what the person decided about the question they [saw] and sends it. A run may be taking over a newer
+     * version from the server at this moment; an answer never counts for something they have not seen.
+     */
+    suspend fun answer(saw: SyncIssue, answer: SyncAnswer): Decision = decide(
+        { phone.issues().any { it.sameAs(saw) } },
+        { phone.answer(saw.table.name, saw.id, answer) },
+    )
 
-    /** Settles every question in favour of [side]; refused rows stay. */
-    suspend fun answerAll(side: SyncSide): Problem.Local? = decide { phone.answerAll(side) }
+    /** Settles every question in favour of [side], if they are still those the person [saw]; refused rows stay. */
+    suspend fun answerAll(saw: List<SyncIssue>, side: SyncSide): Decision = decide({ phone.issues().sameAs(saw) }, { phone.answerAll(side) })
 
     /** The server's data was replaced and the person wants to join it with the phone's: everything is compared anew. */
-    suspend fun startOver(): Problem.Local? = decide { phone.startOver() }
+    suspend fun startOver(): Decision = decide({ true }, { phone.startOver() })
 
-    private suspend fun decide(change: () -> Unit): Problem.Local? = try {
-        withContext(io) { change() }
+    private suspend fun decide(asSeen: () -> Boolean, change: () -> Unit): Decision {
+        val decision = try {
+            withContext(io) {
+                database.alone {
+                    if (asSeen()) {
+                        change()
+                        Decision.Done
+                    } else {
+                        Decision.Outdated
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Decision.Failed(LocalErrors.problemOf(e))
+        }
         refresh()
-        now()
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        LocalErrors.problemOf(e)
+        if (decision == Decision.Done) now()
+        return decision
     }
 
     private suspend fun sync() {
@@ -147,7 +196,7 @@ class SyncEngine(
         val problem = attempt {
             complete = withContext(io) { phone.run(changes = { api.syncChanges(it) }, push = { api.call(Endpoints.syncPush, it).value }) }
         }?.let { explain(api, it) }
-        refresh(problem)
+        refresh { it.copy(running = false, problem = problem) }
         when {
             problem == null -> {
                 failures = 0
@@ -174,16 +223,16 @@ class SyncEngine(
         return tooOld ?: problem
     }
 
-    /** Reads from the database what the screens show. */
-    private suspend fun refresh(problem: Problem? = state.value.problem) {
-        var next = state.value.copy(problem = problem)
+    /** Reads from the database what the screens show, and adds what [also] says about a run that ended. */
+    private suspend fun refresh(also: (SyncState) -> SyncState = { it }) {
+        var read: (SyncState) -> SyncState = { it }
         val failure = attempt {
-            next = withContext(io) {
-                val pending = phone.pending()
-                SyncState(lastSuccess = phone.lastSuccess(), pending = pending.count, pendingSince = pending.since, issues = phone.issues(), problem = problem)
+            read = withContext(io) {
+                val (pending, issues, last) = Triple(phone.pending(), phone.issues(), phone.lastSuccess());
+                { it.copy(known = true, lastSuccess = last, pending = pending.count, pendingSince = pending.since, issues = issues) }
             }
         }
-        _state.value = next.copy(running = false, problem = failure ?: next.problem)
+        _state.update { state -> also(read(state)).let { if (failure == null) it else it.copy(problem = failure) } }
     }
 
     /** Runs [block]; what it failed with, or null. */
@@ -207,6 +256,29 @@ class SyncEngine(
             problem is Problem.Server && (problem.dataReplaced || problem.pairingInvalid) || problem is Problem.Incompatible || problem == Problem.NeedsSetup
     }
 }
+
+/**
+ * Whether this is still the question the person saw as [other]: about the same entry, with the same values to choose
+ * from – or, where it is about the entry as a whole, with the same entry on both sides. A refused entry has nothing to
+ * choose from.
+ */
+fun SyncIssue.sameAs(other: SyncIssue): Boolean {
+    if (table.name != other.table.name || id != other.id || question != other.question || fields != other.fields) return false
+    return when (question) {
+        null -> fields.all { sameValues(other, it) }
+        SyncQuestion.REJECTED -> true
+        else -> phone.sameAs(other.phone) && server.sameAs(other.server)
+    }
+}
+
+/** Whether both sides still have the values for the [group] of fields that they had in [other]. */
+fun SyncIssue.sameValues(other: SyncIssue, group: String): Boolean = table.groups.getValue(group).all { field ->
+    FieldValues.same(phone.fields[field], other.phone.fields[field]) && FieldValues.same(server?.fields?.get(field), other.server?.fields?.get(field))
+}
+
+fun List<SyncIssue>.sameAs(others: List<SyncIssue>): Boolean = size == others.size && zip(others).all { (issue, other) -> issue.sameAs(other) }
+
+private fun SyncContent?.sameAs(other: SyncContent?): Boolean = if (this == null || other == null) this === other else sameAs(other)
 
 /** The page of the server's changes at [position], for the tables this version of the app keeps. */
 internal suspend fun McasApi.syncChanges(position: PhoneSync.Position): SyncPageDto = get(

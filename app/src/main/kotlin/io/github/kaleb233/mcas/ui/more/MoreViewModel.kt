@@ -14,6 +14,7 @@ import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.ThemeChoice
 import io.github.kaleb233.mcas.data.backup.BackupState
+import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,9 +22,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MoreData(
+    /** Client mode: the paired server. */
     val pairing: StoredPairing? = null,
-    /** Standalone mode: the data lives on this phone. */
+    /** Standalone mode: the data is on this phone only. */
     val standalone: Boolean = false,
+    /** The data is on this phone and in step with the server. */
+    val sync: SyncInfo? = null,
     val live: LiveState = LiveState.Off,
     val status: ServerStatus? = null,
     val settings: AppSettings = AppSettings(),
@@ -32,7 +36,7 @@ data class MoreData(
     val disconnectProblem: Problem? = null,
     /** For the number of entries per catalogue. */
     val catalog: CatalogDto? = null,
-    /** Standalone mode's backups: last one, daily or not, last failure. */
+    /** Backups of the data on this phone: last one, daily or not, last failure. */
     val backup: BackupState = BackupState(),
 )
 
@@ -44,15 +48,18 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             graph.session.state.collect { session ->
                 val connection = (session as? SessionState.Ready)?.connection
-                _state.update { it.copy(pairing = (connection as? RemoteConnection)?.pairing, standalone = connection is LocalConnection) }
+                _state.update {
+                    it.copy(pairing = (connection as? RemoteConnection)?.pairing, standalone = connection is LocalConnection && connection.sync == null)
+                }
             }
         }
+        viewModelScope.launch { graph.syncInfo.collect { info -> _state.update { it.copy(sync = info) } } }
         viewModelScope.launch { graph.fromServer(LiveState.Off) { it.liveState }.collect { live -> _state.update { it.copy(live = live) } } }
         viewModelScope.launch { graph.fromServer(null) { it.status }.collect { status -> _state.update { it.copy(status = status) } } }
         viewModelScope.launch { graph.settings.settings.collect { settings -> _state.update { it.copy(settings = settings) } } }
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch { graph.backups.state.collect { backup -> _state.update { it.copy(backup = backup) } } }
-        (graph.session.connection as? RemoteConnection)?.refreshStatus()
+        graph.session.connection?.server?.refreshStatus()
     }
 
     fun setTheme(theme: ThemeChoice) {

@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -73,7 +75,11 @@ import com.mcas.core.PairingLink
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.R
-import io.github.kaleb233.mcas.client.Problem
+import com.mcas.core.sync.SyncIssue
+import io.github.kaleb233.mcas.data.Connection
+import io.github.kaleb233.mcas.data.Fetch
+import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.ui.backup.DataViewModel
 import io.github.kaleb233.mcas.ui.backup.StandaloneSetupViewModel
@@ -98,14 +104,28 @@ import io.github.kaleb233.mcas.ui.more.MoreViewModel
 import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
+import io.github.kaleb233.mcas.ui.screens.LoadActions
+import io.github.kaleb233.mcas.ui.screens.LoadScreen
 import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairActions
 import io.github.kaleb233.mcas.ui.screens.PairScreen
+import io.github.kaleb233.mcas.ui.screens.SettleActions
+import io.github.kaleb233.mcas.ui.screens.SettleItemActions
+import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
+import io.github.kaleb233.mcas.ui.screens.SettleScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
+import io.github.kaleb233.mcas.ui.screens.SyncActions
+import io.github.kaleb233.mcas.ui.screens.SyncScreen
+import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayActions
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import io.github.kaleb233.mcas.ui.setup.PairViewModel
+import io.github.kaleb233.mcas.ui.sync.LoadViewModel
+import io.github.kaleb233.mcas.ui.sync.SettleItemViewModel
+import io.github.kaleb233.mcas.ui.sync.SettleViewModel
+import io.github.kaleb233.mcas.ui.sync.SyncInfo
+import io.github.kaleb233.mcas.ui.sync.SyncViewModel
 import io.github.kaleb233.mcas.ui.today.TodayViewModel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -114,8 +134,9 @@ import java.time.LocalDate
 @Serializable
 object SetupModeRoute
 
+/** Pairing, with address and code from a link; [sync] keeps the data on this phone as well. */
 @Serializable
-data class PairRoute(val url: String? = null, val code: String? = null)
+data class PairRoute(val url: String? = null, val code: String? = null, val sync: Boolean = false)
 
 /** Setting up standalone mode: new or from a backup, then the folder for daily backups. */
 @Serializable
@@ -125,9 +146,27 @@ object StandaloneSetupRoute
 @Serializable
 object UnavailableRoute
 
-/** "Data on this phone": backups, restoring, deleting (standalone mode). */
+/** "Data on this phone": backups, and in standalone mode restoring and deleting. */
 @Serializable
 object DataRoute
+
+/** The server's data is being loaded onto this phone. */
+@Serializable
+object LoadRoute
+
+/** From client mode: keep the data on this phone, too. */
+@Serializable
+object SyncStartRoute
+
+@Serializable
+object SyncRoute
+
+/** The questions of the sync, and one of them. */
+@Serializable
+object SettleRoute
+
+@Serializable
+data class SettleItemRoute(val table: String, val id: String)
 
 @Serializable
 object TodayRoute
@@ -178,8 +217,8 @@ class Platform(
 )
 
 /**
- * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the page for
- * standalone data that cannot be opened.
+ * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the pages for data
+ * that is being loaded onto this phone or cannot be opened.
  */
 @Composable
 fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform) {
@@ -188,30 +227,40 @@ fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platfor
         when (session) {
             SessionState.Loading -> Unit
             SessionState.NotSetUp -> SetupFlow(graph, link, onLinkUsed, platform)
-            is SessionState.Ready -> MainFlow(graph, link, onLinkUsed, platform)
-            is SessionState.Unavailable -> UnavailableFlow(graph, (session as SessionState.Unavailable).problem, onLinkUsed)
+            // Another mode starts at Today again: its pages are not those of the one before.
+            is SessionState.Ready -> key(modeOf((session as SessionState.Ready).connection)) { MainFlow(graph, link, onLinkUsed, platform) }
+            is SessionState.Fetching -> LoadFlow(graph, (session as SessionState.Fetching).fetch, onLinkUsed)
+            is SessionState.Unavailable -> UnavailableFlow(graph, session as SessionState.Unavailable, onLinkUsed)
         }
     }
+}
+
+private fun modeOf(connection: Connection): AppMode = when (connection) {
+    is RemoteConnection -> AppMode.Client
+    is LocalConnection -> if (connection.sync == null) AppMode.Standalone else AppMode.Sync
 }
 
 @Composable
 private fun SetupFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform) {
     val nav = rememberNavController()
+    var mode by rememberSaveable { mutableStateOf(AppMode.Client) }
     LaunchedEffect(link) {
         if (link != null) {
-            nav.navigate(PairRoute(link.serverUrl, link.code))
+            // The camera opens the link while the person is on the pairing page: the mode they chose before counts.
+            nav.navigate(PairRoute(link.serverUrl, link.code, sync = mode == AppMode.Sync))
             onLinkUsed()
         }
     }
     NavHost(nav, startDestination = SetupModeRoute) {
         composable<SetupModeRoute> {
-            var mode by rememberSaveable { mutableStateOf(AppMode.Client) }
             val available by produceState(true) { value = graph.session.standaloneAvailable() }
             SetupModeScreen(
                 mode,
                 standaloneAvailable = available,
                 onSelect = { mode = it },
-                onContinue = { if (mode == AppMode.Standalone && available) nav.navigate(StandaloneSetupRoute) else nav.navigate(PairRoute()) },
+                onContinue = {
+                    if (mode == AppMode.Standalone && available) nav.navigate(StandaloneSetupRoute) else nav.navigate(PairRoute(sync = mode == AppMode.Sync && available))
+                },
             )
         }
         composable<StandaloneSetupRoute> {
@@ -235,29 +284,53 @@ private fun SetupFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Uni
                 ),
             )
         }
-        composable<PairRoute> { entry ->
-            val route = entry.toRoute<PairRoute>()
-            val vm: PairViewModel = viewModel { PairViewModel(graph, createSavedStateHandle(), platform.deviceName) }
+        composable<PairRoute> { entry -> PairPage(graph, entry.toRoute<PairRoute>(), platform, Modifier, onBack = { nav.popBackStack() }) }
+    }
+}
+
+/** The pairing form: when setting up, and again for a synced phone that lost its pairing. */
+@Composable
+private fun PairPage(graph: AppGraph, route: PairRoute, platform: Platform, modifier: Modifier, onBack: () -> Unit, onDone: () -> Unit = {}) {
+    val vm: PairViewModel = viewModel { PairViewModel(graph, createSavedStateHandle(), platform.deviceName, route.sync) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(route) {
+        // A link arrives once; it fills the form and checks the address, the person confirms.
+        if (route.url != null && route.code != null) vm.useLink(PairingLink(route.url, route.code))
+    }
+    LaunchedEffect(state.done) { if (state.done) onDone() }
+    var cameraMissing by remember { mutableStateOf(false) }
+    Column(modifier) {
+        if (cameraMissing) NoticeView(stringResource(R.string.pair_no_camera), Tone.Yellow, TablerIcons.AlertCircle, Modifier.padding(Spacing.md))
+        PairScreen(
+            state,
+            actions = PairActions(
+                edit = vm::edit,
+                openCamera = { cameraMissing = !platform.openCamera() },
+                check = vm::check,
+                pair = vm::pair,
+                back = { if (state.confirm != null) vm.back() else onBack() },
+                change = vm::back,
+            ),
+        )
+    }
+}
+
+/** The server's data on its way to this phone; the app goes on as before once it is here or the person gives up. */
+@Composable
+private fun LoadFlow(graph: AppGraph, fetch: Fetch, onLinkUsed: () -> Unit) {
+    LaunchedEffect(Unit) { onLinkUsed() }
+    val nav = rememberNavController()
+    NavHost(nav, startDestination = LoadRoute) {
+        composable<LoadRoute> {
+            val vm: LoadViewModel = viewModel { LoadViewModel(graph, fetch) }
             val state by vm.state.collectAsStateWithLifecycle()
-            LaunchedEffect(route) {
-                // A link arrives once; it fills the form and checks the address, the person confirms.
-                if (route.url != null && route.code != null) vm.useLink(PairingLink(route.url, route.code))
+            // Loads while the page is visible, and goes on by itself when the person comes back to it.
+            LifecycleStartEffect(Unit) {
+                vm.load()
+                onStopOrDispose {}
             }
-            var cameraMissing by remember { mutableStateOf(false) }
-            Column {
-                if (cameraMissing) NoticeView(stringResource(R.string.pair_no_camera), Tone.Yellow, TablerIcons.AlertCircle, Modifier.padding(Spacing.md))
-                PairScreen(
-                    state,
-                    actions = PairActions(
-                        edit = vm::edit,
-                        openCamera = { cameraMissing = !platform.openCamera() },
-                        check = vm::check,
-                        pair = vm::pair,
-                        back = { if (state.confirm != null) vm.back() else nav.popBackStack() },
-                        change = vm::back,
-                    ),
-                )
-            }
+            BackHandler(onBack = vm::cancel)
+            LoadScreen(state, Modifier.navigationBarsPadding(), actions = LoadActions(retry = vm::load, cancel = vm::cancel))
         }
     }
 }
@@ -271,10 +344,12 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         graph.notices.collect { notice ->
+            // With sync, a conflict is not decided yet: it waits as a question.
+            val synced = graph.sync != null
             val text = when (notice) {
-                is Notice.Saved -> conflictText(res, R.string.notice_saved, notice.conflicts)
-                is Notice.Deleted -> conflictText(res, R.string.notice_deleted, notice.conflicts)
-                is Notice.ProfileSaved -> conflictText(res, R.string.profile_saved, notice.conflicts, ::profileConflictLabel)
+                is Notice.Saved -> conflictText(res, R.string.notice_saved, notice.conflicts, synced)
+                is Notice.Deleted -> conflictText(res, R.string.notice_deleted, notice.conflicts, synced)
+                is Notice.ProfileSaved -> conflictText(res, R.string.profile_saved, notice.conflicts, synced, ::profileConflictLabel)
                 Notice.GoneMeanwhile -> res.getString(R.string.error_deleted)
                 is Notice.Failed -> res.getString(R.string.notice_not_saved, problemText(notice.problem, res).title)
             }
@@ -284,8 +359,13 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
     LaunchedEffect(link) {
         if (link != null) {
             onLinkUsed()
-            // Never pairs by itself: in client mode the app is paired already, standalone mode has no server yet.
-            snackbar.showSnackbar(res.getString(if (graph.standalone) R.string.pair_standalone else R.string.pair_already_paired))
+            val sync = graph.sync
+            if (sync != null && SyncInfo(sync.link?.pairing, sync.engine.state.value).unpaired) {
+                nav.navigate(PairRoute(link.serverUrl, link.code))
+            } else {
+                // Never pairs by itself: the app is paired already, standalone mode has no server yet.
+                snackbar.showSnackbar(res.getString(if (graph.standalone) R.string.pair_standalone else R.string.pair_already_paired))
+            }
         }
     }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
@@ -326,6 +406,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openBackups = { nav.navigate(DataRoute) },
+                                openSync = { nav.navigate(SyncRoute) },
+                                openSettle = { nav.navigate(SettleRoute) },
                             ),
                         )
                     }
@@ -404,6 +486,81 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 retryLive = { vm.retryLive() },
                                 openLicenses = { nav.navigate(LicensesRoute) },
                                 openData = { nav.navigate(DataRoute) },
+                                startSync = { nav.navigate(SyncStartRoute) },
+                                openSync = { nav.navigate(SyncRoute) },
+                                openSettle = { nav.navigate(SettleRoute) },
+                            ),
+                        )
+                    }
+                    composable<SyncStartRoute> {
+                        val available by produceState(true) { value = graph.session.standaloneAvailable() }
+                        SyncStartScreen(
+                            available = available,
+                            onBack = { nav.popBackStack() },
+                            onStart = { graph.appScope.launch { graph.session.keepOnPhone() } },
+                        )
+                    }
+                    composable<SyncRoute> {
+                        val vm: SyncViewModel = viewModel { SyncViewModel(graph) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        SyncScreen(
+                            state,
+                            now = graph.clock(),
+                            zone = graph.zone(),
+                            actions = SyncActions(
+                                back = { nav.popBackStack() },
+                                syncNow = vm::syncNow,
+                                settle = { nav.navigate(SettleRoute) },
+                                pairAgain = { nav.navigate(PairRoute()) },
+                                join = vm::join,
+                                takeServer = vm::takeServer,
+                                onlineOnly = vm::onlineOnly,
+                                leaveServer = vm::leaveServer,
+                            ),
+                        )
+                    }
+                    composable<PairRoute> { entry ->
+                        PairPage(graph, entry.toRoute<PairRoute>(), platform, Modifier, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
+                    }
+                    composable<SettleRoute> {
+                        val vm: SettleViewModel = viewModel { SettleViewModel(graph) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        SettleScreen(
+                            state,
+                            zone = graph.zone(),
+                            actions = SettleActions(
+                                back = { nav.popBackStack() },
+                                open = { issue -> nav.navigate(SettleItemRoute(issue.table.name, issue.id)) },
+                                choose = vm::choose,
+                                confirm = vm::confirm,
+                            ),
+                        )
+                    }
+                    composable<SettleItemRoute> { entry ->
+                        val route = entry.toRoute<SettleItemRoute>()
+                        val vm: SettleItemViewModel = viewModel { SettleItemViewModel(graph, route.table, route.id) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        // The Today tab's view model: a refused check-in is put right on its day.
+                        val todayEntry = remember(entry) { nav.getBackStackEntry<TodayRoute>() }
+                        val today: TodayViewModel = viewModel(todayEntry) { TodayViewModel(graph, createSavedStateHandle()) }
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack<SettleItemRoute>(inclusive = true) }
+                        SettleItemScreen(
+                            state,
+                            zone = graph.zone(),
+                            actions = SettleItemActions(
+                                back = { nav.popBackStack() },
+                                choose = vm::choose,
+                                apply = vm::apply,
+                                answer = vm::answer,
+                                edit = { issue ->
+                                    val sheet = sheetOf(issue)
+                                    if (sheet != null) {
+                                        nav.navigate(sheet)
+                                    } else {
+                                        today.setDate(LocalDate.parse(issue.phone.fields.getValue("date") as String))
+                                        navigateTo(nav, Destination.Today)
+                                    }
+                                },
                             ),
                         )
                     }
@@ -530,15 +687,15 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
     }
 }
 
-/** Standalone mode's data cannot be opened: the person decides what happens (never deleted by itself). */
+/** The data on this phone cannot be opened: the person decides what happens (never deleted by itself). */
 @Composable
-private fun UnavailableFlow(graph: AppGraph, problem: Problem.Local, onLinkUsed: () -> Unit) {
+private fun UnavailableFlow(graph: AppGraph, unavailable: SessionState.Unavailable, onLinkUsed: () -> Unit) {
     // A pairing link has nothing to do here; it is not kept for later either.
     LaunchedEffect(Unit) { onLinkUsed() }
     val nav = rememberNavController()
     NavHost(nav, startDestination = UnavailableRoute) {
         composable<UnavailableRoute> {
-            val vm: UnavailableViewModel = viewModel { UnavailableViewModel(graph, problem) }
+            val vm: UnavailableViewModel = viewModel { UnavailableViewModel(graph, unavailable.problem, synced = unavailable.pairing != null) }
             val state by vm.state.collectAsStateWithLifecycle()
             val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.check(it.toString()) } }
             val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_TYPE)) { uri -> uri?.let { vm.saveFile(it.toString()) } }
@@ -553,6 +710,7 @@ private fun UnavailableFlow(graph: AppGraph, problem: Problem.Local, onLinkUsed:
                     cancelRestore = vm::cancelRestore,
                     saveFile = { saveFile.tryLaunch(vm.damagedName()) },
                     delete = vm::delete,
+                    fetchAgain = vm::fetchAgain,
                 ),
             )
         }
@@ -615,14 +773,25 @@ private fun navigateTo(nav: NavHostController, destination: Destination) {
     }
 }
 
+/** The sheet or page of the entry behind a question; null for a check-in, which is edited on its day. */
+private fun sheetOf(issue: SyncIssue): Any? {
+    val table = issue.table.name
+    CatalogType.entries.firstOrNull { it.table == table }?.let { return CatalogItemRoute(it.name, issue.id) }
+    if (table == "profile") return ProfileRoute
+    val kind = EntryKind.entries.firstOrNull { it.table == table } ?: return null
+    return EntryRoute(kind.name, issue.phone.fields.getValue("date") as String, issue.id)
+}
+
 private fun conflictText(
     res: android.content.res.Resources,
     base: Int,
     conflicts: List<String>,
+    synced: Boolean,
     label: (String) -> Int? = ::conflictFieldLabel,
 ): String {
     val fields = conflicts.mapNotNull { field ->
         if (field == com.mcas.core.api.Protocol.DELETED_AFTER_CHANGE) res.getString(R.string.notice_deleted_after_change) else label(field)?.let(res::getString)
     }.distinct()
-    return if (fields.isEmpty()) res.getString(base) else res.getString(base) + " · " + res.getString(R.string.notice_conflicts, fields.joinToString(", "))
+    if (fields.isEmpty()) return res.getString(base)
+    return res.getString(base) + " · " + res.getString(if (synced) R.string.notice_conflicts_sync else R.string.notice_conflicts, fields.joinToString(", "))
 }

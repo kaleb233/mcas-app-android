@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas
 import android.content.Context
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.kaleb233.mcas.client.Pairing
@@ -11,19 +12,21 @@ import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AndroidConnectivity
 import io.github.kaleb233.mcas.data.Connection
 import io.github.kaleb233.mcas.data.LocalConnection
-import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.DataStoreSettings
 import io.github.kaleb233.mcas.data.EncryptedPairingStore
 import io.github.kaleb233.mcas.data.KeystorePairingKey
+import io.github.kaleb233.mcas.data.ServerLink
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.SettingsStore
+import io.github.kaleb233.mcas.data.Sync
 import io.github.kaleb233.mcas.data.Update
 import io.github.kaleb233.mcas.data.backup.AndroidDocuments
 import io.github.kaleb233.mcas.data.backup.BackupService
 import io.github.kaleb233.mcas.data.backup.DataStoreBackupStore
 import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
+import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.Instant
@@ -88,29 +92,56 @@ class AppGraph(
     fun <T> fromConnection(fallback: T, pick: (Connection) -> Flow<T>): Flow<T> =
         session.state.flatMapLatest { if (it is SessionState.Ready) pick(it.connection) else flowOf(fallback) }
 
-    /** A flow of the paired server's connection; [fallback] otherwise (also in standalone mode). */
-    fun <T> fromServer(fallback: T, pick: (RemoteConnection) -> Flow<T>): Flow<T> =
-        fromConnection(fallback) { if (it is RemoteConnection) pick(it) else flowOf(fallback) }
+    /** A flow of the paired server; [fallback] without one (in standalone mode, or when the pairing is lost). */
+    fun <T> fromServer(fallback: T, pick: (ServerLink) -> Flow<T>): Flow<T> = fromConnection(fallback) { it.server?.let(pick) ?: flowOf(fallback) }
+
+    /** A flow of the sync; [fallback] in the other modes. */
+    fun <T> fromSync(fallback: T, pick: (Sync) -> Flow<T>): Flow<T> =
+        fromConnection(fallback) { (it as? LocalConnection)?.sync?.let(pick) ?: flowOf(fallback) }
+
+    /** Pairing and state of the sync; null in the other modes. */
+    val syncInfo: Flow<SyncInfo?> get() = fromSync(null) { sync -> sync.engine.state.map { SyncInfo(sync.link?.pairing, it) } }
 
     /** What the visible screens reload: changes made elsewhere (web app, other devices) or a restored backup. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val updates: Flow<Update>
         get() = session.state.flatMapLatest { (it as? SessionState.Ready)?.connection?.updates ?: emptyFlow() }
 
-    /** Whether the data can be reached: always in standalone mode, otherwise with a network. */
+    /** Whether the data can be reached: always when it is on this phone, otherwise with a network. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val online: Flow<Boolean>
         get() = session.state.flatMapLatest { if ((it as? SessionState.Ready)?.connection is LocalConnection) flowOf(true) else connectivity.online }
 
-    /** Whether the app runs in standalone mode. */
-    val standalone: Boolean get() = session.connection is LocalConnection
+    /** The data is on this phone only. */
+    val standalone: Boolean get() = (session.connection as? LocalConnection)?.let { it.sync == null } == true
+
+    /** The sync, if the phone keeps its data in step with a server. */
+    val sync: Sync? get() = (session.connection as? LocalConnection)?.sync
+
+    /** Live updates and the sync only while the app is visible: no connection in the background (battery, privacy). */
+    internal fun runWhileVisible(lifecycle: Lifecycle) {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                session.connection?.start()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                session.connection?.stop()
+            }
+        })
+        appScope.launch {
+            session.state.collect { state ->
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) (state as? SessionState.Ready)?.connection?.start()
+            }
+        }
+    }
 
     companion object {
         fun create(context: Context): AppGraph {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val session = Session(
                 store = EncryptedPairingStore(File(context.noBackupFilesDir, "pairing.bin"), KeystorePairingKey()),
-                // Standalone mode's database: outside Android's backups like the pairing (ADR 0021).
+                // The phone's own database: outside Android's backups like the pairing (ADR 0021).
                 local = LocalStore(File(context.noBackupFilesDir, "standalone"), BundledSQLiteDriver()),
                 appScope = scope,
                 connect = { pairing -> RemoteApi(pairing.address, pairing.token, pairing.trust) },
@@ -122,22 +153,7 @@ class AppGraph(
                 session.load()
                 backups.ensureScheduled()
             }
-            // Live updates only while the app is visible: no connection in the background (battery, privacy).
-            ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-                override fun onStart(owner: LifecycleOwner) {
-                    (session.connection as? RemoteConnection)?.live?.start()
-                }
-
-                override fun onStop(owner: LifecycleOwner) {
-                    (session.connection as? RemoteConnection)?.live?.stop()
-                }
-            })
-            scope.launch {
-                session.state.collect { state ->
-                    val visible = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                    if (visible) ((state as? SessionState.Ready)?.connection as? RemoteConnection)?.live?.start()
-                }
-            }
+            graph.runWhileVisible(ProcessLifecycleOwner.get().lifecycle)
             return graph
         }
     }

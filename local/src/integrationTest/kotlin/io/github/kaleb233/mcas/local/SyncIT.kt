@@ -188,7 +188,7 @@ class SyncIT {
         assertEquals(setOf("volumeMl") to "web", issue.fields to issue.serverUpdatedBy)
         assertEquals(200, webDrinks(day).single().volumeMl)
 
-        assertNull(withContext(main) { phone.engine.answer("drink_entries", issue.id, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))) })
+        assertEquals(Decision.Done, withContext(main) { phone.engine.answer(issue, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))) })
         phone.sync()
         assertEquals(300, webDrinks(day).single().volumeMl)
         assertEquals(emptyList(), phone.state.issues)
@@ -221,7 +221,7 @@ class SyncIT {
         assertTrue(follows.store.previous.isFile)
 
         // The other joins both: what the server lost comes back, for everyone.
-        assertNull(withContext(main) { joins.engine.startOver() })
+        assertEquals(Decision.Done, withContext(main) { joins.engine.startOver() })
         assertNull(joins.sync().problem)
         assertEquals(listOf(100, 200), webDrinks(day).map { it.volumeMl })
         assertNull(follows.sync().problem)

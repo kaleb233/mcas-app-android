@@ -8,7 +8,9 @@ import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.InfoDto
+import com.mcas.core.api.PairResultDto
 import com.mcas.core.api.SyncPushInput
+import com.mcas.core.api.UserDto
 import com.mcas.core.service.DayService
 import com.mcas.core.service.EntryService
 import com.mcas.core.service.Operations
@@ -79,7 +81,8 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
         return try {
             WriteContext.within(context) {
                 when (endpoint) {
-                    Endpoints.info -> InfoDto("MCAS Tracker Server", "0.0.0", "8", zone.id, false, clock(), 26_214_400, apiVersion = API_VERSION, apiRevision = revision) as O
+                    Endpoints.info -> info() as O
+                    Endpoints.pair -> PairResultDto("device-1", "not-a-token", UserDto("user-1", "sample"), info()) as O
                     Endpoints.syncChanges, Endpoints.syncPush -> {
                         if (revision < API_REVISION) throw ApiException(404, ErrorCodes.NOT_FOUND)
                         if (endpoint == Endpoints.syncPush) {
@@ -96,6 +99,8 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
             throw McasException(Problem.Server(e.status, e.code, e.message), e)
         }
     }
+
+    private fun info() = InfoDto("MCAS Tracker Server", "0.0.0", "8", zone.id, false, clock(), 26_214_400, apiVersion = API_VERSION, apiRevision = revision)
 
     /** Rows per page of the sync. */
     var pageSize = SyncService.PAGE

@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,10 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
-import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.ThemeChoice
 import io.github.kaleb233.mcas.designsystem.component.ConfirmDeleteButton
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
@@ -46,7 +42,6 @@ import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.more.MoreData
 import io.github.kaleb233.mcas.ui.problemText
 import java.time.ZoneId
-import kotlin.math.abs
 
 /** Languages the app offers itself (Android 13 and later; before that the phone's language applies). */
 enum class LanguageChoice(val tag: String?) { System(null), German("de"), English("en") }
@@ -61,8 +56,12 @@ data class MoreActions(
     val disconnect: (force: Boolean) -> Unit = {},
     val retryLive: () -> Unit = {},
     val openLicenses: () -> Unit = {},
-    /** Standalone mode: backups, restoring, deleting the data. */
+    /** The data on this phone: backups, restoring, deleting. */
     val openData: () -> Unit = {},
+    /** Client mode: keep the data on this phone, too. */
+    val startSync: () -> Unit = {},
+    val openSync: () -> Unit = {},
+    val openSettle: () -> Unit = {},
 )
 
 /** Emergency card, catalogues, connection, appearance, this device and about. */
@@ -98,7 +97,21 @@ fun MoreScreen(
                     NavRow(stringResource(R.string.more_data), TablerIcons.Database, Tone.Teal, actions.openData)
                 }
             }
-            if (pairing != null || data.standalone) {
+            data.sync?.let { sync ->
+                McasCard {
+                    SectionLabel(stringResource(R.string.sync_title))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        ToneIcon(TablerIcons.Refresh, Tone.Teal)
+                        Text(stringResource(R.string.sync_mode), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    }
+                    SyncBadge(sync)
+                    LastSync(sync.state, zone)
+                    if (sync.state.issues.isNotEmpty()) SettleRow(sync.state, actions.openSettle)
+                    NavRow(stringResource(R.string.sync_title), TablerIcons.Refresh, Tone.Teal, actions.openSync)
+                    NavRow(stringResource(R.string.more_data), TablerIcons.Database, Tone.Teal, actions.openData)
+                }
+            }
+            if (pairing != null || data.standalone || data.sync != null) {
                 McasCard {
                     NavRow(stringResource(R.string.card_title), TablerIcons.Id, Tone.Red, actions.openCard, description = stringResource(R.string.more_emergency_card_hint))
                     NavRow(
@@ -116,38 +129,11 @@ fun MoreScreen(
             if (pairing != null) {
                 McasCard {
                     SectionLabel(stringResource(R.string.settings_connection))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        ToneIcon(TablerIcons.Server, Tone.Teal)
-                        Column(Modifier.weight(1f)) {
-                            Text(pairing.baseUrl, style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.settings_mode_client), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    LiveBadge(data.live, actions.retryLive)
-                    val http = pairing.baseUrl.startsWith("http://")
-                    when {
-                        http -> Notice(stringResource(R.string.pair_http_warning_title), Tone.Yellow, TablerIcons.LockOpen, text = stringResource(R.string.pair_http_warning))
-                        pairing.trust == TrustMode.AcceptAny -> Notice(
-                            stringResource(R.string.pair_skip_check_warning_title), Tone.Yellow, TablerIcons.ShieldExclamation,
-                            text = stringResource(R.string.pair_skip_check_warning),
-                        )
-                        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(TablerIcons.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.settings_certificate_checked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    val status = data.status
-                    Text(
-                        stringResource(R.string.settings_server, status?.info?.version ?: pairing.serverVersion, status?.info?.timeZone ?: pairing.serverZone),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ServerDetails(pairing, data.status, mode = stringResource(R.string.settings_mode_client)) { LiveBadge(data.live, actions.retryLive) }
+                    NavRow(
+                        stringResource(R.string.sync_start_row), TablerIcons.DeviceMobile, Tone.Teal, actions.startSync,
+                        description = stringResource(R.string.sync_start_row_text),
                     )
-                    if (status != null && status.clockOff) {
-                        Notice(
-                            stringResource(R.string.hint_clock_title), Tone.Yellow, TablerIcons.Clock,
-                            text = stringResource(R.string.settings_clock_skew, abs(status.clockSkewMs) / 60_000),
-                        )
-                    }
                 }
             }
             McasCard {

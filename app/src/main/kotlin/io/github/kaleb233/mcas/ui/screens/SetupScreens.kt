@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,8 +45,8 @@ import androidx.compose.ui.platform.LocalResources
 enum class AppMode { Client, Standalone, Sync }
 
 /**
- * First start: what the app is (and is not), then the mode. "Only on this phone" needs the bundled SQLite to load;
- * the mode with sync is visible but comes later.
+ * First start: what the app is (and is not), then the mode. Keeping the data on this phone, with or without a server,
+ * needs the bundled SQLite to load.
  */
 @Composable
 fun SetupModeScreen(
@@ -69,32 +70,34 @@ fun SetupModeScreen(
         }
         Notice(stringResource(R.string.setup_disclaimer_title), Tone.Blue, TablerIcons.InfoCircle, text = stringResource(R.string.setup_disclaimer_text))
         Text(stringResource(R.string.setup_mode_title), style = MaterialTheme.typography.titleMedium)
-        val later = stringResource(R.string.setup_mode_later)
-        ChoiceCard(
-            stringResource(R.string.setup_mode_client),
-            stringResource(R.string.setup_mode_client_text),
-            TablerIcons.Server,
-            selected == AppMode.Client,
-            { onSelect(AppMode.Client) },
-        )
-        ChoiceCard(
-            stringResource(R.string.setup_mode_standalone),
-            stringResource(R.string.setup_mode_standalone_text),
-            TablerIcons.DeviceMobile,
-            selected == AppMode.Standalone,
-            { onSelect(AppMode.Standalone) },
-            enabled = standaloneAvailable,
-            badge = if (standaloneAvailable) null else stringResource(R.string.setup_mode_standalone_unavailable),
-        )
-        ChoiceCard(
-            stringResource(R.string.setup_mode_sync),
-            stringResource(R.string.setup_mode_sync_text),
-            TablerIcons.Refresh,
-            selected == AppMode.Sync,
-            { onSelect(AppMode.Sync) },
-            enabled = false,
-            badge = later,
-        )
+        val unavailable = if (standaloneAvailable) null else stringResource(R.string.setup_mode_standalone_unavailable)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            ChoiceCard(
+                stringResource(R.string.setup_mode_client),
+                stringResource(R.string.setup_mode_client_text),
+                TablerIcons.Server,
+                selected == AppMode.Client,
+                { onSelect(AppMode.Client) },
+            )
+            ChoiceCard(
+                stringResource(R.string.setup_mode_standalone),
+                stringResource(R.string.setup_mode_standalone_text),
+                TablerIcons.DeviceMobile,
+                selected == AppMode.Standalone,
+                { onSelect(AppMode.Standalone) },
+                enabled = standaloneAvailable,
+                badge = unavailable,
+            )
+            ChoiceCard(
+                stringResource(R.string.setup_mode_sync),
+                stringResource(R.string.setup_mode_sync_text),
+                TablerIcons.Refresh,
+                selected == AppMode.Sync,
+                { onSelect(AppMode.Sync) },
+                enabled = standaloneAvailable,
+                badge = unavailable,
+            )
+        }
         Text(stringResource(R.string.setup_mode_switch_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PrimaryButton(stringResource(R.string.action_continue), onContinue, Modifier.fillMaxWidth())
     }
@@ -229,6 +232,8 @@ private fun PairConfirm(state: PairUiState, version: String, baseUrl: String, ac
         }
         Text(stringResource(R.string.pair_confirm_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    // Nobody should learn later that ending the pairing in the web app leaves the data on the phone.
+    if (state.sync) Notice(stringResource(R.string.pair_sync_title), Tone.Blue, TablerIcons.DatabaseImport, text = stringResource(R.string.pair_sync_text))
     PrimaryButton(stringResource(if (state.busy) R.string.pair_pairing else R.string.pair_connect), actions.pair, Modifier.fillMaxWidth(), enabled = !state.busy)
     OutlineButton(stringResource(R.string.pair_change), actions.change, Modifier.fillMaxWidth())
 }

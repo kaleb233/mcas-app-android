@@ -37,8 +37,8 @@ class ServerLoad(
     val progress: StateFlow<LoadProgress> = _progress.asStateFlow()
 
     /**
-     * The finished database. After a failure ([McasException], [LocalStoreException]) another call goes on where the
-     * last one stopped. Never call it twice at once.
+     * The finished database, for [LocalStore.adopt] or [LocalStore.replace]. After a failure ([McasException],
+     * [LocalStoreException]) another call goes on where the last one stopped. Never call it twice at once.
      */
     suspend fun load(): LocalDatabase = withContext(io) {
         Compatibility.problem(api.get(Endpoints.info), sync = true)?.let { throw McasException(it) }
@@ -66,11 +66,10 @@ class ServerLoad(
         } catch (e: Exception) {
             throw LocalStoreException(LocalErrors.problemOf(e), e)
         }
-        database = null
         db
     }
 
-    /** Throws away what was loaded so far. */
+    /** Throws away what was loaded, unless it is in place already; another [load] starts from the beginning. */
     suspend fun cancel() = withContext(io) { discard() }
 
     private fun discard() {

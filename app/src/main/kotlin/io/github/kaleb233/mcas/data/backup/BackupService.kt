@@ -25,7 +25,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Backups of standalone mode (ADR 0021): plain SQLite files without a password. By hand into a file the person
+ * Backups of the data on this phone (ADR 0021): plain SQLite files without a password. By hand into a file the person
  * creates anywhere; daily into a folder they chose once, where automatic backups past the chosen period are deleted
  * (the newest three always stay; backups by hand and other files are never touched). A backup counts only after it
  * was read back unchanged. Runs one at a time; the files' work is off the main thread.
@@ -53,7 +53,7 @@ class BackupService(
     suspend fun saveTo(document: String): BackupFailure? = running.withLock {
         val now = clock()
         val failure = try {
-            // Null outside standalone mode: nothing to save.
+            // Null when the data is not on this phone: nothing to save.
             session.withBackupCopy { copy -> withContext(io) { writeChecked(document, copy, hashOf(copy)) } }
                 .let { written -> if (written == null) BackupFailure.WriteFailed else null }
         } catch (e: CancellationException) {
@@ -71,8 +71,8 @@ class BackupService(
     }
 
     /**
-     * The daily backup into the chosen folder. Skipped outside standalone mode, without a folder, while paused, and
-     * while the last automatic backup is younger than 20 hours – unless [force] (right after choosing a folder).
+     * The daily backup into the chosen folder. Skipped in client mode, without a folder, while paused, and while the
+     * last automatic backup is younger than 20 hours – unless [force] (right after choosing a folder).
      * Writes `<name>.partial`, reads it back, renames it; then deletes automatic backups past the period. Records the
      * outcome for the status in "More" and the warning on Today.
      */
@@ -94,7 +94,7 @@ class BackupService(
             } catch (e: Exception) {
                 reasonOf(e)
             }
-            // Standalone mode was left meanwhile (its settings are reset): nothing to record.
+            // The data was deleted meanwhile (the settings are reset): nothing to record.
             if (session.connection !is LocalConnection) return
             store.update {
                 if (failure == null) {
@@ -141,7 +141,7 @@ class BackupService(
         store.update { it.copy(keepDays = days) }
     }
 
-    /** Makes sure the daily job exists (after an app update or a force stop) – only in standalone mode with a folder. */
+    /** Makes sure the daily job exists (after an app update or a force stop) – only with data on this phone and a folder. */
     suspend fun ensureScheduled() {
         if (session.connection is LocalConnection && store.state.first().scheduled) scheduler.schedule()
     }
@@ -172,11 +172,11 @@ class BackupService(
     }
 
     /**
-     * Leaves standalone mode: deletes its data on this phone and forgets the backup settings. Backups in the folder and
-     * elsewhere stay. Waits for a backup that is running.
+     * Deletes the data on this phone and forgets the backup settings: back to the setup, or with sync to working
+     * online ([Session.onlineOnly]). Backups in the folder and elsewhere stay. Waits for a backup that is running.
      */
-    suspend fun leave(): Problem.Local? = running.withLock {
-        session.deleteLocal()?.let { return@withLock it }
+    suspend fun leave(delete: suspend () -> Problem.Local? = session::deleteLocal): Problem.Local? = running.withLock {
+        delete()?.let { return@withLock it }
         scheduler.cancel()
         val folder = store.state.first().folder
         store.update { BackupState() }

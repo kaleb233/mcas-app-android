@@ -206,7 +206,7 @@ class SyncEngineTest {
         assertEquals(300 to 200, phone.api.drinks().single().volumeMl to phone.server.web.drinks().single().volumeMl, "each side keeps its value")
         assertEquals(0, phone.state.pending, "what waits for an answer does not count as waiting to be sent")
 
-        assertNull(phone.engine.answer(issue.table.name, issue.id, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))))
+        assertEquals(Decision.Done, phone.engine.answer(issue, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))))
         advanceUntilIdle()
         assertEquals(emptyList(), phone.state.issues)
         assertEquals(300, phone.server.web.drinks().single().volumeMl)
@@ -224,10 +224,41 @@ class SyncEngineTest {
         advanceUntilIdle()
         assertEquals(setOf("volumeMl"), phone.state.issues.single().fields)
 
-        assertNull(phone.engine.answerAll(SyncSide.SERVER))
+        assertEquals(Decision.Done, phone.engine.answerAll(phone.state.issues, SyncSide.SERVER))
         advanceUntilIdle()
         assertEquals(200 to 200, phone.api.drinks().single().volumeMl to phone.server.web.drinks().single().volumeMl)
         assertEquals(emptyList(), phone.state.issues)
+    }
+
+    @Test
+    fun `an answer never counts for something the person has not seen`() = syncing({ it.create(Endpoints.drinks, drink(day, 100)) }) { phone ->
+        phone.server.web.change(phone.server.web.drinks().single(), 200)
+        phone.api.change(phone.api.drinks().single(), 300)
+        advanceUntilIdle()
+        val saw = phone.state.issues
+        assertEquals(200, saw.single().server!!.fields["volumeMl"].let { (it as Number).toInt() })
+
+        // The server has another value by now, and a run has just taken it over – it still has something to send.
+        phone.server.web.change(phone.server.web.drinks().single(), 250)
+        val gate = CompletableDeferred<Unit>()
+        phone.network.before = { if (it === Endpoints.syncPush) gate.await() }
+        phone.api.create(Endpoints.drinks, drink(day, 50))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        val phoneWins = SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))
+        assertEquals(Decision.Outdated, phone.engine.answer(saw.single(), phoneWins))
+        assertEquals(Decision.Outdated, phone.engine.answerAll(saw, SyncSide.PHONE))
+        assertTrue(phone.state.running, "the run goes on")
+        val now = phone.state.issues.single()
+        assertFalse(now.sameAs(saw.single()))
+        assertEquals(250, (now.server!!.fields["volumeMl"] as Number).toInt(), "the screen shows what is new")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(50, 250), phone.server.web.drinks().map { it.volumeMl }.sorted(), "nothing was decided")
+
+        assertEquals(Decision.Done, phone.engine.answer(now, phoneWins))
+        advanceUntilIdle()
+        assertEquals(listOf(50, 300), phone.server.web.drinks().map { it.volumeMl }.sorted())
+        assertEquals(Decision.Outdated, phone.engine.answer(now, phoneWins), "it is settled already")
     }
 
     @Test
@@ -247,7 +278,7 @@ class SyncEngineTest {
         assertEquals(calls, phone.network.calls.size, "nothing goes on by itself")
         assertEquals(1, phone.state.pending, "but it is known what waits")
 
-        assertNull(phone.engine.startOver())
+        assertEquals(Decision.Done, phone.engine.startOver())
         advanceUntilIdle()
         assertNull(phone.state.problem)
         assertEquals(listOf(100, 200, 300), phone.server.web.drinks().map { it.volumeMl }.sorted(), "what the server had lost comes back")
@@ -326,7 +357,7 @@ class SyncEngineTest {
         phone.engine.now()
         advanceUntilIdle()
         assertEquals(SyncQuestion.IN_USE, phone.state.issues.single().question)
-        assertNull(phone.engine.answer("food_items", food.id, SyncAnswer.Archive))
+        assertEquals(Decision.Done, phone.engine.answer(phone.state.issues.single(), SyncAnswer.Archive))
         advanceUntilIdle()
         assertFalse(phone.server.web.get(Endpoints.catalog).foods.single().isActive)
     }
