@@ -69,35 +69,39 @@ def texts_on(nodes: list[Node]) -> str:
     return " | ".join(node.get("text") for node in nodes if node.get("text")) or "nothing"
 
 
-def find(what: str, matches: Callable[[Node], bool]) -> tuple[int, int]:
-    """The middle of the first element that matches; scrolls down as long as there is none."""
+def find(what: str, matches: Callable[[Node], bool]) -> Node:
+    """The first element that matches; scrolls down as long as there is none."""
     width, height = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[-2:])
     deadline = time.monotonic() + TIMEOUT
     while True:
         nodes = screen()
         for node in nodes:
             if matches(node):
-                left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-                return (left + right) // 2, (top + bottom) // 2
+                return node
         if time.monotonic() > deadline:
             raise Failure(f"no {what} within {TIMEOUT} s, the screen shows: {texts_on(nodes)}")
-        if nodes:
+        # “… isn't responding”: an emulator that has just started says so about its own launcher, on top of the app.
+        waits = [node for node in nodes if node.get("resource-id") == "android:id/aerr_wait"]
+        if waits:
+            tap(waits[0])
+        elif nodes:
             adb("shell", f"input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 4 // 10} 500")
 
 
-def find_text(text: str) -> tuple[int, int]:
+def find_text(text: str) -> Node:
     return find(f"“{text}”", lambda node: node.get("text") == text)
 
 
-def tap(position: tuple[int, int]) -> None:
-    adb("shell", f"input tap {position[0]} {position[1]}")
+def tap(node: Node) -> None:
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", f"input tap {(left + right) // 2} {(top + bottom) // 2}")
 
 
 def start(version: Version) -> None:
     adb("shell", f"am start -W -n {version.application_id}/{ACTIVITY}")
 
 
-def find_drink(version: Version) -> tuple[int, int]:
+def find_drink(version: Version) -> Node:
     """The entry in the timeline; the day's total above it reads the same, but only the entry opens."""
     text = version.texts["unit_ml"].replace("%1$s", AMOUNT)
     return find(
@@ -151,8 +155,6 @@ def main() -> int:
         print("Only on an emulator: the test uninstalls the app together with its data.")
         return 2
     try:
-        # A slow emulator likes to report that some system app is not responding, right on top of this one.
-        adb("shell", "settings put global hide_error_dialogs 1")
         for old in (previous, this):
             set_up(old)
             update(old, this)
