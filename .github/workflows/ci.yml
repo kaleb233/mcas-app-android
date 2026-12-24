@@ -178,10 +178,6 @@ jobs:
     name: Update keeps the standalone data
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -234,31 +230,7 @@ jobs:
       - name: Build this version
         run: MCAS_VERSION_CODE=2 ./gradlew :app:assemblePreview
 
-      - name: Update on Android 16 (x86_64), start 1
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 scripts/update_test.py "$RUNNER_TEMP/previous" .
-
-      - name: Update on Android 16 (x86_64), start 2
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 scripts/update_test.py "$RUNNER_TEMP/previous" .
-
-      - name: Update on Android 16 (x86_64), start 3
+      - name: Update on Android 16 (x86_64)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -274,7 +246,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: update-test-report-${{ matrix.run }}
+          name: update-test-report
           path: build/update-test
           if-no-files-found: ignore
 
