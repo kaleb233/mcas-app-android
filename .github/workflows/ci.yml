@@ -72,7 +72,7 @@ jobs:
           MCAS_KEYSTORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
           MCAS_KEY_ALIAS: ${{ secrets.PREVIEW_KEY_ALIAS }}
           MCAS_KEY_PASSWORD: ${{ secrets.PREVIEW_KEY_PASSWORD }}
-        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test :client:integrationTest :local:integrationTest assemblePreview
+        run: ./gradlew lint testDebugUnitTest :app:appFlowTest verifyRoborazziDebug :client:test :local:test :client:integrationTest :local:integrationTest assemblePreview
 
       # Built like the release (R8): core's migrations and the bundled SQLite must still be inside, ready for 16 KB pages.
       - name: APK contents for standalone mode
@@ -107,10 +107,10 @@ jobs:
             ${{ steps.apk.outputs.name }}
             ${{ steps.apk.outputs.name }}.sha256
 
-  # Standalone mode keeps everything on the phone: its database (bundled SQLite, core's migrations, backups and the
-  # checks before a restore) runs once on a real Android – the oldest the app supports – before it reaches a phone.
+  # The data on the phone: its database (bundled SQLite, core's migrations, backups and the checks before a restore) and
+  # the sync run once on a real Android – the oldest the app supports – before they reach a phone.
   device:
-    name: Standalone mode on an Android 10 emulator
+    name: Data on the phone on an Android 10 emulator
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
