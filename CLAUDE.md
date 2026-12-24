@@ -228,6 +228,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   Daten gelesen sind, und Robolectric wartet darauf endlos. Beim Warten die Uhr weiterstellen (`until`), sonst startet
   kein Abgleich von selbst; auf Zeitüberschreitung nennt der Test, was auf dem Bildschirm steht.
 - Wiederholungs-Timer enden nie, solange der Server „weg“ ist: In Tests `advanceTimeBy` statt `advanceUntilIdle`.
+- In der CI laufen beide `integrationTest` nacheinander gegen dasselbe Server-Image (Job `server-image`), sonst hat jede
+  Testreihe ihren eigenen Server. Deshalb eigene Beispieltage: `:client` September und Oktober 2026, `:local` Juli.
 - 429 von Maven Central: In `gradle.properties` wirken nur `org.gradle.internal.repository.max.tentatives` und
   `.initial.backoff`; die ähnlichen Namen `…network.retry.*` tun beim Herunterladen nichts.
 - WorkManager startet nur bei Bedarf: Das Manifest entfernt seinen Initializer, `McasApplication` liefert die

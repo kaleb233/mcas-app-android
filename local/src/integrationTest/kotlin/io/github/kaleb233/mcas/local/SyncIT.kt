@@ -112,6 +112,12 @@ class SyncIT {
         return Phone(paired.deviceId, remote, store, line, store.adopt(ServerLoad(store, line).load())).also { phones += it }
     }
 
+    /**
+     * A day of its own for each test. In CI this suite also runs against the same server as the client's tests; their
+     * days are in September and October.
+     */
+    private fun july(day: Int): LocalDate = LocalDate.of(2026, 7, day)
+
     private fun drink(day: LocalDate, volume: Int, comment: String? = null, id: String? = Ids.newId(), baseRev: Long? = null) =
         DrinkInput(date = "$day", timestamp = day.atTime(9, 30).atZone(zone).toInstant().toEpochMilli(), volumeMl = volume, comment = comment, id = id, baseRev = baseRev)
 
@@ -123,7 +129,7 @@ class SyncIT {
 
     @Test
     fun `two phones and the web end up with the same`(): Unit = runBlocking {
-        val day = LocalDate.of(2026, 9, 1)
+        val day = july(1)
         val food = web.call(Endpoints.foods.create, FoodInput(name = "Quinoa"))
         val first = phone("first")
         val second = phone("second")
@@ -154,7 +160,7 @@ class SyncIT {
 
     @Test
     fun `a lost answer and a connection that breaks while sending leave no duplicates`(): Unit = runBlocking {
-        val day = LocalDate.of(2026, 9, 2)
+        val day = july(2)
         val phone = phone("offline")
         phone.api.create(Endpoints.drinks, drink(day, 5_000))
         phone.line.loseAnswer = true
@@ -178,7 +184,7 @@ class SyncIT {
 
     @Test
     fun `the same drink changed on both sides is asked, the answer reaches the web`(): Unit = runBlocking {
-        val day = LocalDate.of(2026, 9, 3)
+        val day = july(3)
         web.call(Endpoints.drinks.create, drink(day, 100))
         val phone = phone("asked")
         val onWeb = webDrinks(day).single()
@@ -196,7 +202,7 @@ class SyncIT {
 
     @Test
     fun `after a restored backup the phone waits, then either side can win`(): Unit = runBlocking {
-        val day = LocalDate.of(2026, 9, 4)
+        val day = july(4)
         web.call(Endpoints.drinks.create, drink(day, 100))
         val joins = phone("joins")
         val follows = phone("follows")
@@ -230,7 +236,7 @@ class SyncIT {
 
     @Test
     fun `a phone disconnected in the web app keeps its data and says so`(): Unit = runBlocking {
-        val day = LocalDate.of(2026, 9, 5)
+        val day = july(5)
         val phone = phone("revoked")
         phone.api.create(Endpoints.drinks, drink(day, 100))
         web.call(Endpoints.revokeDevice, Unit, mapOf("id" to phone.deviceId))
