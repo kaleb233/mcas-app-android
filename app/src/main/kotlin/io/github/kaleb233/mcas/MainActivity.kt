@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) take(intent)
         val graph = (application as McasApplication).graph
 
-        // The first frame waits until settings and pairing are read, so the setup never flashes up for a paired app.
+        // The first frame waits until settings and data are read, so the setup never flashes up for an app in use.
         val content = findViewById<View>(android.R.id.content)
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -65,7 +65,9 @@ class MainActivity : ComponentActivity() {
             val settings by graph.settings.settings.collectAsState(initial = null)
             val session by graph.session.state.collectAsState()
             val pending by link.collectAsState()
-            SideEffect { ready = settings != null && session != SessionState.Loading }
+            // Read here, not in the effect: only what the composition itself reads runs it again when it changes.
+            val loaded = settings != null && session != SessionState.Loading
+            SideEffect { ready = loaded }
             val dark = when (settings?.theme) {
                 ThemeChoice.Light -> false
                 ThemeChoice.Dark -> true
