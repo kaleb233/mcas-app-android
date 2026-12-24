@@ -64,15 +64,15 @@ jobs:
             echo "No preview key configured – the preview APK is signed with the debug key."
           fi
 
-      # :client and :local are plain JVM: lint and testDebugUnitTest do not run their tests. The client's integration
-      # tests start the server of the backend submodule (installDist, no Docker) – exactly the version this commit is
-      # built against; :local runs standalone mode on the JVM build of the bundled SQLite.
+      # :client and :local are plain JVM: lint and testDebugUnitTest do not run their tests. The integration tests of
+      # both start the server of the backend submodule (installDist, no Docker) – exactly the version this commit is
+      # built against; :local runs the phone's own database on the JVM build of the bundled SQLite.
       - name: Lint, unit, screenshot and integration tests, preview APK
         env:
           MCAS_KEYSTORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
           MCAS_KEY_ALIAS: ${{ secrets.PREVIEW_KEY_ALIAS }}
           MCAS_KEY_PASSWORD: ${{ secrets.PREVIEW_KEY_PASSWORD }}
-        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test :client:integrationTest assemblePreview
+        run: ./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test :client:integrationTest :local:integrationTest assemblePreview
 
       # Built like the release (R8): core's migrations and the bundled SQLite must still be inside, ready for 16 KB pages.
       - name: APK contents for standalone mode
@@ -300,7 +300,7 @@ jobs:
       - name: Integration tests against the image
         env:
           MCAS_TEST_SERVER: http://127.0.0.1:8420
-        run: ./gradlew :client:integrationTest
+        run: ./gradlew :client:integrationTest :local:integrationTest
 
       - name: Server log
         if: failure()

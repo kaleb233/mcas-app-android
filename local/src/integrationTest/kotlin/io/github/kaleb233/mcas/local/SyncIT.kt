@@ -1,0 +1,243 @@
+package io.github.kaleb233.mcas.local
+
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.mcas.core.Ids
+import com.mcas.core.api.DrinkDto
+import com.mcas.core.api.DrinkInput
+import com.mcas.core.api.Endpoint
+import com.mcas.core.api.Endpoints
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.MealInput
+import com.mcas.core.sync.SyncAnswer
+import com.mcas.core.sync.SyncSide
+import io.github.kaleb233.mcas.client.Answer
+import io.github.kaleb233.mcas.client.McasApi
+import io.github.kaleb233.mcas.client.McasException
+import io.github.kaleb233.mcas.client.Pairing
+import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.client.RemoteApi
+import io.github.kaleb233.mcas.client.TestServer
+import io.github.kaleb233.mcas.client.TrustMode
+import io.github.kaleb233.mcas.client.create
+import io.github.kaleb233.mcas.client.get
+import io.github.kaleb233.mcas.client.update
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Phones that keep their own database, a real server and the web app (phase 3e): everything the sync sends goes over
+ * HTTP here. The rules themselves are core's contract ([SyncContractOnPhoneTest]); this is about the way there.
+ */
+@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+class SyncIT {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val web = TestServer.web
+    private val zone = ZoneId.of("Europe/Berlin")
+
+    /** The app's main thread. */
+    private val main = newSingleThreadContext("main")
+    private val scope = CoroutineScope(main + SupervisorJob())
+    private val phones = mutableListOf<Phone>()
+
+    @After
+    fun close() {
+        scope.cancel()
+        phones.forEach { it.close() }
+        main.close()
+    }
+
+    /** The connection of a phone: a test can take it away, or lose the answer to the next thing it sends. */
+    private class Line(private val remote: McasApi) : McasApi by remote {
+        var down = false
+        var loseAnswer = false
+
+        /** How many batches still get through before the connection breaks; null for all. */
+        var batches: Int? = null
+
+        override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> {
+            if (down) throw McasException(Problem.Unreachable)
+            if (endpoint === Endpoints.syncPush) batches?.let { left -> if (left == 0) throw McasException(Problem.ConnectionLost) else batches = left - 1 }
+            val answer = remote.call(endpoint, input, path, query, editedAt)
+            if (endpoint === Endpoints.syncPush && loseAnswer) {
+                loseAnswer = false
+                throw McasException(Problem.ConnectionLost)
+            }
+            return answer
+        }
+    }
+
+    private inner class Phone(val deviceId: String, private val remote: RemoteApi, val store: LocalStore, val line: Line, val database: LocalDatabase) {
+        val engine = SyncEngine(database, line, scope)
+        val api = LocalApi(database, zone = { zone }, clash = engine.phone)
+        val state get() = engine.state.value
+
+        /** One complete sync, as the app does it after a change. */
+        suspend fun sync(): SyncState {
+            withContext(main) { engine.now() }.join()
+            return state
+        }
+
+        fun close() {
+            database.close()
+            remote.close()
+        }
+    }
+
+    /** Pairs a phone and loads everything the server has. */
+    private suspend fun phone(name: String): Phone {
+        val paired = Pairing().run {
+            check(TestServer.address, TrustMode.System, sync = true)
+            pair(TestServer.address, TrustMode.System, web.pairingCode(), name, "test")
+        }
+        val remote = RemoteApi(paired.address, paired.token, paired.trust)
+        val line = Line(remote)
+        val store = LocalStore(folder.newFolder(), BundledSQLiteDriver())
+        return Phone(paired.deviceId, remote, store, line, store.adopt(ServerLoad(store, line).load())).also { phones += it }
+    }
+
+    private fun drink(day: LocalDate, volume: Int, comment: String? = null, id: String? = Ids.newId(), baseRev: Long? = null) =
+        DrinkInput(date = "$day", timestamp = day.atTime(9, 30).atZone(zone).toInstant().toEpochMilli(), volumeMl = volume, comment = comment, id = id, baseRev = baseRev)
+
+    private suspend fun McasApi.drinks(day: LocalDate): List<DrinkDto> = get(Endpoints.day, path = mapOf("date" to "$day")).drinks.sortedBy { it.volumeMl }
+
+    private fun webDrinks(day: LocalDate): List<DrinkDto> = web.call(Endpoints.day, Unit, mapOf("date" to "$day")).drinks.sortedBy { it.volumeMl }
+
+    private fun DrinkDto.with(volume: Int) = DrinkInput(date = date, timestamp = timestamp, volumeMl = volume, comment = comment, baseRev = rev)
+
+    @Test
+    fun `two phones and the web end up with the same`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 1)
+        val food = web.call(Endpoints.foods.create, FoodInput(name = "Quinoa"))
+        val first = phone("first")
+        val second = phone("second")
+        assertTrue(first.api.get(Endpoints.catalog).foods.any { it.id == food.id }, "loaded at once")
+
+        // Both without a connection, the web app at the same time.
+        listOf(first, second).forEach { it.line.down = true }
+        first.api.create(Endpoints.drinks, drink(day, 100))
+        first.api.create(Endpoints.meals, MealInput(date = "$day", timestamp = drink(day, 1).timestamp, foodIds = listOf(food.id), id = Ids.newId()))
+        second.api.create(Endpoints.drinks, drink(day, 200))
+        web.call(Endpoints.drinks.create, drink(day, 300))
+        assertEquals(Problem.Unreachable, first.sync().problem)
+        assertEquals(2, first.state.pending)
+
+        listOf(first, second).forEach { it.line.down = false }
+        assertNull(first.sync().problem)
+        assertNull(second.sync().problem)
+        assertNull(first.sync().problem)
+        for (drinks in listOf(first.api.drinks(day), second.api.drinks(day), webDrinks(day))) assertEquals(listOf(100, 200, 300), drinks.map { it.volumeMl })
+        val meal = second.api.get(Endpoints.day, path = mapOf("date" to "$day")).meals.single()
+        assertEquals(listOf(food.id), meal.foodIds)
+        assertEquals(0 to 0, first.state.pending to first.state.issues.size)
+
+        val devices = web.call(Endpoints.deviceList, Unit).associateBy { it.id }
+        assertTrue(devices.getValue(first.deviceId).lastSyncAt != null, "the web app shows when a phone last synced")
+        assertTrue(web.call(Endpoints.backupList, Unit).any { it.name.endsWith("-pre-sync.db") }, "a backup before the first change of a phone")
+    }
+
+    @Test
+    fun `a lost answer and a connection that breaks while sending leave no duplicates`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 2)
+        val phone = phone("offline")
+        phone.api.create(Endpoints.drinks, drink(day, 5_000))
+        phone.line.loseAnswer = true
+        assertEquals(Problem.ConnectionLost, phone.sync().problem)
+        assertEquals(listOf(5_000), webDrinks(day).map { it.volumeMl }, "the server has it, the phone does not know")
+
+        // Changed before the phone could hear about it, and many more: three batches, the connection breaks after one.
+        phone.line.down = true
+        val drink = phone.api.drinks(day).single()
+        phone.api.update(Endpoints.drinks, drink.id, drink.with(4_999), System.currentTimeMillis())
+        for (volume in 1..450) phone.api.create(Endpoints.drinks, drink(day, volume))
+        phone.line.batches = 1
+        phone.line.down = false
+        assertEquals(Problem.ConnectionLost, phone.sync().problem)
+        assertEquals(251, phone.state.pending)
+        phone.line.batches = null
+        assertNull(phone.sync().problem)
+        assertEquals((1..450).toList() + 4_999, webDrinks(day).map { it.volumeMl })
+        assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
+    }
+
+    @Test
+    fun `the same drink changed on both sides is asked, the answer reaches the web`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 3)
+        web.call(Endpoints.drinks.create, drink(day, 100))
+        val phone = phone("asked")
+        val onWeb = webDrinks(day).single()
+        web.call(Endpoints.drinks.update, onWeb.with(200), mapOf("id" to onWeb.id))
+        phone.api.update(Endpoints.drinks, onWeb.id, phone.api.drinks(day).single().with(300), System.currentTimeMillis())
+        val issue = phone.sync().issues.single()
+        assertEquals(setOf("volumeMl") to "web", issue.fields to issue.serverUpdatedBy)
+        assertEquals(200, webDrinks(day).single().volumeMl)
+
+        assertNull(withContext(main) { phone.engine.answer("drink_entries", issue.id, SyncAnswer.Fields(mapOf("volumeMl" to SyncSide.PHONE))) })
+        phone.sync()
+        assertEquals(300, webDrinks(day).single().volumeMl)
+        assertEquals(emptyList(), phone.state.issues)
+    }
+
+    @Test
+    fun `after a restored backup the phone waits, then either side can win`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 4)
+        web.call(Endpoints.drinks.create, drink(day, 100))
+        val joins = phone("joins")
+        val follows = phone("follows")
+        val backup = web.call(Endpoints.createBackup, Unit)
+        joins.api.create(Endpoints.drinks, drink(day, 200))
+        assertNull(joins.sync().problem)
+        assertNull(follows.sync().problem)
+        assertEquals(listOf(100, 200), follows.api.drinks(day).map { it.volumeMl })
+
+        web.call(Endpoints.restoreBackup, Unit, mapOf("name" to backup.name))
+        assertEquals(listOf(100), webDrinks(day).map { it.volumeMl })
+        for (phone in listOf(joins, follows)) {
+            val problem = phone.sync().problem
+            assertTrue(problem is Problem.Server && problem.dataReplaced, "$problem")
+            assertEquals(listOf(100, 200), phone.api.drinks(day).map { it.volumeMl }, "nothing changes by itself")
+        }
+
+        // One takes the server's state; what it had stays as the previous state.
+        follows.store.replace(follows.database, ServerLoad(follows.store, follows.line).load())
+        assertNull(follows.sync().problem)
+        assertEquals(listOf(100), follows.api.drinks(day).map { it.volumeMl })
+        assertTrue(follows.store.previous.isFile)
+
+        // The other joins both: what the server lost comes back, for everyone.
+        assertNull(withContext(main) { joins.engine.startOver() })
+        assertNull(joins.sync().problem)
+        assertEquals(listOf(100, 200), webDrinks(day).map { it.volumeMl })
+        assertNull(follows.sync().problem)
+        assertEquals(listOf(100, 200), follows.api.drinks(day).map { it.volumeMl })
+    }
+
+    @Test
+    fun `a phone disconnected in the web app keeps its data and says so`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 5)
+        val phone = phone("revoked")
+        phone.api.create(Endpoints.drinks, drink(day, 100))
+        web.call(Endpoints.revokeDevice, Unit, mapOf("id" to phone.deviceId))
+        val problem = phone.sync().problem
+        assertTrue(problem is Problem.Server && problem.pairingInvalid, "$problem")
+        assertEquals(listOf(100), phone.api.drinks(day).map { it.volumeMl })
+        assertEquals(1, phone.state.pending)
+        assertEquals(emptyList(), webDrinks(day))
+    }
+}

@@ -94,20 +94,20 @@ class SyncEngine(
         if (timer?.isActive == true || state.value.pending > 0) now()
     }
 
-    /** Runs at once, or once more after the run that is going on. */
-    fun now() {
+    /** Runs at once, or once more after the run that is going on; the job ends when that is done. */
+    fun now(): Job {
         timer?.cancel()
         retry?.cancel()
-        if (running?.isActive == true) {
+        running?.takeIf { it.isActive }?.let {
             again = true
-            return
+            return it
         }
-        running = scope.launch {
+        return scope.launch {
             do {
                 again = false
                 sync()
             } while (again)
-        }
+        }.also { running = it }
     }
 
     /** Something was saved or announced: runs in a second, together with what else happens until then. */

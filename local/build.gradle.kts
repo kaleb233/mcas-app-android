@@ -37,6 +37,43 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// The sync against a real server, like the client's integration tests (see client/build.gradle.kts).
+val backendDir: File = rootProject.file(providers.gradleProperty("mcas.backendDir").orElse("backend").get())
+val externalServer: String? = providers.environmentVariable("MCAS_TEST_SERVER").orNull
+
+testing {
+    suites {
+        register<JvmTestSuite>("integrationTest") {
+            useJUnit(libs.versions.junit)
+            dependencies {
+                implementation(project())
+                implementation(testFixtures(project(":client")))
+                implementation(libs.androidx.sqlite.bundled)
+                implementation(libs.kotlin.test.junit)
+                implementation(libs.kotlinx.coroutines.test)
+            }
+            targets.all {
+                testTask.configure {
+                    description = "Syncs phones with a real MCAS server."
+                    shouldRunAfter(tasks.named("test"))
+                    // Always runs: the server under test may have changed without this module changing.
+                    outputs.upToDateWhen { false }
+                    if (externalServer == null) {
+                        dependsOn(gradle.includedBuild("backend").task(":server:installDist"))
+                        systemProperty("mcas.serverInstall", backendDir.resolve("server/build/install/mcas-server").absolutePath)
+                    } else {
+                        systemProperty("mcas.testServer", externalServer)
+                    }
+                    testLogging {
+                        events("failed")
+                        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                    }
+                }
+            }
+        }
+    }
+}
+
 tasks.test {
     testLogging {
         events("failed")
