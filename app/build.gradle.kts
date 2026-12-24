@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Duration
 
 plugins {
     alias(libs.plugins.android.application)
@@ -33,7 +34,7 @@ android {
         versionName = "0.1.$buildNumber"
         // Standalone mode's SQLite comes with the app (about 1.2 MB per ABI): phones, older phones and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        // Only the device test of standalone mode runs on Android (CI emulator); everything else on the JVM.
+        // Only the device tests of the phone's own database run on Android (CI emulator); everything else on the JVM.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -128,6 +129,33 @@ val extractSqliteNatives = tasks.register<Sync>("extractSqliteNatives") {
 android.sourceSets.getByName("test").jniLibs.srcDir(sqliteNativesDir.get().asFile)
 tasks.withType<Test>().configureEach { dependsOn(extractSqliteNatives) }
 
+// The app operated as a whole (AppFlowTest) needs Robolectric and SQLite together. Robolectric loads the library in a
+// class loader of its own and the JVM then refuses it to every other one: this test gets a JVM to itself.
+val flowTests = "io.github.kaleb233.mcas.AppFlowTest"
+tasks.withType<Test>().matching { it.name != "appFlowTest" }.configureEach { filter.excludeTestsMatching(flowTests) }
+afterEvaluate {
+    val unitTests = tasks.named<Test>("testDebugUnitTest")
+    tasks.register<Test>("appFlowTest") {
+        description = "Operates the app on real SQLite with a server in the same process."
+        group = "verification"
+        val like = unitTests.get()
+        dependsOn(like.taskDependencies)
+        testClassesDirs = like.testClassesDirs
+        classpath = like.classpath
+        systemProperties(like.systemProperties)
+        systemProperty("java.library.path", sqliteNativesDir.get().asFile.path)
+        jvmArgs(like.jvmArgs.orEmpty())
+        jvmArgumentProviders.addAll(like.jvmArgumentProviders)
+        filter.includeTestsMatching(flowTests)
+        // A page that never comes to rest would otherwise wait forever.
+        timeout = Duration.ofMinutes(5)
+        testLogging {
+            events("failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
+
 dependencies {
     implementation(project(":designsystem"))
     implementation(project(":client"))
@@ -150,6 +178,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // A server in the same process, for the sync (core's half of it, on a database of its own).
+    testImplementation(testFixtures(project(":local")))
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
@@ -162,4 +192,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.kotlin.test.junit)
+    // Core's contract of the sync and a server in the same process, both on the phone's SQLite.
+    androidTestImplementation(testFixtures(libs.mcas.core))
+    androidTestImplementation(testFixtures(project(":local")))
 }

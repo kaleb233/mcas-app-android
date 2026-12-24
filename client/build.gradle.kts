@@ -27,7 +27,8 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.okhttp)
 
-    // The contract every McasApi keeps (ApiContract): run against the server here, against the phone's database in :local.
+    // The contract every McasApi keeps (ApiContract): run against the server here, against the phone's database in
+    // :local. And the real server for the integration tests of both modules (TestServer).
     testFixturesImplementation(libs.junit)
     testFixturesImplementation(libs.kotlin.test.junit)
 

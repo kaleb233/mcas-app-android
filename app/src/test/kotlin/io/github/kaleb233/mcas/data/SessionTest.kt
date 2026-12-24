@@ -120,7 +120,7 @@ class SessionTest {
         val connection = session.remote
         val updates = mutableListOf<Update>()
         appScope().launch { connection.updates.collect { updates += it } }
-        connection.live.start()
+        connection.server.live.start()
         advanceUntilIdle()
         api.events.emit(LiveEvent.Ready(5))
         api.events.emit(LiveEvent.Change(6, listOf("drink_entries"), listOf("device:device-1")))
@@ -129,7 +129,7 @@ class SessionTest {
         api.events.emit(LiveEvent.Reset)
         advanceUntilIdle()
         assertEquals(listOf(Update.Tables(setOf("meal_entries", "food_items")), Update.All, Update.All), updates)
-        connection.live.stop()
+        connection.server.live.stop()
     }
 
     @Test
@@ -137,7 +137,7 @@ class SessionTest {
         val session = session(appScope())
         session.load()
         advanceUntilIdle()
-        val status = session.remote.status.value!!
+        val status = session.remote.server.status.value!!
         assertEquals(FakeApi.INFO.serverTime - TestData.NOW, status.clockSkewMs)
         assertEquals(true, status.clockOff)
         assertEquals(false, status.zoneDiffers)

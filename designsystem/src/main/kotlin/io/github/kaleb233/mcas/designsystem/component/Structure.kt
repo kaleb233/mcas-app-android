@@ -35,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -255,8 +258,9 @@ fun OverlayFrame(
 }
 
 /**
- * A large selectable option (setup mode, later settings): icon, title, text, optional badge; disabled options stay
- * visible with their badge ("coming later").
+ * A large option of several, of which one is chosen (the app's mode, the value to keep): icon, title, text, optional
+ * badge. A radio button also to screen readers – put the options into a `selectableGroup`. Disabled options stay
+ * visible, with a badge saying why.
  */
 @Composable
 fun ChoiceCard(
@@ -271,9 +275,10 @@ fun ChoiceCard(
 ) {
     val outline = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Surface(
+        selected = selected,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.RadioButton },
         shape = RoundedCornerShape(Radii.lg),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else McasTheme.extra.card,
         border = BorderStroke(if (selected) 2.dp else 1.dp, outline),

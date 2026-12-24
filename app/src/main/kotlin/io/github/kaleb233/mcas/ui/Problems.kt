@@ -3,7 +3,6 @@ package io.github.kaleb233.mcas.ui
 import android.content.res.Resources
 import com.mcas.core.api.API_VERSION
 import io.github.kaleb233.mcas.R
-import io.github.kaleb233.mcas.client.Compatibility
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
 
@@ -31,7 +30,7 @@ fun problemText(problem: Problem, res: Resources, offline: Boolean = false, writ
         is Problem.NotMcas -> ProblemText(t(R.string.problem_not_mcas_title), t(R.string.problem_not_mcas_text, problem.status))
         is Problem.Incompatible ->
             if (problem.apiVersion > API_VERSION) ProblemText(t(R.string.problem_app_old_title), t(R.string.problem_app_old_text))
-            else ProblemText(t(R.string.problem_server_old_title), t(R.string.problem_server_old_text, problem.serverVersion, Compatibility.MIN_REVISION))
+            else ProblemText(t(R.string.problem_server_old_title), t(R.string.problem_server_old_text, problem.serverVersion, problem.needed))
         Problem.NeedsSetup -> ProblemText(t(R.string.problem_setup_title), t(R.string.problem_setup_text))
         is Problem.Unreadable -> ProblemText(t(R.string.problem_unreadable_title), t(R.string.problem_unreadable_text))
         is Problem.Local -> when (problem.reason) {

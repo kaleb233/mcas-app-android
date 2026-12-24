@@ -6,6 +6,7 @@ import com.mcas.core.store.RowStore
 import com.mcas.core.store.Seeds
 import com.mcas.core.store.Sql
 import com.mcas.core.store.query
+import com.mcas.core.sync.PhoneSync
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
 import java.io.File
@@ -13,8 +14,9 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * Standalone mode's files in [dir] (ADR 0021). Standalone mode means: `mcas.db` exists. A new database is built in
- * `tmp/` and renamed into place, so a half-made one never counts; the state before the last restore stays in
+ * The files of the phone's own database in [dir] (ADR 0021): the app keeps its data on this phone if `mcas.db`
+ * exists, and in step with a server if that database says so ([isSynced], ADR 0022). A new database is built or loaded
+ * in `tmp/` and renamed into place, so a half-made one never counts; the state before the last restore stays in
  * `pre-restore.db`. Nothing here deletes data without the person asking for it. Every failure is a
  * [LocalStoreException] saying why.
  */
@@ -25,7 +27,7 @@ class LocalStore(
 ) {
     val file: File get() = File(dir, DATABASE)
 
-    /** The state before the last restore, if there was one. */
+    /** The state before the last restore or before the server's data was loaded again, if there was one. */
     val previous: File get() = File(dir, PREVIOUS)
 
     private val tmp: File get() = File(dir, "tmp")
@@ -71,6 +73,17 @@ class LocalStore(
         }
     }
 
+    /**
+     * Whether the data of [db] is synced with a server. That stands in the database, so a lost pairing does not
+     * quietly turn the phone into one that keeps its data to itself.
+     */
+    fun isSynced(db: LocalDatabase): Boolean = failing { notes(db).isActive() }
+
+    /** Starts or ends the sync of [db]; what it knows of the server stays, so it can go on there later. */
+    fun setSynced(db: LocalDatabase, synced: Boolean) = failing { notes(db).setActive(synced) }
+
+    private fun notes(db: LocalDatabase) = PhoneSync(db.forSync, RowStore(clock))
+
     /** A new database with the built-in rows, where there was none. */
     fun create(): LocalDatabase {
         check(!exists()) { "a database exists" }
@@ -79,7 +92,7 @@ class LocalStore(
             try {
                 tmp.mkdirs()
                 discard(building)
-                build(building)
+                build(building, synced = false)
                 moveIntoPlace(building)
             } catch (t: Throwable) {
                 discard(building)
@@ -87,6 +100,45 @@ class LocalStore(
             }
         }
         return open()
+    }
+
+    /**
+     * A new database for a server's data. It stays in `tmp/`, apart from the current one, until everything is loaded
+     * and it takes its place with [adopt] or [replace].
+     */
+    fun newForSync(): LocalDatabase = failing {
+        tmp.mkdirs()
+        val target = File(tmp, LOADING)
+        discard(target)
+        try {
+            build(target, synced = true)
+            LocalDatabase(driver, target).also { it.connect() }
+        } catch (t: Throwable) {
+            discard(target)
+            throw t
+        }
+    }
+
+    /** Throws a database of [newForSync] away. */
+    fun discard(loading: LocalDatabase) {
+        require(loading.file.name == LOADING) { "not a database being loaded" }
+        loading.close()
+        discard(loading.file)
+    }
+
+    /**
+     * Starts with the database [loaded] from the server. One that is there but does not open stays on the phone as the
+     * previous state.
+     */
+    fun adopt(loaded: LocalDatabase): LocalDatabase {
+        loaded.close()
+        return startWith(loaded.file)
+    }
+
+    /** Replaces the data of [db] with what was [loaded] from the server; the current state is kept as in [restore]. */
+    fun replace(db: LocalDatabase, loaded: LocalDatabase) {
+        loaded.close()
+        replaceWith(db, loaded.file)
     }
 
     /** A backup waiting in `tmp/` for [restore] or [openFrom]: checked and already on the current schema. */
@@ -116,7 +168,8 @@ class LocalStore(
                     RestoreCheck.Refused(verdict.reason)
                 }
                 is BackupVerdict.Usable -> {
-                    build(copy)
+                    // Restoring is for a phone on its own: a backup made while syncing starts without the server, too.
+                    build(copy, synced = false)
                     RestoreCheck.Ready(Prepared(copy, verdict.version, verdict.summary))
                 }
             }
@@ -133,15 +186,17 @@ class LocalStore(
      * Starts with [prepared]: when setting up, or in place of a database that cannot be opened. That one stays on the
      * phone as the previous state (with its journal), so even a damaged file is never deleted without asking.
      */
-    fun openFrom(prepared: Prepared): LocalDatabase {
+    fun openFrom(prepared: Prepared): LocalDatabase = startWith(prepared.file)
+
+    private fun startWith(source: File): LocalDatabase {
         failing {
-            if (!prepared.file.isFile) throw IOException("the checked backup is gone")
+            if (!source.isFile) throw IOException("${source.name} is gone")
             if (exists()) {
                 discard(previous)
                 rename(file, previous)
                 journal(file).takeIf { it.exists() }?.let { rename(it, journal(previous)) }
             }
-            moveIntoPlace(prepared.file)
+            moveIntoPlace(source)
         }
         return open()
     }
@@ -150,23 +205,32 @@ class LocalStore(
      * Replaces the data of [db] with [prepared]. The current state is kept as `pre-restore.db` first (replacing the
      * one kept before), then the file is swapped while no statement runs; [db] stays usable either way.
      */
-    fun restore(db: LocalDatabase, prepared: Prepared) = failing {
-        if (!prepared.file.isFile) throw IOException("the checked backup is gone")
+    fun restore(db: LocalDatabase, prepared: Prepared) = replaceWith(db, prepared.file)
+
+    private fun replaceWith(db: LocalDatabase, source: File) = failing {
+        if (!source.isFile) throw IOException("${source.name} is gone")
         val copy = File(tmp, "pre-restore.db")
         tmp.mkdirs()
         discard(copy)
         db.copyTo(copy)
         rename(copy, previous)
-        db.reopenAfter { moveIntoPlace(prepared.file) }
+        db.reopenAfter { moveIntoPlace(source) }
     }
 
     /**
      * Brings back the state before the last restore. The state it replaces becomes the new `pre-restore.db`, so this
      * loses nothing and can be undone the same way. Between the swap and the last rename the replaced state exists only
-     * in `tmp/`; [recover] finishes the step if the app stopped there.
+     * in `tmp/`; [recover] finishes the step if the app stopped there. A previous state that does not open (it was
+     * damaged) is refused and stays.
      */
     fun undoRestore(db: LocalDatabase) = failing {
         if (!previous.isFile) throw IOException("nothing to bring back")
+        (Backups.check(driver, previous) as? BackupVerdict.Refused)?.let { refused ->
+            val reason = if (refused.reason == Refusal.NewerApp) LocalReason.NewerApp else LocalReason.Damaged
+            throw LocalStoreException(Problem.Local(reason, "previous state: ${refused.reason}"))
+        }
+        // It may be older than the app's last update, and from before the sync began or ended.
+        build(previous, synced = isSynced(db))
         val replaced = File(tmp, REPLACED)
         tmp.mkdirs()
         discard(replaced)
@@ -221,13 +285,17 @@ class LocalStore(
         copies.deleteRecursively()
     }
 
-    /** Brings [target] (new or a checked copy) to the current schema and adds the built-in rows; closes it again. */
-    private fun build(target: File) {
+    /**
+     * Brings [target] (new or a checked copy) to the current schema, adds the built-in rows and notes whether it is
+     * synced; closes it again.
+     */
+    private fun build(target: File, synced: Boolean) {
         val db = LocalDatabase(driver, target)
         try {
             db.connect()
             db.withConnection { sql: Sql -> Migrations.migrate(sql) }
             db.write { sql -> Seeds.ensure(sql, RowStore(clock)) }
+            notes(db).setActive(synced)
         } finally {
             db.close()
         }
@@ -270,5 +338,6 @@ class LocalStore(
         const val DATABASE = "mcas.db"
         const val PREVIOUS = "pre-restore.db"
         private const val REPLACED = "replaced.db"
+        private const val LOADING = "loading.db"
     }
 }

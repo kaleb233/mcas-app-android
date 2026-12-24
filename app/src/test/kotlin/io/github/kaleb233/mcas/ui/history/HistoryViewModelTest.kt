@@ -99,7 +99,7 @@ class HistoryViewModelTest {
         var fail = false
         api.on(Endpoints.days) { if (fail) McasException(Problem.Unreachable) else listOf(summary("2026-11-02")) }
         val vm = open()
-        val live = graph!!.session.remote.live
+        val live = graph!!.session.remote.server.live
         live.start()
         advanceUntilIdle()
         api.events.emit(LiveEvent.Ready(4))

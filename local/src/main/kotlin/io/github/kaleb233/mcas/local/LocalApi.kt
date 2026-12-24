@@ -7,6 +7,7 @@ import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.McasJson
 import com.mcas.core.api.Method
 import com.mcas.core.api.badRequest
+import com.mcas.core.service.Clash
 import com.mcas.core.service.DayService
 import com.mcas.core.service.EntryService
 import com.mcas.core.service.Operations
@@ -32,10 +33,10 @@ import kotlinx.serialization.SerializationException
 import java.time.ZoneId
 
 /**
- * [McasApi] on the phone's own database (standalone mode, ADR 0021): the same calls answered by core's [Operations],
- * the code the server answers them with. Writes are recorded as [WriteContext.LOCAL] and change rows in merge mode
- * like a paired device; errors are the server's ([Problem.Server] with core's error codes), a failing database is
- * [Problem.Local]. Pairing, the device and live events are the server's own and not answered here.
+ * [McasApi] on the phone's own database (ADR 0021): the same calls answered by core's [Operations], the code the
+ * server answers them with. Writes are recorded as [WriteContext.LOCAL] and change rows in merge mode like a paired
+ * device; errors are the server's ([Problem.Server] with core's error codes), a failing database is [Problem.Local].
+ * Pairing, the device and live events are the server's own and not answered here.
  */
 class LocalApi(
     private val db: LocalDatabase,
@@ -43,6 +44,8 @@ class LocalApi(
     /** The phone's time zone, read at every call: days and default ranges follow it when the person travels. */
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** With sync: asks the person where a change of the server and an edit meet; otherwise the newer edit wins. */
+    private val clash: Clash? = null,
 ) : McasApi {
     private val store = RowStore(clock, db)
     private val entries = EntryService(db, store)
@@ -74,7 +77,7 @@ class LocalApi(
         require(endpoint in operations.endpoints) { "$endpoint is not answered on the phone" }
         // Like a paired device: changes and deletes merge field by field, dated to when the person saved.
         val merge = endpoint.method == Method.PUT || endpoint.method == Method.PATCH || endpoint.method == Method.DELETE
-        val context = WriteContext(source = WriteContext.LOCAL, merge = merge, clientEditedAt = if (merge) editedAt else null)
+        val context = WriteContext(source = WriteContext.LOCAL, merge = merge, clientEditedAt = if (merge) editedAt else null, clash = clash)
         return withContext(io) {
             try {
                 val value = WriteContext.within(context) { operations.handle(endpoint, received(endpoint, input), CallParams(path, query)) }
@@ -90,7 +93,7 @@ class LocalApi(
         }
     }
 
-    /** No one else writes here, so nothing ever happens on this stream. */
+    /** The stream is the server's: with sync, the app listens to that one and loads what it announces. */
     override fun events(): Flow<LiveEvent> = flow { awaitCancellation() }
 
     /**

@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.mcas.core.NightTime
@@ -66,6 +67,7 @@ import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.problemText
+import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.timeText
 import io.github.kaleb233.mcas.ui.today.TodayData
 import io.github.kaleb233.mcas.ui.today.dayStats
@@ -90,11 +92,14 @@ data class TodayActions(
     val pickDate: (LocalDate) -> Unit = {},
     val add: (EntryKind) -> Unit = {},
     val open: (EntryKind, String) -> Unit = { _, _ -> },
-    val checkIn: (String, JsonElement) -> Unit = { _, _ -> },
+    /** Saves a check-in field; the last one is the rev of the check-in the person saw (0: none yet). */
+    val checkIn: (String, JsonElement, Long) -> Unit = { _, _, _ -> },
     val retry: () -> Unit = {},
     val openCard: () -> Unit = {},
     /** Standalone mode: the page with the backups. */
     val openBackups: () -> Unit = {},
+    val openSync: () -> Unit = {},
+    val openSettle: () -> Unit = {},
 )
 
 /** The journal of one day: switch the day, log, check in, see the timeline (web: Tagebuch). */
@@ -150,6 +155,7 @@ fun TodayScreen(
                 )
                 OutlineButton(stringResource(R.string.action_open_backups), actions.openBackups, icon = TablerIcons.Database)
             }
+            data.syncNotice?.let { SyncNoticeView(it, zone, actions) }
             QuickAddGrid(actions.add)
             val day = data.day
             if (day == null) {
@@ -202,6 +208,32 @@ fun TodayScreen(
     }
 }
 
+/** What the person has to do for the sync, with the way there; without anything to do, Today says nothing about it. */
+@Composable
+private fun SyncNoticeView(notice: SyncNotice, zone: ZoneId, actions: TodayActions) {
+    val res = LocalResources.current
+    when (notice) {
+        SyncNotice.Unpaired ->
+            Notice(stringResource(R.string.sync_unpaired_title), Tone.Red, TablerIcons.PlugConnectedX, text = stringResource(R.string.sync_unpaired_text))
+        SyncNotice.Replaced ->
+            Notice(stringResource(R.string.sync_replaced_title), Tone.Yellow, TablerIcons.AlertTriangle, text = stringResource(R.string.sync_replaced_text))
+        is SyncNotice.Incompatible -> problemText(notice.problem, res).let { Notice(it.title, Tone.Yellow, TablerIcons.AlertTriangle, text = it.text) }
+        is SyncNotice.Questions -> Notice(
+            pluralStringResource(R.plurals.today_sync_questions, notice.count, notice.count), Tone.Yellow, TablerIcons.AlertTriangle,
+            text = stringResource(R.string.sync_questions_text),
+        )
+        is SyncNotice.Waiting -> Notice(
+            stringResource(R.string.today_sync_waiting, dateTimeText(notice.since, zone)), Tone.Yellow, TablerIcons.Clock,
+            text = listOfNotNull(notice.problem?.let { problemText(it, res).title + "." }, stringResource(R.string.today_sync_waiting_text)).joinToString(" "),
+        )
+    }
+    if (notice is SyncNotice.Questions) {
+        OutlineButton(stringResource(R.string.action_settle), actions.openSettle, icon = TablerIcons.Check)
+    } else {
+        OutlineButton(stringResource(R.string.action_open_sync), actions.openSync, icon = TablerIcons.Refresh)
+    }
+}
+
 /** All eight kinds, four per row – two with a very large font, so no label is cut off. */
 @Composable
 private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
@@ -219,12 +251,15 @@ private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
 
 /**
  * The check-in as in the web app: every field saves on its own (PATCH); text fields when the person leaves them, and
- * a field being typed in is never overwritten by an update from elsewhere.
+ * a field being typed in is never overwritten by an update from elsewhere. Each save names the check-in the person
+ * saw, so a change that arrived meanwhile is not lost unseen.
  */
 @Composable
-private fun CheckInCard(data: TodayData, zone: ZoneId, save: (String, JsonElement) -> Unit) {
+private fun CheckInCard(data: TodayData, zone: ZoneId, checkIn: (String, JsonElement, Long) -> Unit) {
     val locale = currentLocale
     val log: DailyLogDto? = data.day?.dailyLog
+    val rev = log?.rev ?: 0
+    fun save(field: String, value: JsonElement, seen: Long = rev) = checkIn(field, value, seen)
     val pending = data.pendingCheckIn
     fun shown(field: String): JsonElement? = pending[field]
     val energy = shown(DailyLogFields.ENERGY_LEVEL)?.let { (it as? JsonPrimitive)?.intOrNull } ?: if (DailyLogFields.ENERGY_LEVEL in pending) null else log?.energyLevel
@@ -253,11 +288,11 @@ private fun CheckInCard(data: TodayData, zone: ZoneId, save: (String, JsonElemen
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             CommitField(
-                stringResource(R.string.checkin_weight_morning), log?.weightMorningKg?.let { formatDecimal(it, locale) }.orEmpty(), Modifier.weight(1f), suffix = "kg",
-            ) { text -> save(DailyLogFields.WEIGHT_MORNING_KG, decimalOrNull(text, Rules.WEIGHT_KG)) }
+                stringResource(R.string.checkin_weight_morning), log?.weightMorningKg?.let { formatDecimal(it, locale) }.orEmpty(), rev, Modifier.weight(1f), suffix = "kg",
+            ) { text, seen -> save(DailyLogFields.WEIGHT_MORNING_KG, decimalOrNull(text, Rules.WEIGHT_KG), seen) }
             CommitField(
-                stringResource(R.string.checkin_weight_evening), log?.weightEveningKg?.let { formatDecimal(it, locale) }.orEmpty(), Modifier.weight(1f), suffix = "kg",
-            ) { text -> save(DailyLogFields.WEIGHT_EVENING_KG, decimalOrNull(text, Rules.WEIGHT_KG)) }
+                stringResource(R.string.checkin_weight_evening), log?.weightEveningKg?.let { formatDecimal(it, locale) }.orEmpty(), rev, Modifier.weight(1f), suffix = "kg",
+            ) { text, seen -> save(DailyLogFields.WEIGHT_EVENING_KG, decimalOrNull(text, Rules.WEIGHT_KG), seen) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             TimeField(
@@ -268,15 +303,15 @@ private fun CheckInCard(data: TodayData, zone: ZoneId, save: (String, JsonElemen
                 onPick = { picked -> save(DailyLogFields.SLEEP_START_TIME, JsonPrimitive(NightTime.timestamp(data.date, picked, zone))) },
                 modifier = Modifier.weight(1f),
             )
-            CommitField(stringResource(R.string.checkin_urine_volume), log?.urinVolumeMl?.toString().orEmpty(), Modifier.weight(1f), suffix = "ml", integer = true) { text ->
-                save(DailyLogFields.URIN_VOLUME_ML, text.trim().toLongOrNull()?.takeIf { it in Rules.URINE_VOLUME_ML }?.let(::JsonPrimitive) ?: JsonNull)
-            }
+            CommitField(
+                stringResource(R.string.checkin_urine_volume), log?.urinVolumeMl?.toString().orEmpty(), rev, Modifier.weight(1f), suffix = "ml", integer = true,
+            ) { text, seen -> save(DailyLogFields.URIN_VOLUME_ML, text.trim().toLongOrNull()?.takeIf { it in Rules.URINE_VOLUME_ML }?.let(::JsonPrimitive) ?: JsonNull, seen) }
         }
         FieldLabel(stringResource(R.string.checkin_urine_sg))
         SgPicker(sg, { value -> save(DailyLogFields.URIN_SG, value?.let(::JsonPrimitive) ?: JsonNull) }, format = { formatDecimal(it, locale, digits = 3) })
         CommitField(
-            stringResource(R.string.checkin_day_note), (shown(DailyLogFields.COMMENT) as? JsonPrimitive)?.contentOrNull ?: log?.comment.orEmpty(), singleLine = false,
-        ) { text -> save(DailyLogFields.COMMENT, text.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull) }
+            stringResource(R.string.checkin_day_note), (shown(DailyLogFields.COMMENT) as? JsonPrimitive)?.contentOrNull ?: log?.comment.orEmpty(), rev, singleLine = false,
+        ) { text, seen -> save(DailyLogFields.COMMENT, text.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull, seen) }
     }
 }
 
@@ -285,26 +320,29 @@ private fun decimalOrNull(text: String, range: ClosedFloatingPointRange<Double>)
 
 /**
  * A text field that saves when the person leaves it (or presses done) and only then; while it has the focus, a new
- * value from the server does not replace what is being typed.
+ * value from the server does not replace what is being typed. [onCommit] gets the [rev] the person started from.
  */
 @Composable
 private fun CommitField(
     label: String,
     serverValue: String,
+    rev: Long,
     modifier: Modifier = Modifier,
     suffix: String? = null,
     integer: Boolean = false,
     singleLine: Boolean = true,
-    onCommit: (String) -> Unit,
+    onCommit: (String, Long) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var seen by remember { mutableStateOf(rev) }
     var text by remember { mutableStateOf(serverValue) }
     LaunchedEffect(serverValue) { if (!focused) text = serverValue }
     LabeledField(
         label, text, { text = it }, modifier, suffix = suffix, number = !integer && singleLine, integer = integer, singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
         onFocusChange = { now ->
-            if (focused && !now && text != serverValue) onCommit(text)
+            if (now && !focused) seen = rev
+            if (focused && !now && text != serverValue) onCommit(text, seen)
             focused = now
         },
     )

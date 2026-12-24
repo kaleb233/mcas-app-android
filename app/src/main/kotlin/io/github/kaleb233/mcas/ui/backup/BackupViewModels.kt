@@ -55,9 +55,13 @@ private class PendingBackup(private val graph: AppGraph) {
     }
 }
 
-/** The page "Data on this phone" (standalone mode): backups by hand and daily, restoring, deleting all data. */
+/**
+ * The page "Data on this phone": backups by hand and daily; in standalone mode also restoring and deleting all data –
+ * with sync the server's state would come back, and the page "Sync" has the ways out.
+ */
 data class DataPageState(
     val backup: BackupState = BackupState(),
+    val synced: Boolean = false,
     /** The state before the last restore is kept on this phone. */
     val hasPrevious: Boolean = false,
     val saving: Boolean = false,
@@ -83,6 +87,7 @@ class DataViewModel(private val graph: AppGraph) : ViewModel() {
 
     init {
         viewModelScope.launch { graph.backups.state.collect { backup -> _state.update { it.copy(backup = backup) } } }
+        viewModelScope.launch { graph.syncInfo.collect { info -> _state.update { it.copy(synced = info != null) } } }
         viewModelScope.launch { refreshPrevious() }
     }
 
@@ -235,9 +240,13 @@ class StandaloneSetupViewModel(private val graph: AppGraph) : ViewModel() {
     override fun onCleared() = pending.discardLater()
 }
 
-/** Standalone mode's database cannot be opened: try again, restore a backup, keep the file, or start afresh. */
+/**
+ * The phone's database cannot be opened: try again, restore a backup, keep the file, or start afresh. One that was
+ * synced can be loaded from the server again instead, or given up for working online.
+ */
 data class UnavailableState(
     val problem: Problem.Local,
+    val synced: Boolean = false,
     val retrying: Boolean = false,
     val checking: Boolean = false,
     val restore: RestoreStep? = null,
@@ -250,8 +259,8 @@ data class UnavailableState(
     val deleteProblem: Problem.Local? = null,
 )
 
-class UnavailableViewModel(private val graph: AppGraph, problem: Problem.Local) : ViewModel() {
-    private val _state = MutableStateFlow(UnavailableState(problem))
+class UnavailableViewModel(private val graph: AppGraph, problem: Problem.Local, synced: Boolean = false) : ViewModel() {
+    private val _state = MutableStateFlow(UnavailableState(problem, synced))
     val state: StateFlow<UnavailableState> = _state.asStateFlow()
     private val pending = PendingBackup(graph)
 
@@ -303,10 +312,15 @@ class UnavailableViewModel(private val graph: AppGraph, problem: Problem.Local) 
         }
     }
 
+    /** Loads everything from the server again; the file that does not open stays as the previous state. */
+    fun fetchAgain() {
+        graph.appScope.launch { graph.session.fetchAgain() }
+    }
+
     fun delete() {
         _state.update { it.copy(deleting = true, deleteProblem = null) }
         graph.appScope.launch {
-            val problem = graph.backups.leave()
+            val problem = if (_state.value.synced) graph.backups.leave(graph.session::onlineOnly) else graph.backups.leave()
             _state.update { it.copy(deleting = false, deleteProblem = problem) }
         }
     }

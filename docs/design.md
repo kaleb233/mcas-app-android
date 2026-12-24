@@ -69,9 +69,10 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
 Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge,
-Verbindung bzw. im Standalone-Modus „Daten auf diesem Handy“, Darstellung, Gerät, Info). Den **Notfallausweis**
-erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen geschieht in
-Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt den Modus ab.
+Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Darstellung, Gerät, Info). Den
+**Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen
+geschieht in Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt
+den Modus ab.
 Unterseiten (Reaktion, Katalog, Notfallausweis) behalten den Tab, aus dem sie kommen; ein Tipp auf den aktiven Tab
 führt zu dessen Startseite zurück.
 
@@ -161,6 +162,34 @@ Freitext-Karte (Notfallplan, Narkose, Hinweise) nennt der Kartentitel das Feld, 
 gespeichert“ (ein Rollback schreibt nichts), Formulare bleiben bei „Speicher voll“ oder „Speicherfehler“ einfach offen.
 Ein Link `mcas://pair` zeigt im Standalone-Modus nur den Hinweis, dass Verbinden mit dem Abgleich kommt.
 
+**Mit 3e-2** kam der **Abgleich** dazu (Freigabe mit dem PR) – Daten auf dem Handy und auf dem Server:
+
+- **Einrichtung:** „Auf dem Handy, mit dem Server abgleichen“ ist wählbar. Die drei Karten sind jetzt Optionsfelder mit
+  Kreis rechts (auch der Screenreader sagt, welche gewählt ist). Die Bestätigung beim Koppeln nennt, dass die Daten auch
+  auf dem Handy liegen werden. Im Client-Modus führt *Mehr → Daten auch auf dem Handy speichern* zu einer Seite, die sagt,
+  was sich ändert, was auf dem Server bleibt und wie die Daten geschützt sind.
+- **Daten laden:** Fortschritt „n von m Einträgen“; bricht es ab, steht der Grund da, mit „Erneut versuchen“ und
+  „Vorerst nur online arbeiten“. Bis alles da ist, ändert sich nichts.
+- **Mehr** zeigt oben die Karte „Abgleich“: ein Badge mit Icon und Text (abgeglichen, gleicht ab, Änderungen warten, zu
+  klären, angehalten, nicht mehr gekoppelt), wann zuletzt abgeglichen wurde, offene Fragen, „Abgleich“ und „Backups und
+  Daten“.
+- **Abgleich:** Stand, was wartet und seit wann, „Jetzt abgleichen“, die Verbindung und „Abgleich beenden“ mit beiden
+  Wegen, je mit ihrer Folge („Nur noch online arbeiten“ nennt, wie viele Änderungen verloren gingen). Kommt vom Server ein
+  anderer Datenstand, steht oben die Wahl „Zusammenführen“ oder „Stand des Servers übernehmen“.
+- **Abgleich klären:** eine Liste der Fragen mit Eintrag, Zeit und Grund, darunter „Alle vom Handy“ / „Alle vom Server“
+  mit Bestätigung. Je Frage eine Seite mit beiden Werten, wann und wo sie entstanden; nichts ist vorausgewählt. Ist ein
+  Eintrag auf einer Seite gelöscht, stehen beide Seiten ganz da, dann „Behalten“ oder zweistufig „Löschen“ (bei noch
+  benutzten „Archivieren“). Vom Server Abgelehntes nennt den Grund und führt zum Bearbeiten.
+- **Heute** meldet sich nur, wenn etwas zu tun ist: Fragen offen, seit mehr als drei Tagen nicht abgeglichen, nicht mehr
+  gekoppelt, anderer Datenstand, Server zu alt.
+- **Daten auf diesem Handy** erklärt mit Abgleich, warum es „Backup einspielen“ dort nicht gibt. Sind die Daten nicht
+  lesbar, bietet die Seite „Vom Server neu laden“ statt eines Backups an.
+
+**Abweichungen vom Plan (3e-2):** „Vorherigen Stand zurückholen“ geht auch mit Abgleich; danach fragt die App, wie es mit
+dem Server weitergeht. Ändert sich ein Wert, während man gerade entscheidet, gilt die Auswahl nicht mehr, und ein Hinweis
+bittet, noch einmal hinzusehen. „Heute“ meldet auch einen anderen Datenstand und einen zu alten Server, nicht nur Fragen,
+Wartendes und die Kopplung – der Abgleich steht dann genauso still.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -180,7 +209,8 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - „Heute“, die Reaktion, der Notfallausweis und das Profil zusätzlich als ganze Seite (`today_full`, `reaction_full`,
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`) und sein Notfallausweis
-  (`emergency_card_standalone_full`),
+  (`emergency_card_standalone_full`) sowie die selteneren Zustände des Abgleichs (`sync_…_full`, `settle_…_full`,
+  `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)

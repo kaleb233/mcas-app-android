@@ -42,15 +42,24 @@ data class PairUiState(
     val confirmAddress: ServerAddress? = null,
     /** Paired at the server, but the phone could not store the pairing (Keystore): pair again with a new code. */
     val storeFailed: Boolean = false,
+    /** The data comes to this phone as well (ADR 0022); it is loaded after pairing. */
+    val sync: Boolean = false,
+    val done: Boolean = false,
 )
 
 /**
  * Pairing in two steps: check the address (`GET /api/info`), show what answered, then exchange the code for a token.
- * A link never pairs on its own and never switches the certificate check off.
+ * A link never pairs on its own and never switches the certificate check off. With [sync], the phone keeps the data as
+ * well, so the server has to be one that syncs. A phone that syncs already is paired again: it goes on with its data.
  */
-class PairViewModel(private val graph: AppGraph, private val handle: SavedStateHandle, defaultDeviceName: String) : ViewModel() {
+class PairViewModel(private val graph: AppGraph, private val handle: SavedStateHandle, defaultDeviceName: String, sync: Boolean = false) : ViewModel() {
+    private val again = graph.sync != null
+    private val needsSync = sync || again
     private val _state = MutableStateFlow(
-        PairUiState(handle.get<String>(FORM)?.let { kotlinx.serialization.json.Json.decodeFromString(PairForm.serializer(), it) } ?: PairForm(deviceName = defaultDeviceName)),
+        PairUiState(
+            handle.get<String>(FORM)?.let { kotlinx.serialization.json.Json.decodeFromString(PairForm.serializer(), it) } ?: PairForm(deviceName = defaultDeviceName),
+            sync = sync && !again,
+        ),
     )
     val state: StateFlow<PairUiState> = _state.asStateFlow()
 
@@ -88,7 +97,7 @@ class PairViewModel(private val graph: AppGraph, private val handle: SavedStateH
         _state.update { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
             try {
-                val info = graph.pairing.check(address, trust(form, address))
+                val info = graph.pairing.check(address, trust(form, address), needsSync)
                 _state.update { it.copy(busy = false, confirm = info, confirmAddress = address) }
             } catch (e: McasException) {
                 _state.update { it.copy(busy = false, problem = e.problem) }
@@ -110,8 +119,9 @@ class PairViewModel(private val graph: AppGraph, private val handle: SavedStateH
                 return@launch
             }
             try {
-                graph.session.paired(StoredPairing.of(paired, form.deviceName.ifBlank { DEFAULT_NAME }, graph.clock()))
+                graph.session.paired(StoredPairing.of(paired, form.deviceName.ifBlank { DEFAULT_NAME }, graph.clock(), sync = needsSync))
                 handle.remove<String>(FORM)
+                _state.update { it.copy(busy = false, done = true) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

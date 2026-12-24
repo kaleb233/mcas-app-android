@@ -88,7 +88,7 @@ class TodayViewModelTest {
         val vm = TodayViewModel(graph, SavedStateHandle())
         advanceUntilIdle()
         val connection = graph.session.remote
-        connection.live.start()
+        connection.server.live.start()
         advanceUntilIdle()
         api.events.emit(LiveEvent.Ready(10))
         api.events.emit(LiveEvent.Change(11, listOf("drink_entries"), listOf("web")))
@@ -96,6 +96,6 @@ class TodayViewModelTest {
         advanceTimeBy(400)
         assertEquals(2, api.callsTo(Endpoints.day).size, "two changes, one reload")
         assertNull(vm.state.value.problem)
-        connection.live.stop()
+        connection.server.live.stop()
     }
 }

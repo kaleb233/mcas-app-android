@@ -30,6 +30,12 @@ import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TimelineDto
 import com.mcas.core.api.VitalDto
+import com.mcas.core.store.Row
+import com.mcas.core.sync.SyncContent
+import com.mcas.core.sync.SyncIssue
+import com.mcas.core.sync.SyncQuestion
+import com.mcas.core.sync.SyncSide
+import com.mcas.core.sync.SyncTables
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
@@ -41,7 +47,9 @@ import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.backup.BackupFailure
 import io.github.kaleb233.mcas.data.backup.BackupState
 import io.github.kaleb233.mcas.local.BackupSummary
+import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.Refusal
+import io.github.kaleb233.mcas.local.SyncState
 import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.backup.DataPageState
 import io.github.kaleb233.mcas.ui.backup.RestoreStep
@@ -76,6 +84,12 @@ import io.github.kaleb233.mcas.ui.reactions.ReactionData
 import io.github.kaleb233.mcas.ui.reactions.ReactionsData
 import io.github.kaleb233.mcas.ui.setup.PairForm
 import io.github.kaleb233.mcas.ui.setup.PairUiState
+import io.github.kaleb233.mcas.ui.sync.LoadPageState
+import io.github.kaleb233.mcas.ui.sync.SettleItemState
+import io.github.kaleb233.mcas.ui.sync.SettleState
+import io.github.kaleb233.mcas.ui.sync.SyncInfo
+import io.github.kaleb233.mcas.ui.sync.SyncNotice
+import io.github.kaleb233.mcas.ui.sync.SyncPageState
 import io.github.kaleb233.mcas.ui.today.BackupDue
 import io.github.kaleb233.mcas.ui.today.TodayData
 import java.time.LocalDate
@@ -190,6 +204,7 @@ class Samples(private val res: Resources) {
         loading: Boolean = false,
         backupDue: Boolean = false,
         lastBackup: Long? = null,
+        sync: Sync? = null,
     ): TodayData = TodayData(
         date = TODAY,
         today = TODAY,
@@ -200,7 +215,11 @@ class Samples(private val res: Resources) {
         online = !offline,
         live = if (offline) LiveState.Waiting(Problem.Unreachable, 5_000) else LiveState.Live,
         backupDue = if (backupDue) BackupDue(lastBackup) else null,
+        syncNotice = sync?.let { SyncNotice.of(sync(it), now) },
     )
+
+    /** The moment the pictures are taken. */
+    val now: Long get() = at("14:50")
 
     private fun time(text: String) = EntryTime(TODAY.toString(), text)
 
@@ -243,7 +262,7 @@ class Samples(private val res: Resources) {
         )
     }
 
-    fun pair(problem: Problem? = null, confirm: Boolean = false): PairUiState {
+    fun pair(problem: Problem? = null, confirm: Boolean = false, sync: Boolean = false): PairUiState {
         val form = PairForm(https = true, address = "192.168.1.20:8420", code = "ABCD-EFGH", deviceName = "Pixel 9", skipCertificateCheck = true)
         val address = ServerAddress.parse(form.address, form.https)
         return PairUiState(
@@ -251,6 +270,7 @@ class Samples(private val res: Resources) {
             problem = problem,
             confirm = if (confirm) info() else null,
             confirmAddress = if (confirm) address else null,
+            sync = sync,
         )
     }
 
@@ -464,13 +484,101 @@ class Samples(private val res: Resources) {
 
     fun moreStandalone(backup: Backup = Backup.Daily): MoreData = MoreData(standalone = true, settings = AppSettings(), catalog = catalog(), backup = backup(backup))
 
-    fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false): DataPageState =
-        DataPageState(backup(backup), hasPrevious = restored, restore = restore, restored = restored)
+    fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false, synced: Boolean = false): DataPageState =
+        DataPageState(backup(backup), synced, hasPrevious = restored || synced, restore = restore, restored = restored)
 
     fun standaloneSetup(folder: Boolean = false, restore: RestoreStep? = null): StandaloneSetupState =
         StandaloneSetupState(step = if (folder) StandaloneStep.Folder else StandaloneStep.Start, restore = restore)
 
-    fun unavailable(reason: LocalReason = LocalReason.Damaged): UnavailableState = UnavailableState(Problem.Local(reason))
+    fun unavailable(reason: LocalReason = LocalReason.Damaged, synced: Boolean = false): UnavailableState = UnavailableState(Problem.Local(reason), synced)
+
+    // ---- With sync (phase 3e) ---------------------------------------------------------------------
+
+    private val pairing get() = more().pairing!!.copy(baseUrl = "https://mcas.example.org", trust = TrustMode.System)
+
+    private fun issue(
+        table: String,
+        key: String,
+        phone: Row,
+        server: Row? = phone,
+        question: SyncQuestion? = null,
+        fields: Set<String> = emptySet(),
+        phoneDeleted: Boolean = false,
+        serverDeleted: Boolean = false,
+        code: String? = null,
+        message: String? = null,
+    ) = SyncIssue(
+        SyncTables.byName(table)!!, id(key), question, fields, code, message, SyncContent(phone, phoneDeleted), at("14:05"),
+        server?.let { SyncContent(it, serverDeleted) }, at("13:40"), "web",
+    )
+
+    /** A drink with another amount and another note on each side. */
+    val issueFields: SyncIssue
+        get() {
+            val phone = mapOf(
+                "timestamp" to at("10:15"), "date" to TODAY.toString(), "isNight" to false, "volumeMl" to 500L, "containerId" to id("bottle"),
+                "comment" to pick("Kräutertee", "Herbal tea"),
+            )
+            val server = phone + mapOf("volumeMl" to 250L, "containerId" to id("glass"), "comment" to pick("Kräutertee, nur halb getrunken", "Herbal tea, only drank half"))
+            return issue("drink_entries", "drink", phone, server, fields = setOf("volumeMl", "comment"))
+        }
+
+    /** A meal changed here and deleted on the server. */
+    val issueDeleted: SyncIssue
+        get() {
+            val meal = mapOf(
+                "timestamp" to at("12:30"), "date" to TODAY.toString(), "size" to "LARGE", "preparation" to "FRESH", "foodIds" to listOf(id("rice"), id("chicken")),
+                "comment" to pick("In Ruhe gegessen", "Eaten without rushing"),
+            )
+            return issue("meal_entries", "meal", meal, question = SyncQuestion.DELETED_ON_SERVER, serverDeleted = true)
+        }
+
+    /** A food deleted here that a meal on the server still uses. */
+    val issueInUse: SyncIssue
+        get() {
+            val food = mapOf(
+                "name" to pick("Hähnchen", "Chicken"), "isProteinRich" to true, "isHistamineRich" to false, "category" to "MEAT", "isActive" to true, "histamineLevel" to 1L,
+                "isLiberator" to false, "isDaoBlocker" to false, "tolerance" to "SAFE", "notes" to null,
+            )
+            return issue("food_items", "chicken", food, question = SyncQuestion.IN_USE, phoneDeleted = true)
+        }
+
+    /** A tag the server did not take. */
+    val issueRejected: SyncIssue
+        get() = issue(
+            "tags", "stress", mapOf("category" to "TRIGGER", "symptomDefId" to null, "name" to pick("Baustelle nebenan", "Building site next door"), "color" to null, "sortOrder" to 4L, "isActive" to true),
+            server = null, question = SyncQuestion.REJECTED, code = "validation", message = "category",
+        )
+
+    private val issues get() = listOf(issueFields, issueDeleted, issueInUse, issueRejected)
+
+    fun sync(kind: Sync = Sync.Ok): SyncInfo {
+        val state = SyncState(known = true, lastSuccess = at("14:46"))
+        return when (kind) {
+            Sync.Ok -> SyncInfo(pairing, state)
+            Sync.Waiting -> SyncInfo(
+                pairing, state.copy(lastSuccess = at("18:20", TODAY.minusDays(4)), pending = 7, pendingSince = at("19:05", TODAY.minusDays(4)), problem = Problem.Unreachable),
+            )
+            Sync.Questions -> SyncInfo(pairing, state.copy(issues = issues))
+            Sync.Replaced -> SyncInfo(pairing, state.copy(pending = 2, pendingSince = at("13:10"), problem = Problem.Server(409, "epoch_changed")))
+            Sync.Unpaired -> SyncInfo(null, state.copy(pending = 3, pendingSince = at("11:30")))
+        }
+    }
+
+    fun moreSync(kind: Sync = Sync.Ok): MoreData = MoreData(sync = sync(kind), settings = AppSettings(), catalog = catalog(), backup = backup(Backup.None))
+
+    fun syncPage(kind: Sync = Sync.Ok, leaveProblem: Problem? = null): SyncPageState {
+        val info = sync(kind)
+        return SyncPageState(info, status = more().status?.takeIf { kind == Sync.Ok || kind == Sync.Questions }, leaveProblem = leaveProblem)
+    }
+
+    fun settle(confirming: SyncSide? = null) = SettleState(issues, catalog(), confirming = confirming)
+
+    fun settleItem(issue: SyncIssue, choices: Map<String, SyncSide> = emptyMap()) = SettleItemState(issue, catalog(), own = "device:sample", choices = choices)
+
+    fun load(problem: Problem? = null, replaces: Boolean = false) = LoadPageState(LoadProgress(1_500, 4_287), problem, replaces)
+
+    enum class Sync { Ok, Waiting, Questions, Replaced, Unpaired }
 
     enum class Backup { None, Daily, Failing }
 

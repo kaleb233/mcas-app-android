@@ -5,19 +5,47 @@ Mahlzeiten und Messungen unterwegs erfassen. Drei Modi, die man bei der Einricht
 
 - **Client** – redet nur mit dem eigenen MCAS-Server (Phase 3c)
 - **Standalone** – eigene Datenbank auf dem Handy, ganz ohne Server, mit täglichen Backups (Phase 3d)
-- **Standalone + Sync** – eigene Datenbank, gleicht mit dem Server ab (kommt mit Phase 3e)
+- **Standalone + Sync** – eigene Datenbank, gleicht mit dem Server ab (Phase 3e)
 
 Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3d – Standalone.** Die App arbeitet entweder mit dem eigenen MCAS-Server (Client-Modus: alles über dessen
-REST-API, auf dem Handy liegen nur Einstellungen und der Geräte-Schlüssel) oder ganz ohne Server mit einer eigenen
-Datenbank auf dem Handy (Standalone). Beide Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten
-und Reaktionen kommen aus dem Modul `core` des Servers. Als Nächstes kommt der Abgleich (3e). Plan und
-Entscheidungen: [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
-und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md). Gestaltung:
+**Phase 3e – Abgleich.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
+dem Handy liegen nur Einstellungen und der Geräte-Schlüssel), ganz ohne Server mit einer eigenen Datenbank
+(Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
+Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. Als Nächstes lassen sich Daten aus dem
+Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
+[Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
+[ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone) und
+[ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
+
+### Abgleich
+
+- **Einrichtung:** „Auf dem Handy, mit dem Server abgleichen“ wählen und koppeln, oder im Client-Modus *Mehr → Daten
+  auch auf dem Handy speichern*. Die App lädt zuerst alles in eine neue Datei; bis das fertig ist, ändert sich nichts.
+  Bricht das Laden ab, geht es mit „Erneut versuchen“ weiter – oder vorerst nur online.
+- **Was aufs Handy kommt:** alles, was die App zeigt – Tagebuch, Reaktionen, Kataloge, Vitalwerte, Profil und
+  Therapiephasen. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
+- **Wann abgeglichen wird:** nur solange die App offen ist – beim Öffnen, eine Sekunde nach dem Speichern, bei
+  Änderungen im Web, sobald das Netz zurück ist und beim Verlassen der App; von Hand mit *Mehr → Abgleich → Jetzt
+  abgleichen*. Offline Erfasstes liegt bis dahin nur auf dem Handy; „Heute“ erinnert nach drei Tagen.
+- **Fragen statt raten:** Haben Handy und Server dasselbe verschieden geändert, bleibt jede Seite bei ihrem Stand, bis
+  man unter *Abgleich klären* entscheidet – je Eintrag oder für alle auf einmal. Gefragt wird auch, wenn eine Seite
+  etwas gelöscht hat, das die andere geändert hat oder noch benutzt, und wenn der Server einen Eintrag ablehnt. Alles
+  andere läuft weiter. Änderungen an verschiedenen Feldern kommen ohne Frage zusammen.
+- **Server aus einem Backup wiederhergestellt:** Der Abgleich hält an, bis man wählt: „Zusammenführen“ (was dem Server
+  fehlt, kommt vom Handy zurück) oder „Stand des Servers übernehmen“ (das Handy lädt neu, sein Stand bleibt als
+  vorheriger Stand).
+- **Kopplung verloren:** Die Daten bleiben auf dem Handy und alles geht weiter; „Neu koppeln“ setzt den Abgleich fort.
+- **Beenden:** „Nur noch online arbeiten“ löscht die Daten auf dem Handy (vorher steht dort, wie viele Änderungen noch
+  nicht auf dem Server sind). „Ohne Server weiter“ trennt die Kopplung und behält sie; wieder verbinden kommt mit 3e-3.
+- **Backups** gehen wie im Standalone-Modus, aber ohne Erinnerung in „Heute“. Einspielen gibt es mit Abgleich nicht,
+  weil gleich darauf wieder der Stand des Servers käme – zurück geht es mit einem Server-Backup in der Web-App.
+- **Schutz:** Die Gesundheitsdaten liegen dann auch auf dem Handy, geschützt wie alles dort mit der Displaysperre.
+  „Trennen“ in der Web-App beendet den Abgleich, löscht aber nichts auf dem Handy.
+- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 3 (Version 0.0.18).
 
 ### Standalone
 
@@ -39,8 +67,8 @@ und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-
   der Stand davor bleibt auf dem Handy und lässt sich mit „Vorherigen Stand zurückholen“ wiederherstellen.
 - **Daten beschädigt:** Lässt sich die Datenbank nicht öffnen, löscht die App nichts. Sie bietet an, ein Backup
   einzuspielen, die Datei zu sichern (z. B. um Hilfe zu holen) oder – zweistufig – zu löschen und neu zu beginnen.
-- **Modus wechseln:** In 3d heißt das: Backup speichern, dann *Backups und Daten → Alle Daten löschen* und neu
-  einrichten. Daten in einen anderen Modus mitnehmen kommt mit dem Abgleich (3e). Android-Cloud-Backup bleibt aus.
+- **Modus wechseln:** Backup speichern, dann *Backups und Daten → Alle Daten löschen* und neu einrichten. Daten aus dem
+  Standalone-Modus zum Server mitnehmen kommt mit 3e-3. Android-Cloud-Backup bleibt aus.
 - **Notfallausweis und Profil** kommen im Standalone-Modus aus der Datenbank auf dem Handy. Therapiephasen legt nur
   die Web-App an; die Dauermedikation trägt man auf dem Handy vorerst unter „Weitere Hinweise“ im Profil ein.
 
@@ -66,8 +94,8 @@ und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-
   noch verwendet wird, lässt sich nicht löschen – die App bietet dann „Archivieren“ an. Die Verträglichkeit eines
   Lebensmittels setzt nur der Mensch.
 - **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – im Client-Modus nur
-  online (er wird bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy). Telefonnummern öffnen die
-  Telefon-App.
+  online (er wird bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy), mit Abgleich auch offline.
+  Telefonnummern öffnen die Telefon-App.
 - **Profil:** Grundlage von Notfallausweis und Arztbericht, in der App (*Mehr → Profil* oder der Stift im Ausweis)
   wie in der Web-App auszufüllen: Person, Diagnosen, Notfallmedikation, Notfallplan, Unverträglichkeiten, Narkose,
   Kontakte, Ärztinnen und Ärzte, Hinweise. Alles trägt der Mensch ein; aus dem Katalog lassen sich nur Namen
@@ -79,24 +107,26 @@ und [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-
 
 Die App bindet das Server-Repo als Git-Submodul `backend/` ein und baut daraus das gemeinsame Modul `core` (DTOs,
 Endpunkte, Regeln, Speichern, Migrationen) per Composite Build mit. Module: `:app` (Ansichten, ViewModels, Daten),
-`:designsystem`, `:client` (API-Client des Servers) und `:local` (die Datenbank des Standalone-Modus mit gebündeltem
-SQLite, `LocalApi`, Backups).
+`:designsystem`, `:client` (API-Client des Servers) und `:local` (die Datenbank auf dem Handy mit gebündeltem SQLite,
+`LocalApi`, Backups, Abgleich).
 
 ```bash
 git clone --recurse-submodules https://github.com/kaleb233/mcas-app-android
 ```
 
 ```bash
-./gradlew lint testDebugUnitTest verifyRoborazziDebug :client:test :local:test :client:integrationTest assemblePreview
+./gradlew lint testDebugUnitTest :app:appFlowTest verifyRoborazziDebug :client:test :local:test :client:integrationTest :local:integrationTest assemblePreview
 ```
 
 `:client:integrationTest` startet den Server aus dem Submodul auf der JVM (ohne Docker) und prüft Koppeln,
-Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen. `:local:test` prüft den Standalone-Modus mit
-der JVM-Ausgabe desselben SQLite: den Vertrag von `core`, denselben API-Vertrag wie gegen den Server, Lebenszyklus
-der Datenbank, Backups und Einspielen. Gegen einen laufenden Server (z. B. das Image):
+Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen; `:local:integrationTest` gleicht zwei Handys und
+das Web mit ihm ab, mit Abbrüchen mitten im Senden und einem wiederhergestellten Backup. `:local:test` prüft die eigene
+Datenbank mit der JVM-Ausgabe desselben SQLite: die Verträge von `core` (Speichern und Abgleich), denselben API-Vertrag
+wie gegen den Server, Lebenszyklus der Datei, Backups und Einspielen. `:app:appFlowTest` bedient die ganze App –
+einrichten, offline erfassen, Fragen klären, neu koppeln, beenden. Gegen einen laufenden Server (z. B. das Image):
 
 ```bash
-MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest
+MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest :local:integrationTest
 ```
 
 `python3 scripts/check_apk.py app/build/outputs/apk/preview/app-preview.apk` prüft, dass die Migrationen und SQLite
@@ -104,7 +134,8 @@ für alle ABIs in der APK stecken (16-KB-Seiten).
 
 Auf einem echten Android laufen zwei Tests; die CI startet dafür je einen Emulator:
 
-- **Gerätetest des Standalone-Modus** (Android 10, die älteste unterstützte Version): Datenbank, Backups und Einspielen.
+- **Gerätetest der Daten auf dem Handy** (Android 10, die älteste unterstützte Version): Datenbank, Backups, Einspielen und
+  ein Abgleich zwischen zwei Datenbanken.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest

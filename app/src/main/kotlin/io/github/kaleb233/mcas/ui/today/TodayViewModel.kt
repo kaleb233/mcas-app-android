@@ -17,6 +17,8 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.Update
+import io.github.kaleb233.mcas.ui.sync.SyncInfo
+import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +48,8 @@ data class TodayData(
     val checkInProblem: Problem? = null,
     /** Standalone mode without a recent backup (BackupState.overdue); null when there is nothing to warn about. */
     val backupDue: BackupDue? = null,
+    /** With sync: what the person has to do, if anything. */
+    val syncNotice: SyncNotice? = null,
 )
 
 /** When the last backup was made (epoch ms); null: there is none yet. */
@@ -61,8 +65,11 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     private var loadJob: Job? = null
     private var reloadJob: Job? = null
 
-    /** Standalone mode's backups (null in client mode). Declared before init, which may set it at once. */
+    /** Standalone mode's backups (null in the other modes). Declared before init, which may set it at once. */
     private var standaloneBackup: BackupState? = null
+
+    /** The sync, if there is one. */
+    private var syncInfo: SyncInfo? = null
 
     init {
         viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
@@ -77,19 +84,27 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         viewModelScope.launch { graph.notices.collect { reloadSoon() } }
         viewModelScope.launch {
             combine(graph.session.state, graph.backups.state) { session, backup ->
-                backup.takeIf { (session as? SessionState.Ready)?.connection is LocalConnection }
+                // With sync the server has the data as well.
+                backup.takeIf { ((session as? SessionState.Ready)?.connection as? LocalConnection)?.let { it.sync == null } == true }
             }.collect { backup ->
                 standaloneBackup = backup
-                checkBackup()
+                checkNotices()
+            }
+        }
+        viewModelScope.launch {
+            graph.syncInfo.collect { info ->
+                syncInfo = info
+                checkNotices()
             }
         }
         load()
     }
 
-    /** Also on every load: the warning appears once 72 hours have passed, without a change of the backups. */
-    private fun checkBackup() {
-        val due = standaloneBackup?.takeIf { it.overdue(graph.clock()) }?.let { BackupDue(it.lastSuccess) }
-        _state.update { it.copy(backupDue = due) }
+    /** Also on every load: both depend on the time that has passed, not only on something happening. */
+    private fun checkNotices() {
+        val now = graph.clock()
+        val due = standaloneBackup?.takeIf { it.overdue(now) }?.let { BackupDue(it.lastSuccess) }
+        _state.update { it.copy(backupDue = due, syncNotice = syncInfo?.let { info -> SyncNotice.of(info, now) }) }
     }
 
     fun previousDay() = setDate(_state.value.date.minusDays(1))
@@ -123,7 +138,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     }
 
     private fun load(quiet: Boolean = false) {
-        checkBackup()
+        checkNotices()
         val api = graph.session.connection?.api ?: return
         val date = _state.value.date
         loadJob?.cancel()
@@ -139,17 +154,20 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     }
 
     /**
-     * Saves one check-in field (JSON null clears it). The field shows the new value at once; a failure brings the
-     * stored one back and says why.
+     * Saves one check-in field (JSON null clears it), based on the check-in the person saw ([seen], its rev). The
+     * field shows the new value at once; a failure brings the stored one back and says why.
      */
-    fun setCheckIn(field: String, value: JsonElement) {
+    fun setCheckIn(field: String, value: JsonElement, seen: Long? = null) {
         val api = graph.session.connection?.api ?: return
         val date = _state.value.date
         _state.update { it.copy(pendingCheckIn = it.pendingCheckIn + (field to value), checkInProblem = null) }
         val editedAt = graph.clock()
         viewModelScope.launch {
             val result = runCatching {
-                api.call(Endpoints.patchDailyLog, JsonObject(mapOf(field to value)), path = mapOf("date" to date.toString()), editedAt = editedAt).value
+                api.call(
+                    Endpoints.patchDailyLog, JsonObject(mapOf(field to value)), path = mapOf("date" to date.toString()),
+                    query = mapOf("baseRev" to seen?.toString()), editedAt = editedAt,
+                ).value
             }
             _state.update { current ->
                 if (current.date != date) return@update current
