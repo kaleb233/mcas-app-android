@@ -113,8 +113,9 @@ abstract class ApiContract {
         assertEquals(listOf("volumeMl"), newer.conflicts)
         assertEquals(350, newer.value.volumeMl)
 
-        // An edit made before the other one loses, and is named too.
-        val early = System.currentTimeMillis()
+        // An edit made before the other one loses, and is named too. Well before: the server takes the time a request
+        // needs for a wrong clock of the phone, so a slow one makes the edit look newer.
+        val early = System.currentTimeMillis() - 60_000
         other.update(Endpoints.drinks, base.id, drink(day, volume = 500, comment = "Leitungswasser", id = base.id, baseRev = newer.value.rev), later())
         val older = phone.update(Endpoints.drinks, base.id, drink(day, volume = 450, comment = "Leitungswasser", id = base.id, baseRev = newer.value.rev), early)
         assertEquals(listOf("volumeMl"), older.conflicts)
