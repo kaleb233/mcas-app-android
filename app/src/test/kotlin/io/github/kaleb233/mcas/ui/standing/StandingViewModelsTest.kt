@@ -1,12 +1,15 @@
 package io.github.kaleb233.mcas.ui.standing
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.IntakeExceptionDto
 import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleChangeInput
 import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.ScheduleInput
 import com.mcas.core.api.ScheduleResumeInput
@@ -26,6 +29,7 @@ import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.standaloneGraph
 import io.github.kaleb233.mcas.testGraph
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -133,9 +137,15 @@ class StandingViewModelsTest {
         advanceUntilIdle()
         vm.pickMedication(id)
         assertEquals(listOf<Any?>(id, "200", "28"), vm.state.value.draft!!.let { listOf(it.medicationId, it.dose, it.rampUp) })
-        vm.edit { it.copy(dose = "100") }
+
+        // Not that one after all: what was filled in goes with it, what was typed stays.
+        val other = graph.medication()
+        advanceUntilIdle()
+        vm.pickMedication(other)
+        assertEquals(listOf<Any?>(other, "10", "7"), vm.state.value.draft!!.let { listOf(it.medicationId, it.dose, it.rampUp) })
+        vm.edit { it.copy(dose = "5", rampUp = "3") }
         vm.pickMedication(id)
-        assertEquals("100", vm.state.value.draft!!.dose, "what was typed stays")
+        assertEquals(listOf("5", "3"), vm.state.value.draft!!.let { listOf(it.dose, it.rampUp) })
     }
 
     @Test
@@ -216,6 +226,35 @@ class StandingViewModelsTest {
         advanceUntilIdle()
         assertEquals(MedicationState.Running, page.state.value.medications.single().state)
         assertEquals(listOf(listOf("2026-11-20", "2026-12-14", 10.0, "08:00, 22:00", false)), graph.phases(), "the end stays as planned")
+    }
+
+    @Test
+    fun `a pause may reach into what is planned next, but not past the end of everything`() = runTest {
+        val graph = standalone()
+        val id = graph.medication()
+        // The last day of ten milligrams, twenty from tomorrow on.
+        graph.api.create(Endpoints.schedules, ScheduleInput(id, "2026-11-01", "2026-11-20", 10.0, times = listOf("22:00"), countsFrom = now))
+        graph.api.create(Endpoints.schedules, ScheduleInput(id, "2026-11-21", dose = 20.0, times = listOf("22:00"), countsFrom = now))
+        suspend fun sheet(medication: String) = PauseViewModel(graph, SavedStateHandle(), medication, ending = false, open = false).also { advanceUntilIdle() }
+        val vm = sheet(id)
+        assertEquals(listOf<Any?>(null, today.plusDays(7), false), vm.state.value.let { listOf(it.latest, it.day, it.open) })
+        vm.setDay(today.plusDays(2))
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
+        assertEquals(listOf("2026-11-19", null), graph.phases().map { it[1] })
+        assertEquals(listOf<Any?>("2026-11-22", 20.0), graph.phases().last().let { listOf(it[0], it[2]) })
+
+        // Its last day and nothing after it: there is no day to come back on.
+        val last = graph.medication("Vitamin C")
+        graph.api.create(Endpoints.schedules, ScheduleInput(last, "2026-11-01", "2026-11-20", 10.0, times = listOf("22:00"), countsFrom = now))
+        sheet(last).let {
+            assertFalse(it.state.value.comesBack)
+            assertTrue(it.state.value.open)
+            it.save()
+            advanceUntilIdle()
+            assertTrue(it.state.value.done)
+        }
     }
 
     @Test
@@ -446,6 +485,35 @@ class StandingViewModelsTest {
     }
 
     @Test
+    fun `a change is about what is taken now, whatever happened to the phase since`() = runTest {
+        val graph = paired()
+        val vm = PhaseViewModel(graph, SavedStateHandle(), PhaseMode.Change, "p1")
+        advanceUntilIdle()
+        vm.edit { it.copy(dose = "20") }
+        // The web app was faster: five milligrams from today on.
+        val old = stored.copy(endDate = "2026-11-19", rev = 6)
+        val newer = stored.copy(id = "p2", startDate = "2026-11-20", dose = 5.0, rev = 7)
+        api.on(Endpoints.scheduleList) { listOf(old, newer) }
+        api.on(Endpoints.changeSchedule) { call -> if (call.path["id"] == "p2") newer else McasException(Problem.Server(409, "stale")) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.outdated)
+        assertEquals(listOf<Any?>("p2", "5", "2026-11-21"), vm.state.value.let { listOf(it.phase!!.id, it.draft!!.dose, it.draft!!.start) })
+        vm.edit { it.copy(dose = "20") }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
+        assertEquals(listOf<Any?>("p2", 7L), api.callsTo(Endpoints.changeSchedule).last().let { listOf(it.path["id"], (it.input as ScheduleChangeInput).baseRev) })
+
+        // Opened from a page that was still there from yesterday, and nothing is taken any more.
+        api.on(Endpoints.scheduleList) { listOf(old) }
+        val late = PhaseViewModel(graph, SavedStateHandle(), PhaseMode.Change, "p1")
+        advanceUntilIdle()
+        assertTrue(late.state.value.over)
+        assertNull(late.state.value.draft, "nothing to change, and nothing that could be saved")
+    }
+
+    @Test
     fun `a correction that had arrived is not taken for someone else's`() = runTest {
         val graph = paired()
         val vm = PhaseViewModel(graph, SavedStateHandle(), PhaseMode.Edit, "p1")
@@ -553,6 +621,105 @@ class StandingViewModelsTest {
         assertTrue(vm.state.value.outdated)
         assertEquals(IntakeChoice.Skipped, vm.state.value.intakes!!.single().choice)
         assertNotNull(vm.state.value.intakes!!.single().intake.rev.takeIf { it == 4L })
+    }
+
+    @Test
+    fun `an id that may be spent is not used for the next pause`() = runTest {
+        val graph = paired()
+        val vm = PauseViewModel(graph, SavedStateHandle(), "m1", ending = false, open = false)
+        advanceUntilIdle()
+        // It arrives without an answer; then the web app switches it off for good, and the planned phase is deleted.
+        api.on(Endpoints.stopMedication) { McasException(Problem.ConnectionLost) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unknown)
+        api.on(Endpoints.stopMedication) { McasException(Problem.Server(409, "stale")) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.outdated)
+
+        // What is deleted by now was not saved.
+        api.on(Endpoints.stopMedication) { McasException(Problem.Server(409, "deleted")) }
+        vm.save()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.done)
+        assertEquals(emptyList<Notice>(), notices)
+
+        api.on(Endpoints.stopMedication) { listOf(stored) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
+        val ids = api.callsTo(Endpoints.stopMedication).map { (it.input as ScheduleStopInput).newId }
+        assertEquals(ids[0], ids[1], "the same request once more")
+        assertEquals(3, ids.toSet().size, "after that each attempt has its own: $ids")
+    }
+
+    // ---- Left while it is being saved ------------------------------------------------------------
+
+    /** Back, or another page: Android clears the view model without asking it. */
+    private fun ViewModel.leave() = ViewModelStore().also { it.put("vm", this) }.clear()
+
+    @Test
+    fun `whoever leaves while it is being saved hears that it failed`() = runTest {
+        val graph = paired()
+        api.on(Endpoints.day) { day(listOf(StandingIntakeDto("m1", "p1", "2026-11-19", "22:00", 0, true, 10.0, 10.0, "22:00", 0))) }
+        val refused = Problem.Server(400, "validation")
+        lateinit var answer: CompletableDeferred<Unit>
+        for (endpoint in listOf(Endpoints.stopMedication, Endpoints.saveIntakeException, Endpoints.schedules.update)) {
+            api.on(endpoint) { answer.await(); McasException(refused) }
+        }
+        suspend fun check(name: String, vm: ViewModel, save: () -> Unit) {
+            answer = CompletableDeferred()
+            notices.clear()
+            advanceUntilIdle()
+            save()
+            advanceUntilIdle()
+            vm.leave()
+            answer.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf<Notice>(Notice.Failed(refused)), notices.filter { it != Notice.Look }, name)
+        }
+        PauseViewModel(graph, SavedStateHandle(), "m1", ending = true, open = false).let { check("ending", it, it::save) }
+        IntakeViewModel(graph, SavedStateHandle(), "m1", LocalDate.of(2026, 11, 19)).let { vm ->
+            check("a note", vm) {
+                vm.edit("22:00") { it.copy(choice = IntakeChoice.Skipped) }
+                vm.save()
+            }
+        }
+        PhaseViewModel(graph, SavedStateHandle(), PhaseMode.Edit, "p1").let { check("a correction", it, it::save) }
+        StandingViewModel(graph, SavedStateHandle()).let { vm -> check("the switch", vm) { vm.switch("m1", on = false) } }
+    }
+
+    @Test
+    fun `whoever leaves without an answer is told, and the pages look again`() = runTest {
+        val graph = paired()
+        api.on(Endpoints.stopMedication) { McasException(Problem.ConnectionLost) }
+        val sheet = PauseViewModel(graph, SavedStateHandle(), "m1", ending = true, open = false)
+        advanceUntilIdle()
+        sheet.save()
+        advanceUntilIdle()
+        assertEquals(emptyList<Notice>(), notices, "the sheet itself says it")
+        sheet.close()
+        sheet.leave()
+        advanceUntilIdle()
+        assertEquals(listOf<Notice>(Notice.Failed(Problem.ConnectionLost)), notices)
+
+        // Some of it was saved, some refused: nothing to say, but what the pages show is old.
+        notices.clear()
+        fun intake(time: String) = StandingIntakeDto("m1", "p1", "2026-11-19", time, 0, true, 10.0, 10.0, time, 0)
+        api.on(Endpoints.day) { day(listOf(intake("08:00"), intake("22:00"))) }
+        api.on(Endpoints.saveIntakeException) { call ->
+            val input = call.input as IntakeExceptionInput
+            if (input.time == "22:00") McasException(Problem.Server(400, "validation")) else IntakeExceptionDto("x", "m1", input.date, input.time, false, null, 7, 0, 0)
+        }
+        val notes = IntakeViewModel(graph, SavedStateHandle(), "m1", LocalDate.of(2026, 11, 19))
+        advanceUntilIdle()
+        for (time in listOf("08:00", "22:00")) notes.edit(time) { it.copy(choice = IntakeChoice.Skipped) }
+        notes.save()
+        advanceUntilIdle()
+        notes.leave()
+        advanceUntilIdle()
+        assertEquals(listOf<Notice>(Notice.Look), notices)
     }
 
     private fun day(standing: List<StandingIntakeDto>) = DayDetailDto(

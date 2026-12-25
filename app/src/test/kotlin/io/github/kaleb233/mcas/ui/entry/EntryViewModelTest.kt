@@ -1,6 +1,7 @@
 package io.github.kaleb233.mcas.ui.entry
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.mcas.core.Ids
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DrinkDto
@@ -21,6 +22,7 @@ import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.testGraph
 import io.github.kaleb233.mcas.ui.EntryKind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -67,6 +69,21 @@ class EntryViewModelTest {
         assertEquals(300, sent.volumeMl)
         assertTrue(vm.state.value.done)
         assertEquals(listOf<Notice>(Notice.Saved()), notices)
+    }
+
+    @Test
+    fun `whoever leaves with Back while it is being saved hears that it failed`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        api.on(Endpoints.drinks.create) { answer.await(); McasException(Problem.Server(400, "validation")) }
+        val vm = open(EntryKind.Drink)
+        vm.edit { (it as DrinkDraft).copy(volume = "300") }
+        vm.save()
+        advanceUntilIdle()
+        // Android clears the view model without asking it.
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        answer.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<Notice>(Notice.Failed(Problem.Server(400, "validation"))), notices)
     }
 
     @Test

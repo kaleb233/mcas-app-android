@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.kaleb233.mcas.client.Pairing
+import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.RemoteApi
 import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AndroidConnectivity
@@ -16,6 +17,7 @@ import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.DataStoreSettings
 import io.github.kaleb233.mcas.data.EncryptedPairingStore
 import io.github.kaleb233.mcas.data.KeystorePairingKey
+import io.github.kaleb233.mcas.data.RowBook
 import io.github.kaleb233.mcas.data.ServerLink
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SessionState
@@ -63,7 +65,10 @@ sealed interface Notice {
     /** The entry was deleted elsewhere while it was being edited. */
     data object GoneMeanwhile : Notice
 
-    data class Failed(val problem: io.github.kaleb233.mcas.client.Problem) : Notice
+    data class Failed(val problem: Problem) : Notice
+
+    /** Something may have changed that nobody announced; the pages load again, and nothing is said. */
+    data object Look : Notice
 }
 
 /**
@@ -91,6 +96,19 @@ class AppGraph(
 
     fun notify(notice: Notice) {
         _notices.tryEmit(notice)
+    }
+
+    /**
+     * A sheet is gone, by its buttons, with Back or because another page came. A save that is still running reports by
+     * itself. Otherwise the person hears here of what went out without an answer, and after anything that was sent the
+     * pages look at what is stored now.
+     */
+    fun sheetLeft(book: RowBook, saving: Boolean, problem: Problem?) {
+        when {
+            saving || book.rows.isEmpty() -> Unit
+            book.unknown -> notify(Notice.Failed(problem ?: Problem.ConnectionLost))
+            else -> notify(Notice.Look)
+        }
     }
 
     /** Today on this phone (entries carry phone times). */

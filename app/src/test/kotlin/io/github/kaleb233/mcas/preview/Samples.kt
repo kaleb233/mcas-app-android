@@ -529,24 +529,30 @@ class Samples(private val res: Resources) {
         catalog(), outdated = outdated,
     )
 
-    /** Pausing the one that is taken often until a day, or [ending] the one with planned phases, which go with it. */
-    fun pause(ending: Boolean = false): PauseUiState {
+    /**
+     * Pausing the one that is taken often until a day, or [ending] the one with planned phases, which go with it. On the
+     * [last] day of all it cannot come back by itself.
+     */
+    fun pause(ending: Boolean = false, last: Boolean = false): PauseUiState {
         val medication = standing().medications.first { it.medicationId == id(if (ending) "cetirizine" else "cromoglicate") }
-        return PauseUiState(ending, TODAY, medication, catalog())
+        return PauseUiState(ending, TODAY, if (last) medication.copy(phase = medication.phase.copy(endDate = TODAY.toString())) else medication, catalog(), open = last)
     }
 
-    /** The form for a new medication, a change of the running phase, or its correction (about to be deleted). */
-    fun phaseForm(mode: PhaseMode, issues: Boolean = false): PhaseUiState {
+    /**
+     * The form for a new medication, a change of the running phase, or its correction (about to be deleted). [counts] off:
+     * what the phase has counted so far would be gone. [over]: nothing is taken any more that could be changed.
+     */
+    fun phaseForm(mode: PhaseMode, issues: Boolean = false, counts: Boolean = true, over: Boolean = false): PhaseUiState {
         val running = phases[1]
         val draft = when (mode) {
             PhaseMode.New -> PhaseDraft("2026-09-22", null, id("cromoglicate"), "200", listOf("08:00", "12:00", "18:00", "22:00"), rampUp = "28")
             PhaseMode.Edit -> running.toDraft()
             PhaseMode.Change -> running.toChangeDraft(TODAY).copy(dose = "20", end = "2026-12-04")
         }
-        val shown = if (issues) draft.copy(medicationId = null, dose = "viel", times = emptyList()) else draft
+        val shown = if (issues) draft.copy(medicationId = null, dose = "viel", times = emptyList()) else draft.copy(counts = counts)
         return PhaseUiState(
-            mode, TODAY, shown, running.takeIf { mode != PhaseMode.New }, catalog(),
-            issues = if (issues) shown.issues(counting = true) else emptySet(), confirmingDelete = mode == PhaseMode.Edit,
+            mode, TODAY, shown.takeUnless { over }, running.takeIf { mode != PhaseMode.New }, catalog(),
+            issues = if (issues) shown.issues(counting = true) else emptySet(), confirmingDelete = mode == PhaseMode.Edit && counts, over = over,
         )
     }
 

@@ -187,7 +187,7 @@ fun PauseSheet(state: PauseUiState, actions: PauseActions, modifier: Modifier = 
         },
     ) {
         SaveNotices(state.unknown, state.outdated, state.problem, state.loadProblem)
-        if (!state.ending) {
+        if (!state.ending && state.comesBack) {
             SegmentedPicker(
                 listOf(false to stringResource(R.string.standing_pause_day), true to stringResource(R.string.standing_off_open)), state.open, actions.setOpen,
                 enabled = !state.locked,
@@ -270,7 +270,7 @@ fun PhaseSheet(state: PhaseUiState, actions: PhaseActions, modifier: Modifier = 
         actions.close,
         modifier,
         closeLabel = stringResource(R.string.action_close),
-        attention = attention(state.unknown, state.outdated, state.problem, state.loadProblem) ?: state.confirmingDelete.takeIf { it },
+        attention = attention(state.unknown, state.outdated, state.problem, state.loadProblem) ?: (state.confirmingDelete || state.over).takeIf { it },
         actions = {
             Buttons(
                 stringResource(R.string.action_save), state.saving, state.unknown, state.draft != null, actions.close, actions.save,
@@ -283,6 +283,7 @@ fun PhaseSheet(state: PhaseUiState, actions: PhaseActions, modifier: Modifier = 
         },
     ) {
         SaveNotices(state.unknown, state.outdated, state.problem, state.loadProblem)
+        if (state.over) Notice(stringResource(R.string.standing_over), Tone.Yellow, TablerIcons.InfoCircle, text = stringResource(R.string.standing_over_text))
         if (state.confirmingDelete) Notice(stringResource(R.string.standing_delete_title), Tone.Yellow, TablerIcons.AlertTriangle, text = stringResource(R.string.standing_delete_hint))
         val draft = state.draft ?: return@SheetSurface
         when (state.mode) {
@@ -373,10 +374,15 @@ private fun Plan(draft: PhaseDraft, state: PhaseUiState, edit: ((PhaseDraft) -> 
         error = stringResource(R.string.issue_range, Rules.EVERY_DAYS.first, Rules.EVERY_DAYS.last).takeIf { range(PhaseIssue.EveryDaysRange) },
     )
     if (state.mode != PhaseMode.Change && canCount(state.phase, draft.endDate, state.today)) {
+        // Correcting is about the whole phase: without the switch, nothing it has counted so far is left.
+        val counted = state.phase.let { it != null && it.countsFrom != 0L }
         SwitchRow(
             stringResource(R.string.standing_counts_switch), draft.counts, { on -> edit { it.copy(counts = on) } },
-            description = stringResource(R.string.standing_counts_hint), enabled = enabled,
+            description = stringResource(if (counted) R.string.standing_counts_whole else R.string.standing_counts_hint), enabled = enabled,
         )
+        if (counted && !draft.counts) {
+            Notice(stringResource(R.string.standing_uncount), Tone.Yellow, TablerIcons.AlertTriangle, text = stringResource(R.string.standing_uncount_text))
+        }
     }
     if (!state.counting && draft.times.isEmpty()) {
         LabeledField(

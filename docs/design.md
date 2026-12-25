@@ -224,7 +224,8 @@ eingetragen wird nur, was anders war.
   Phase oder löscht sie, mit dem Hinweis, dass Löschen nur für falsch Angelegtes ist. Entfiele beim Ausschalten etwas
   Geplantes, steht das vorher da. Überall dort „Änderungen mit Ärztin/Arzt besprechen“, nie ein Vorschlag für eine Dosis.
 - **Formular:** Medikament (neue legt die Auswahl an), seit wann, bis, Dosis, Uhrzeiten als Chips, Rhythmus, „Zählt ohne
-  Eintragen als genommen“ und Anlaufzeit. Frühere Tage bleiben, wie sie erfasst wurden.
+  Eintragen als genommen“ und Anlaufzeit. Frühere Tage bleiben, wie sie erfasst wurden. Schaltet man das Zählen bei einer
+  Phase aus, die schon gezählt hat, warnt ein gelber Hinweis: Auch die bisherigen Tage zählen dann nicht mehr.
 - **Blatt „Medikament“:** Zählt das Mittel bis zu zwei Stunden davor oder danach schon von selbst, steht das dort, mit
   „Speichere nur, was du zusätzlich genommen hast“.
 - **Vorgeschichte einer Reaktion:** Nur Ausgelassenes und andere Dosen sind eigene Einträge (orange), alles andere steht in
@@ -234,6 +235,8 @@ eingetragen wird nur, was anders war.
   und führt in den Verlauf des Medikaments, wo beide stehen.
 - **Löschen fragt überall genau einmal.** Bei Einträgen, Katalogen und „Verbindung trennen“ musste man die Rückfrage bisher
   zweimal antippen.
+- **Zurück während des Speicherns:** Scheitert es danach oder bleibt die Antwort aus, sagt das eine Meldung unten, auch bei den
+  älteren Blättern („Nicht gespeichert: …“, „Unklar, ob gespeichert: …“). Die Seite darunter lädt neu.
 - **Lange Blätter:** Kommt oben im Blatt eine Meldung dazu, etwa vom Server abgelehnt, springt es dorthin. Beim Einrichten
   kommt das erste markierte Feld ins Bild.
 - **200 % Schrift:** Titel und Namen trennen an Silben („Cromoglicin-säure“) statt mitten im Wort.

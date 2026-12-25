@@ -891,6 +891,11 @@
     <string name="standing_times_per_day">Intakes per day</string>
     <string name="standing_counts_switch">Counts as taken without an entry</string>
     <string name="standing_counts_hint">From now on. Earlier days stay as you logged them.</string>
+    <string name="standing_counts_whole">Applies to the whole phase.</string>
+    <string name="standing_uncount">The days so far will no longer count either</string>
+    <string name="standing_uncount_text">In this phase only what you entered then counts. If you turn it on again later, it counts from then on only.</string>
+    <string name="standing_over">Not being taken at the moment</string>
+    <string name="standing_over_text">Dose and times can only be changed while the medication is taken. Its page shows what applies now.</string>
     <string name="standing_ramp_up">Ramp-up (days)</string>
     <string name="standing_ramp_up_hint">How long the therapy needs to take effect (mast cell stabilizers often weeks).</string>
     <string name="card_every_days" tools:ignore="PluralsCandidate">%1$d×, every %2$d days</string>

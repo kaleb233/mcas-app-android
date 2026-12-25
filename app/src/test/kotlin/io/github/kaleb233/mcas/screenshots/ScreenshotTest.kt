@@ -520,6 +520,20 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun phaseIssuesFull() = full("sheet_phase_issues", 1150) { PhaseSheet(it.phaseForm(PhaseMode.New, issues = true), PhaseActions()) }
 
+    @Test fun phaseUncountedFull() = full("sheet_phase_uncounted", 1250) { PhaseSheet(it.phaseForm(PhaseMode.Edit, counts = false), PhaseActions()) }
+
+    @Test fun phaseOverFull() = full("sheet_phase_over", 640) { samples ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { StandingItemScreen(samples.standing(), samples.standingMedication) } }) {
+            PhaseSheet(samples.phaseForm(PhaseMode.Change, over = true), PhaseActions())
+        }
+    }
+
+    @Test fun pauseLastDayFull() = full("sheet_pause_last_day", 640) { samples ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { StandingItemScreen(samples.standing(), samples.pause().medication!!.medicationId) } }) {
+            PauseSheet(samples.pause(last = true), PauseActions())
+        }
+    }
+
     @Test fun pauseSheet() = overStanding("sheet_pause", { it.pause().medication!!.medicationId }) { PauseSheet(it.pause(), PauseActions()) }
 
     @Test fun endSheet() = overStanding("sheet_end") { PauseSheet(it.pause(ending = true), PauseActions()) }

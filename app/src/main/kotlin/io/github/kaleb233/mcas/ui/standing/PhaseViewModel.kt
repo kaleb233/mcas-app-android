@@ -8,6 +8,7 @@ import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.McasJson
+import com.mcas.core.api.MedicationDefDto
 import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.ScheduleChangeInput
 import com.mcas.core.api.ScheduleDto
@@ -49,6 +50,8 @@ data class PhaseUiState(
     val problem: Problem? = null,
     /** The phase was changed elsewhere; the form shows it as it is now. */
     val outdated: Boolean = false,
+    /** Dose or times cannot be changed: the medication is not taken any more. */
+    val over: Boolean = false,
     val issues: Set<PhaseIssue> = emptySet(),
     val confirmingDelete: Boolean = false,
     val done: Boolean = false,
@@ -95,7 +98,11 @@ class PhaseViewModel(
                     _state.update { it.copy(loadProblem = e.problem) }
                     return
                 }
-                if (phase == null) _state.update { it.copy(loadProblem = Problem.Server(404, ErrorCodes.NOT_FOUND)) } else show(phase)
+                when {
+                    phase != null -> show(phase)
+                    mode == PhaseMode.Change -> _state.update { it.copy(over = true) }
+                    else -> _state.update { it.copy(loadProblem = Problem.Server(404, ErrorCodes.NOT_FOUND)) }
+                }
             }
             suggestion != null -> {
                 val catalog = graph.session.connection?.catalog?.filterNotNull()?.first() ?: return
@@ -105,11 +112,22 @@ class PhaseViewModel(
         }
     }
 
-    private suspend fun find(api: McasApi): ScheduleDto? = api.get(Endpoints.scheduleList).firstOrNull { it.id == phaseId }
+    /**
+     * The phase the form is about. A change is about what is taken now: the phase it was opened for may be over by then,
+     * because somebody else has changed the plan or because a day has passed.
+     */
+    private suspend fun find(api: McasApi): ScheduleDto? {
+        val phases = api.get(Endpoints.scheduleList)
+        val phase = phases.firstOrNull { it.id == phaseId }
+        if (mode != PhaseMode.Change) return phase
+        val medication = phase?.medicationDefId ?: _state.value.phase?.medicationDefId
+        val now = regularMedications(phases.filter { it.medicationDefId == medication }, graph.today()) { it }.singleOrNull()
+        return now?.takeIf { it.state == MedicationState.Running }?.phase
+    }
 
     private fun show(phase: ScheduleDto) {
         handle[PHASE] = McasJson.encodeToString(ScheduleDto.serializer(), phase)
-        _state.update { it.copy(phase = phase) }
+        _state.update { it.copy(phase = phase, today = graph.today()) }
         setDraft(if (mode == PhaseMode.Change) phase.toChangeDraft(graph.today()) else phase.toDraft().let { it.copy(counts = it.counts || count) })
     }
 
@@ -120,14 +138,19 @@ class PhaseViewModel(
         _state.update { it.copy(issues = emptySet(), problem = null, outdated = false, confirmingDelete = false) }
     }
 
-    /** Takes the usual dose and the usual ramp-up of its kind along, as the web app does. */
+    /** Takes the usual dose and the usual ramp-up of its kind along, unless the person has typed something else. */
     fun pickMedication(id: String) {
-        val medication = _state.value.catalog?.medications?.firstOrNull { it.id == id }
+        val medications = _state.value.catalog?.medications.orEmpty()
+        fun dose(medication: MedicationDefDto?) = medication?.defaultDose?.let(::plainNumber).orEmpty()
+        fun rampUp(medication: MedicationDefDto?) = "${Rules.defaultRampUp(medication?.kind)}"
+        val picked = medications.firstOrNull { it.id == id }
         edit { draft ->
+            // What came along with another medication goes with it.
+            val before = medications.firstOrNull { it.id == draft.medicationId }
             draft.copy(
                 medicationId = id,
-                rampUp = "${Rules.defaultRampUp(medication?.kind)}",
-                dose = draft.dose.ifBlank { medication?.defaultDose?.let(::plainNumber).orEmpty() },
+                dose = if (draft.dose.isBlank() || draft.dose == dose(before)) dose(picked) else draft.dose,
+                rampUp = if (draft.rampUp.isBlank() || draft.rampUp == rampUp(before)) rampUp(picked) else draft.rampUp,
             )
         }
     }
@@ -188,14 +211,18 @@ class PhaseViewModel(
                 )
                 PhaseMode.Change -> {
                     val row = book.row(MAIN, openedAt, now)
-                    sendRow(api, row, Endpoints.changeSchedule, ScheduleChangeInput.serializer(), { draft.changeInput(row, phase!!) }, ::persist, mapOf("id" to phaseId!!))
+                    val running = phase!!
+                    sendRow(api, row, Endpoints.changeSchedule, ScheduleChangeInput.serializer(), { draft.changeInput(row, running) }, ::persist, mapOf("id" to running.id))
                 }
             }
             when (result) {
                 is RowResult.Saved -> finish(Notice.Saved())
                 RowResult.Gone -> finish(Notice.GoneMeanwhile)
                 is RowResult.Unknown -> stopped(result.problem)
-                is RowResult.Failed -> if ((result.problem as? Problem.Server)?.code == ErrorCodes.STALE) showAgain(api, result.problem) else stopped(result.problem)
+                is RowResult.Failed -> {
+                    if (mode == PhaseMode.Change) book.forget(MAIN)
+                    if ((result.problem as? Problem.Server)?.code == ErrorCodes.STALE) showAgain(api, result.problem) else stopped(result.problem)
+                }
             }
         }
     }
@@ -208,7 +235,9 @@ class PhaseViewModel(
         } catch (e: McasException) {
             return stopped(e.problem)
         }
-        if (phase == null) return finish(Notice.GoneMeanwhile)
+        if (phase == null) {
+            return if (mode == PhaseMode.Change) _state.update { it.copy(saving = false, over = true, draft = null) } else finish(Notice.GoneMeanwhile)
+        }
         show(phase)
         _state.update { it.copy(saving = false, outdated = true) }
     }
@@ -246,6 +275,13 @@ class PhaseViewModel(
 
     /** Sheet closed by the person: a save still running goes on in the app scope and reports back. */
     fun close() = _state.update { it.copy(done = true) }
+
+    /** The sheet is gone, whoever closed it: what is still being saved reports by itself from here on. */
+    override fun onCleared() {
+        val saving = _state.value.saving
+        close()
+        graph.sheetLeft(book, saving, _state.value.problem)
+    }
 
     private fun finish(notice: Notice) {
         graph.notify(notice)

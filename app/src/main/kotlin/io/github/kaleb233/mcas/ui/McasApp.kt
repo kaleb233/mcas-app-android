@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -398,7 +399,10 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                 is Notice.Deleted -> conflictText(res, R.string.notice_deleted, notice.conflicts, synced)
                 is Notice.ProfileSaved -> conflictText(res, R.string.profile_saved, notice.conflicts, synced, ::profileConflictLabel)
                 Notice.GoneMeanwhile -> res.getString(R.string.error_deleted)
-                is Notice.Failed -> res.getString(R.string.notice_not_saved, problemText(notice.problem, res).title)
+                is Notice.Failed -> problemText(notice.problem, res).title.let { why ->
+                    if (notice.problem.outcomeUnknown) res.getString(R.string.save_unknown_title) + ": " + why else res.getString(R.string.notice_not_saved, why)
+                }
+                Notice.Look -> return@collect
             }
             snackbar.showSnackbar(text)
         }
@@ -811,7 +815,11 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
 private fun StandingPage(graph: AppGraph, nav: NavHostController, medicationId: String?) {
     val vm: StandingViewModel = viewModel { StandingViewModel(graph, createSavedStateHandle()) }
     val data by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.shown() }
+    // Also after a sheet, and the next morning: a phase may be over by then.
+    LifecycleResumeEffect(Unit) {
+        vm.shown()
+        onPauseOrDispose {}
+    }
     val actions = StandingActions(
         back = { nav.popBackStack() },
         add = { nav.navigate(PhaseRoute(PhaseMode.New.name)) },

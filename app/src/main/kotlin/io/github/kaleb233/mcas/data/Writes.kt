@@ -60,6 +60,15 @@ class RowBook(private val handle: SavedStateHandle, private val key: String = "r
     }
 
     /**
+     * The next attempt for [key] starts over with a new id. For requests that make a new row on the side (a pause until a
+     * day): once one was refused, its id may be used up by an earlier attempt nobody got an answer to.
+     */
+    fun forget(key: String) {
+        rows = rows - key
+        handle[this.key] = McasJson.encodeToString(ListSerializer(RowSave.serializer()), rows.values.toList())
+    }
+
+    /**
      * The row for [key]: a known row keeps id and creation time; one that was refused clearly gets [now] as its new
      * edit time, one with an unknown outcome keeps everything (it is resent unchanged). [id] marks the change of an
      * existing row; with [again], a row that is done starts over (the next change of the same row).

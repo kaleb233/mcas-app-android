@@ -100,17 +100,28 @@ class StandingTexts(private val res: Resources, private val locale: Locale, priv
         else -> t(R.string.standing_every_days, everyDays)
     }
 
+    /** How often, for the emergency card: "2× daily", "1×, every 2 days", "every 28 days"; null if the phase does not say. */
+    fun often(phase: ScheduleDto): String? {
+        val perDay = phase.timesPerDay
+        return when {
+            perDay == null -> rhythm(phase.everyDays)
+            phase.everyDays > 1 -> t(R.string.card_every_days, perDay, phase.everyDays)
+            else -> t(R.string.card_times_per_day, perDay)
+        }
+    }
+
     /** What was different about an intake: "left out" or "5 mg instead of 10 mg". */
     fun different(intake: StandingIntakeDto, unit: String?): String =
         if (intake.taken) t(R.string.standing_instead, dose(intake.dose, unit) ?: "–", dose(intake.plannedDose, unit) ?: "–") else t(R.string.standing_skipped)
 
-    /** The medications in one line for the hours before a reaction: "Cetirizine 10 mg (once), … · all as planned". */
+    /** The medications in one line for the hours before a reaction, each planned dose on its own: "Cetirizine 10 mg (once), … · all as planned". */
     fun summary(intakes: List<StandingIntakeDto>, catalog: CatalogDto?): String {
-        val names = intakes.sortedBy { it.timestamp }.groupBy { it.medicationDefId }.map { (id, list) ->
+        val names = intakes.sortedBy { it.timestamp }.groupBy { it.medicationDefId to it.plannedDose }.map { (key, list) ->
+            val (id, planned) = key
             val medication = catalog?.medications?.firstOrNull { it.id == id }
             val taken = list.count { it.taken }
             val times = if (taken < list.size) t(R.string.standing_taken_of, taken, list.size) else res.getQuantityString(R.plurals.standing_times, taken, taken)
-            listOfNotNull(medication?.name ?: "?", dose(list.first().plannedDose, medication?.unit), "($times)").joinToString(" ")
+            listOfNotNull(medication?.name ?: "?", dose(planned, medication?.unit), "($times)").joinToString(" ")
         }
         return names.joinToString(", ") + if (intakes.none { it.isDifferent }) " · " + t(R.string.standing_as_planned) else ""
     }

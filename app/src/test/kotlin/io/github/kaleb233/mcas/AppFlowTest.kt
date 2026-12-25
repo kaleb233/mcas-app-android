@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import com.mcas.core.Ids
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
@@ -103,7 +104,10 @@ class AppFlowTest {
     private val started = System.currentTimeMillis()
     private val today = Instant.ofEpochMilli(TestData.NOW).atZone(TestData.ZONE).toLocalDate().toString()
 
-    private fun now(): Long = TestData.NOW + System.currentTimeMillis() - started
+    private fun now(): Long = TestData.NOW + System.currentTimeMillis() - started + later
+
+    /** So much time passes at once: a night, for example. */
+    private var later = 0L
 
     @Before
     fun start() {
@@ -416,6 +420,24 @@ class AppFlowTest {
         tap("Really delete?")
         waitFor("This medication is no longer set up.")
         until { intakes(server.web).isEmpty() }
+    }
+
+    @Test
+    fun `a page left open overnight knows that a phase is over`() {
+        runBlocking {
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
+            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", "2026-11-20", 10.0, times = listOf("22:00"), countsFrom = TestData.NOW))
+        }
+        setUpWithSync()
+        tap("All")
+        tap("Cetirizine")
+        waitFor("Change dose or times")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        later = 24 * 3_600_000L
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor("Take again")
+        assertTrue(compose.onAllNodesWithText("Change dose or times").fetchSemanticsNodes().isEmpty(), "there is nothing to change any more")
     }
 
     @Test

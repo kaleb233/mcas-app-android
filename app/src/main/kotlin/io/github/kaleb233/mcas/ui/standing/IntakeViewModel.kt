@@ -171,6 +171,13 @@ class IntakeViewModel(private val graph: AppGraph, private val handle: SavedStat
     /** Sheet closed by the person: a save still running goes on in the app scope and reports back. */
     fun close() = _state.update { it.copy(done = true) }
 
+    /** The sheet is gone, whoever closed it: what is still being saved reports by itself from here on. */
+    override fun onCleared() {
+        val saving = _state.value.saving
+        close()
+        graph.sheetLeft(book, saving, _state.value.problem)
+    }
+
     private fun stopped(problem: Problem) {
         if (_state.value.done) graph.notify(Notice.Failed(problem))
         _state.update { it.copy(saving = false, problem = problem) }

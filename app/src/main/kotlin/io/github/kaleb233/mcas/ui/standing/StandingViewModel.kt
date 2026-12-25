@@ -157,15 +157,32 @@ class StandingViewModel(private val graph: AppGraph, handle: SavedStateHandle) :
                     switched(medicationId) { null }
                     graph.notify(Notice.Saved())
                 }
-                RowResult.Gone -> switched(medicationId) { null }
-                is RowResult.Unknown -> switched(medicationId) { SwitchState(unknown = true, problem = result.problem) }
+                RowResult.Gone -> {
+                    book.forget(row.key)
+                    switched(medicationId) { null }
+                    load(quiet = true)
+                }
+                is RowResult.Unknown -> {
+                    switched(medicationId) { SwitchState(unknown = true, problem = result.problem) }
+                    if (left) graph.notify(Notice.Failed(result.problem))
+                }
                 is RowResult.Failed -> {
+                    book.forget(row.key)
                     switched(medicationId) { SwitchState(problem = result.problem) }
+                    if (left) graph.notify(Notice.Failed(result.problem))
                     // Somebody changed the plan meanwhile: the page shows it as it is now.
                     load(quiet = true)
                 }
             }
         }
+    }
+
+    /** The page is gone, and with it the place that says what became of a switch. */
+    private var left = false
+
+    override fun onCleared() {
+        left = true
+        _state.value.switches.values.firstOrNull { it.unknown }?.let { graph.notify(Notice.Failed(it.problem ?: Problem.ConnectionLost)) }
     }
 
     private fun switched(medicationId: String, change: (SwitchState?) -> SwitchState?) = _state.update { state ->

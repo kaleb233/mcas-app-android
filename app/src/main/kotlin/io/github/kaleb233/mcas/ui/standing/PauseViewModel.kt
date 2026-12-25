@@ -47,8 +47,11 @@ data class PauseUiState(
     /** It is switched off already; only when it goes on is still to say. */
     val off: Boolean get() = medication?.state == MedicationState.Paused
 
-    /** The last day on which it can go on by itself: the end of the running phase, if there is one. */
-    val latest: LocalDate? get() = medication?.takeIf { it.state == MedicationState.Running }?.phase?.endDate?.let(LocalDate::parse)
+    /** The last day on which it can go on by itself: the end of what is taken now and planned after that, if there is one. */
+    val latest: LocalDate? get() = medication?.let { it.planned.lastOrNull() ?: it.phase.takeIf { _ -> it.state == MedicationState.Running } }?.endDate?.let(LocalDate::parse)
+
+    /** Whether a day is left to come back on; otherwise it can only stay off. */
+    val comesBack: Boolean get() = latest.let { it == null || it > today }
 
     /** What was planned for later and goes with this. */
     val dropped get() = if (ending || open) medication?.planned.orEmpty() else emptyList()
@@ -87,7 +90,7 @@ class PauseViewModel(
             val day = handle.get<String>(DAY)?.let(LocalDate::parse) ?: next ?: today.plusDays(7)
             val loaded = state.copy(medication = medication, today = today, outdated = outdated, loadProblem = if (medication == null) Problem.Server(404, ErrorCodes.NOT_FOUND) else null)
             // Off without a day to come back, or with one: the sheet starts with what is so.
-            loaded.copy(open = handle[OPEN] ?: if (loaded.off) next == null else state.open, day = loaded.latest?.let { minOf(day, it) } ?: day)
+            loaded.copy(open = !loaded.comesBack || handle[OPEN] ?: if (loaded.off) next == null else state.open, day = loaded.latest?.let { minOf(day, it) } ?: day)
         }
     }
 
@@ -119,12 +122,20 @@ class PauseViewModel(
         graph.appScope.launch {
             val result = sendRow(api, row, Endpoints.stopMedication, ScheduleStopInput.serializer(), input, ::persist, mapOf("id" to medicationId))
             when (result) {
-                is RowResult.Saved, RowResult.Gone -> {
+                is RowResult.Saved -> {
                     graph.notify(Notice.Saved())
                     _state.update { it.copy(saving = false, done = true) }
                 }
                 is RowResult.Unknown -> stopped(result.problem)
-                is RowResult.Failed -> if ((result.problem as? Problem.Server)?.code == ErrorCodes.STALE) showAgain(api, result.problem) else stopped(result.problem)
+                // The phase it would have come back with is deleted: nothing was saved.
+                RowResult.Gone -> {
+                    book.forget(MAIN)
+                    showAgain(api, Problem.Server(409, ErrorCodes.DELETED))
+                }
+                is RowResult.Failed -> {
+                    book.forget(MAIN)
+                    if ((result.problem as? Problem.Server)?.code == ErrorCodes.STALE) showAgain(api, result.problem) else stopped(result.problem)
+                }
             }
         }
     }
@@ -142,6 +153,13 @@ class PauseViewModel(
 
     /** Sheet closed by the person: a save still running goes on in the app scope and reports back. */
     fun close() = _state.update { it.copy(done = true) }
+
+    /** The sheet is gone, whoever closed it: what is still being saved reports by itself from here on. */
+    override fun onCleared() {
+        val saving = _state.value.saving
+        close()
+        graph.sheetLeft(book, saving, _state.value.problem)
+    }
 
     private fun stopped(problem: Problem) {
         if (_state.value.done) graph.notify(Notice.Failed(problem))
