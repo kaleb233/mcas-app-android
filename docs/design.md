@@ -68,8 +68,8 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
 Tagesverlauf; ganz oben die Energie, solange sie fehlt), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
-Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge,
-Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
+Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Profil,
+Dauermedikation, Kataloge, Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
 **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen
 geschieht in Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt
 den Modus ab.
@@ -153,8 +153,7 @@ Freitext-Karte (Notfallplan, Narkose, Hinweise) nennt der Kartentitel das Feld, 
 - **Daten nicht lesbar:** Lässt sich die Datenbank nicht öffnen, erscheint statt der Tabs eine Seite mit dem Grund
   („Daten beschädigt“ oder „App aktualisieren“) und „Nichts wird gelöscht, solange du es nicht entscheidest“: Backup
   einspielen (die Datei bleibt als vorheriger Stand), Datei sichern, zweistufig „Löschen und neu beginnen“.
-- **Notfallausweis** im Standalone-Modus ohne Offline-Hinweis und ohne Dauermedikation (Therapiephasen entstehen nur im
-  Web); das Profil weist darauf hin, sie vorerst unter „Weitere Hinweise“ einzutragen.
+- **Notfallausweis** im Standalone-Modus ohne Offline-Hinweis (die Dauermedikation fehlte dort bis 3f-3).
 - **Wortwahl, die in beiden Modi gilt:** „auch anderswo geändert“ statt „auch im Web geändert“; der Hinweis der
   Einrichtung nennt, dass Wechseln unter *Mehr* geht und Daten erst mit dem Abgleich in einen anderen Modus mitkommen.
 
@@ -210,6 +209,43 @@ Wartendes und die Kopplung – der Abgleich steht dann genauso still.
 Benachrichtigung. Bleibt die App über Nacht offen, springt „Heute“ beim nächsten Öffnen auf den neuen Tag (vorher blieb sie
 auf dem alten stehen und nannte ihn weiter „Heute“).
 
+**Mit 3f-3** kam die **Dauermedikation** dazu (Freigabe mit dem PR): einmal einrichten, dann zählt sie jeden Tag, und
+eingetragen wird nur, was anders war.
+
+- **Heute:** eine Karte direkt über dem Tagesverlauf, je Medikament eine Zeile mit seinen Uhrzeiten. Violett mit Häkchen
+  zählt schon, Kontur mit Uhr kommt noch, Orange mit Kreuz wurde ausgelassen, Orange mit Pfeilen steht für eine andere
+  Dosis. Die ganze Zeile ist der Knopf. Das Blatt dahinter zeigt jede Uhrzeit des Tages mit „wie geplant“, „ausgelassen“
+  und „andere Dosis“.
+- **Mehr → Dauermedikation:** eine Karte je Medikament mit Dosis, Zeiten, seit wann, was danach geplant ist und einem
+  Schalter, der ab jetzt gilt. Ausgeschaltetes sagt, ob und wann es von selbst weitergeht; Beendetes steht unten. Im
+  Client-Modus kommen „Vorschläge aus deinen Einnahmen“ dazu. Eingerichtet wird nichts von selbst.
+- **Seite eines Medikaments:** „Dosis oder Zeiten ändern“ (ab wann, auf Wunsch bis wann, danach gilt wieder das Alte),
+  „Pausieren …“ (bis zu einem Tag oder bis auf Weiteres), „Beenden …“ und der Verlauf aller Phasen. Antippen berichtigt eine
+  Phase oder löscht sie, mit dem Hinweis, dass Löschen nur für falsch Angelegtes ist. Entfiele beim Ausschalten etwas
+  Geplantes, steht das vorher da. Überall dort „Änderungen mit Ärztin/Arzt besprechen“, nie ein Vorschlag für eine Dosis.
+- **Formular:** Medikament (neue legt die Auswahl an), seit wann, bis, Dosis, Uhrzeiten als Chips, Rhythmus, „Zählt ohne
+  Eintragen als genommen“ und Anlaufzeit. Frühere Tage bleiben, wie sie erfasst wurden. Schaltet man das Zählen bei einer
+  Phase aus, die schon gezählt hat, warnt ein gelber Hinweis: Auch die bisherigen Tage zählen dann nicht mehr.
+- **Blatt „Medikament“:** Zählt das Mittel bis zu zwei Stunden davor oder danach schon von selbst, steht das dort, mit
+  „Speichere nur, was du zusätzlich genommen hast“.
+- **Vorgeschichte einer Reaktion:** Nur Ausgelassenes und andere Dosen sind eigene Einträge (orange), alles andere steht in
+  einer Zeile darüber. **Verlauf** nennt beim Tag, was ausgelassen wurde.
+- **Notfallausweis:** Dauermedikation jetzt auch im Standalone-Modus, ohne Ausgeschaltetes und mit „alle n Tage“.
+- **Abgleich klären:** Phasen und Notizen in Worten. Haben Handy und Server dieselben Tage geplant, nennt die Seite den Grund
+  und führt in den Verlauf des Medikaments, wo beide stehen.
+- **Löschen fragt überall genau einmal.** Bei Einträgen, Katalogen und „Verbindung trennen“ musste man die Rückfrage bisher
+  zweimal antippen.
+- **Zurück während des Speicherns:** Scheitert es danach oder bleibt die Antwort aus, sagt das eine Meldung unten, auch bei den
+  älteren Blättern („Nicht gespeichert: …“, „Unklar, ob gespeichert: …“). Die Seite darunter lädt neu.
+- **Lange Blätter:** Kommt oben im Blatt eine Meldung dazu, etwa vom Server abgelehnt, springt es dorthin. Beim Einrichten
+  kommt das erste markierte Feld ins Bild.
+- **200 % Schrift:** Titel und Namen trennen an Silben („Cromoglicin-säure“) statt mitten im Wort.
+
+**Abweichungen vom Plan (3f-3):** In „Heute“ öffnet die ganze Zeile ein Blatt mit „Speichern“, statt einzelne Uhrzeiten
+antippbar zu machen, denn die wären zu klein für einen Finger. Im Tagesverlauf steht keine eigene Zeile, weil die Karte
+direkt darüber liegt. Statt eines Menüs wie im Web hat jedes Medikament eine eigene Seite. Vorschläge gibt es nur im
+Client-Modus, denn sie kommen aus der Auswertung des Servers.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -228,9 +264,10 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - lange Ansichten außerdem ans Ende gescrollt (klein: hell/de, dunkel/en, 130 %, 200 %),
 - „Heute“, die Reaktion, der Notfallausweis und das Profil zusätzlich als ganze Seite (`today_full`, `reaction_full`,
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
-  (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`) und sein Notfallausweis
-  (`emergency_card_standalone_full`) sowie die selteneren Zustände des Abgleichs (`sync_…_full`, `settle_…_full`,
-  `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`) und der Energie-Karte (`today_energy_…_full`),
+  (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`), die selteneren Zustände des Abgleichs
+  (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`), der Energie-Karte
+  (`today_energy_…_full`) und der Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`);
+  „Heute“, die Dauermedikation und ihr Formular als ganze Seite auch mit 200 % Schrift,
 - die Benachrichtigung der Erinnerung in der Vorlage, die Android selbst um sie legt (`reminder`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 

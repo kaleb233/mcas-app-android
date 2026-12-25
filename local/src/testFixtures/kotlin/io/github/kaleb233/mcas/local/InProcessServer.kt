@@ -9,13 +9,16 @@ import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.PairResultDto
+import com.mcas.core.api.ScheduleSuggestionDto
 import com.mcas.core.api.SyncPushInput
 import com.mcas.core.api.UserDto
+import com.mcas.core.api.badRequest
 import com.mcas.core.service.DayService
 import com.mcas.core.service.EntryService
 import com.mcas.core.service.Operations
 import com.mcas.core.service.Params
 import com.mcas.core.service.ProfileService
+import com.mcas.core.service.ScheduleService
 import com.mcas.core.service.VitalService
 import com.mcas.core.service.WriteContext
 import com.mcas.core.store.RowStore
@@ -40,12 +43,14 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
     private val database = files.create()
     private val store = RowStore(clock)
     private val entries = EntryService(database, store)
-    private val operations =
-        Operations(entries, DayService(database, store, zone) { false }, ProfileService(database, store, zone), VitalService(database, store, entries, zone), clock, zone)
+    private val operations = Operations(
+        entries, DayService(database, store, zone) { false }, ProfileService(database, store, zone), VitalService(database, store, entries, zone),
+        ScheduleService(database, store, entries, zone), clock, zone,
+    )
     private var epoch = 1
     private val sync = SyncService(database, store, entries, operations) { "epoch-$epoch" }
 
-    /** What `GET /api/info` says; a test may let the server be older. */
+    /** What `GET /api/info` says; a test may let the server be older: before 3 it has no sync, before 4 no notes about intakes. */
     var revision = API_REVISION
 
     val web: McasApi = object : McasApi {
@@ -69,7 +74,13 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
         epoch++
     }
 
-    override fun close() = database.close()
+    private var closed = false
+
+    /** From now on the phones cannot reach it: what an app still asks while a test ends must not fail in another way. */
+    override fun close() {
+        closed = true
+        database.close()
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun <I, O> answer(context: WriteContext, endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>): O {
@@ -84,7 +95,8 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
                     Endpoints.info -> info() as O
                     Endpoints.pair -> PairResultDto("device-1", "not-a-token", UserDto("user-1", "sample"), info()) as O
                     Endpoints.syncChanges, Endpoints.syncPush -> {
-                        if (revision < API_REVISION) throw ApiException(404, ErrorCodes.NOT_FOUND)
+                        if (revision < 3) throw ApiException(404, ErrorCodes.NOT_FOUND)
+                        if (revision < 4 && "intake_exceptions" in query["tables"].orEmpty()) badRequest(ErrorCodes.VALIDATION, "unknown table intake_exceptions")
                         if (endpoint == Endpoints.syncPush) {
                             sync.push(input as SyncPushInput) as O
                         } else {
@@ -92,6 +104,7 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
                         }
                     }
                     Endpoints.unpair -> Unit as O
+                    Endpoints.scheduleSuggestions -> suggestions as O
                     else -> operations.handle(endpoint, input, params)
                 }
             }
@@ -101,6 +114,9 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
     }
 
     private fun info() = InfoDto("MCAS Tracker Server", "0.0.0", "8", zone.id, false, clock(), 26_214_400, apiVersion = API_VERSION, apiRevision = revision)
+
+    /** What the server's analysis would suggest as regular medication. */
+    var suggestions = emptyList<ScheduleSuggestionDto>()
 
     /** Rows per page of the sync. */
     var pageSize = SyncService.PAGE
@@ -117,6 +133,7 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
 
         override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> {
             calls += endpoint
+            if (closed) throw McasException(Problem.Unreachable)
             down?.let { throw McasException(it) }
             before(endpoint)
             val answer = answer(WriteContext(source, merge = editedAt != null), endpoint, input, path, query)

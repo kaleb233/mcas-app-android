@@ -1,14 +1,23 @@
 package io.github.kaleb233.mcas.local
 
+import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.FoodInput
+import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MealInput
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.store.Migrations
+import com.mcas.core.store.Sql
 import com.mcas.core.store.exec
+import com.mcas.core.store.query
+import com.mcas.core.store.string
 import com.mcas.core.sync.SyncAnswer
 import com.mcas.core.sync.SyncQuestion
 import com.mcas.core.sync.SyncSide
+import com.mcas.core.sync.SyncTables
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
@@ -33,6 +42,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -326,13 +336,16 @@ class SyncEngineTest {
         advanceTimeBy(3_600_000)
         assertEquals(calls to 2, phone.network.calls.size to phone.state.pending)
 
-        // An older server version was installed again: the reason is its version, not a missing page.
+        // An older server version was installed again, or the app was updated first: the reason is the server's version, not
+        // a missing page or a table it does not know.
         phone.network.down = null
-        phone.server.revision = 2
-        phone.engine.start()
-        advanceUntilIdle()
-        assertEquals(Problem.Incompatible(1, 2, "0.0.0", needed = 3), phone.state.problem)
-        phone.server.revision = 3
+        for (revision in listOf(2, 3)) {
+            phone.server.revision = revision
+            phone.engine.start()
+            advanceUntilIdle()
+            assertEquals(Problem.Incompatible(1, revision, "0.0.0", needed = 4), phone.state.problem)
+        }
+        phone.server.revision = API_REVISION
         phone.engine.start()
         advanceUntilIdle()
         assertNull(phone.state.problem)
@@ -411,6 +424,54 @@ class SyncEngineTest {
         phone.engine.now()
         advanceTimeBy(1_000)
         assertEquals(LocalReason.Failed, assertIs<Problem.Local>(phone.state.problem).reason)
+    }
+
+    /**
+     * Turns the database in [file] into the one the app before the regular medication (schema 8) would have left: no table for
+     * the notes, no times of a phase – not even in the changes and the notes about the sync.
+     */
+    private fun makeOlder(file: File) = raw(file) { sql ->
+        val added = listOf("times", "everyDays", "countsFrom", "countsUntil", "paused")
+        sql.exec("DROP TABLE intake_exceptions")
+        for (column in added) sql.exec("ALTER TABLE medication_schedules DROP COLUMN $column")
+        for (table in listOf("change_log", "sync_rows")) sql.exec("DELETE FROM $table WHERE tbl = 'intake_exceptions'")
+        val paths = added.joinToString { "'$.$it'" }
+        sql.exec("UPDATE change_log SET snapshot = json_remove(snapshot, $paths) WHERE tbl = 'medication_schedules'")
+        sql.exec("UPDATE sync_state SET value = ? WHERE key = 'loaded'", "8:" + SyncTables.all.map { it.name }.filter { it != "intake_exceptions" }.joinToString(","))
+        sql.exec("PRAGMA user_version = 8")
+        fun schema(db: Sql) = db.query("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name") { it.string(1) to it.string(2) }.toMap()
+        val before = raw(File(folder.newFolder(), "schema8.db")) { Migrations.migrate(it, 8); schema(it) }
+        assertEquals(before, schema(sql), "this is what the old app had")
+    }
+
+    @Test
+    fun `an app that keeps more than the one before it loads that once, and what waited goes out`() = runTest {
+        InProcessServer(folder.newFolder("server"), driver, { now() }, berlin).use { server ->
+            suspend fun McasApi.intakes() = get(Endpoints.day, path = mapOf("date" to day)).standing.map { it.time to it.dose }
+            // Set up in the web app while the phone still had the old app.
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine")).id
+            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", dose = 10.0, times = listOf("08:00", "22:00"), countsFrom = START - 10 * 86_400_000L))
+            server.web.call(Endpoints.saveIntakeException, IntakeExceptionInput(medication, day, "08:00", taken = false, baseRev = 0))
+            val store = LocalStore(folder.newFolder("phone"), driver) { now() }
+            store.adopt(ServerLoad(store, server.api(), { now() }, Dispatchers.Unconfined).load()).use {
+                LocalApi(it, { now() }, { berlin }, Dispatchers.Unconfined).create(Endpoints.drinks, drink(day, 200))
+            }
+            makeOlder(store.file)
+
+            val phone = Phone(this, server, store.open())
+            try {
+                assertTrue(store.isSynced(phone.database))
+                assertEquals(emptyList(), phone.api.intakes(), "the old app knew nothing of it")
+                phone.engine.start()
+                advanceUntilIdle()
+                for (api in listOf(phone.api, server.web)) assertEquals(listOf("08:00" to null, "22:00" to 10.0), api.intakes())
+                assertEquals(listOf(200), server.web.drinks().map { it.volumeMl })
+                assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
+                assertTrue(phone.engine.phone.begin().since > 0, "from the beginning only once")
+            } finally {
+                phone.close()
+            }
+        }
     }
 
     private companion object {

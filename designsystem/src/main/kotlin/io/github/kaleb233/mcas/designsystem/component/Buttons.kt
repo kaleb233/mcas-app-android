@@ -86,10 +86,21 @@ fun SubtleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** Two-step delete like the web app: a subtle red button, then a filled "really delete?". */
+/**
+ * Two-step delete like the web app: a subtle red button, then a filled "really delete?". A screen that keeps the first
+ * step itself hears of it through [onAsk] and answers with [confirming]; taking that back starts over.
+ */
 @Composable
-fun ConfirmDeleteButton(label: String, confirmLabel: String, onConfirm: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, confirming: Boolean = false) {
-    var armed by remember { mutableStateOf(confirming) }
+fun ConfirmDeleteButton(
+    label: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    confirming: Boolean = false,
+    onAsk: () -> Unit = {},
+) {
+    var armed by remember(confirming) { mutableStateOf(confirming) }
     val red = McasTheme.tone(Tone.Red)
     if (armed) {
         Button(
@@ -99,7 +110,7 @@ fun ConfirmDeleteButton(label: String, confirmLabel: String, onConfirm: () -> Un
             colors = ButtonDefaults.buttonColors(containerColor = red.filled, contentColor = red.onFilled),
         ) { ButtonContent(confirmLabel, icon) }
     } else {
-        TextButton({ armed = true }, modifier, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.textButtonColors(contentColor = red.text)) {
+        TextButton({ armed = true; onAsk() }, modifier, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.textButtonColors(contentColor = red.text)) {
             ButtonContent(label, icon)
         }
     }

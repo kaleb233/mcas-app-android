@@ -342,6 +342,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         val DAY_TABLES = setOf(
             "daily_logs", "drink_entries", "meal_entries", "meal_food_cross_ref", "medication_entries", "day_tags", "night_entries",
             "symptom_entries", "episodes", "vital_entries", "lab_results", "attachments", "stand_tests",
+            "medication_schedules", "intake_exceptions",
         )
     }
 }

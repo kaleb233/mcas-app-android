@@ -67,10 +67,20 @@ import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
 import io.github.kaleb233.mcas.ui.screens.SettleScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
 import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
+import io.github.kaleb233.mcas.ui.screens.StandingItemScreen
+import io.github.kaleb233.mcas.ui.screens.StandingScreen
 import io.github.kaleb233.mcas.ui.screens.SyncScreen
 import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
+import io.github.kaleb233.mcas.ui.standing.IntakeActions
+import io.github.kaleb233.mcas.ui.standing.IntakeSheet
+import io.github.kaleb233.mcas.ui.standing.PauseActions
+import io.github.kaleb233.mcas.ui.standing.PauseSheet
+import io.github.kaleb233.mcas.ui.standing.PhaseActions
+import io.github.kaleb233.mcas.ui.standing.PhaseMode
+import io.github.kaleb233.mcas.ui.standing.PhaseSheet
+import io.github.kaleb233.mcas.ui.standing.SwitchState
 import org.junit.Test
 import kotlin.math.roundToInt
 import org.junit.runner.RunWith
@@ -114,15 +124,22 @@ class ScreenshotTest(private val variant: Variant) {
         capture("catalog_$name/${variant.name}", variant.qualifiers((heightDp * variant.fontScale).roundToInt())) { content() }
     }
 
-    /** A whole long page in one picture, for the review (two variants are enough). */
-    private fun full(name: String, heightDp: Int, content: @Composable (Samples) -> Unit) {
-        if (variant.name != "light_de_small" && variant.name != "dark_en_small") return
-        capture("${name}_full/${variant.name}", variant.qualifiers(heightDp)) { content(it) }
+    /**
+     * A whole long page in one picture, for the review (two variants are enough). [largestDp]: its height with the largest
+     * font, for pages with something in the middle that no other picture shows.
+     */
+    private fun full(name: String, heightDp: Int, largestDp: Int? = null, content: @Composable (Samples) -> Unit) {
+        val height = when (variant.name) {
+            "light_de_small", "dark_en_small" -> heightDp
+            "light_de_small_font200" -> largestDp
+            else -> null
+        } ?: return
+        capture("${name}_full/${variant.name}", variant.qualifiers(height)) { content(it) }
     }
 
     @Composable
     private fun Today(samples: Samples) = AppScaffold(Destination.Today, {}) {
-        TodayScreen(samples.today(), zone = Samples.ZONE)
+        TodayScreen(samples.today(), zone = Samples.ZONE, now = samples.now)
     }
 
     private fun sheet(name: String, state: (Samples) -> EntryUiState) = shot(name) { samples, _ ->
@@ -140,38 +157,38 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun pairingConfirm() = shot("pairing_confirm") { samples, scroll -> PairScreen(samples.pair(confirm = true), scroll = scroll) }
 
     @Test fun today() = shot("today", long = true) { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
     }
 
-    @Test fun todayFull() = full("today", 1900) { samples ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), zone = Samples.ZONE) }
+    @Test fun todayFull() = full("today", 1900, largestDp = 4000) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todayEmptyOffline() = shot("today_empty_offline") { samples, scroll ->
         AppScaffold(Destination.Today, {}) {
-            TodayScreen(samples.today(offline = true, empty = true), scroll = scroll, zone = Samples.ZONE)
+            TodayScreen(samples.today(offline = true, empty = true), scroll = scroll, zone = Samples.ZONE, now = samples.now)
         }
     }
 
     @Test fun todayUnreachable() = shot("today_unreachable") { samples, scroll ->
         AppScaffold(Destination.Today, {}) {
-            TodayScreen(samples.today(problem = Problem.HostNotFound, loading = true), scroll = scroll, zone = Samples.ZONE)
+            TodayScreen(samples.today(problem = Problem.HostNotFound, loading = true), scroll = scroll, zone = Samples.ZONE, now = samples.now)
         }
     }
 
     // ---- The energy of every day ----------------------------------------------------------------
 
     @Test fun todayEnergy() = shot("today_energy") { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Asked), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Asked), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
     }
 
     /** Without the scale in the check-in below. */
     @Test fun todayEnergyAnswered() = full("today_energy_answered", 1500) { samples ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Answered), zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Answered), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todayEnergyNight() = full("today_energy_night", 640) { samples ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Night), zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Night), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun moreReminderBlocked() = full("more_reminder_blocked", 1700) { samples ->
@@ -363,21 +380,13 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Test fun todayBackupNone() = shot("today_backup_none") { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(backupDue = true), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(backupDue = true), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todayBackupOld() = shot("today_backup_old") { samples, scroll ->
         AppScaffold(Destination.Today, {}) {
-            TodayScreen(samples.today(backupDue = true, lastBackup = samples.backup(Samples.Backup.Failing).lastSuccess), scroll = scroll, zone = Samples.ZONE)
+            TodayScreen(samples.today(backupDue = true, lastBackup = samples.backup(Samples.Backup.Failing).lastSuccess), scroll = scroll, zone = Samples.ZONE, now = samples.now)
         }
-    }
-
-    @Test fun profileStandalone() = shot("profile_standalone", long = true) { samples, scroll ->
-        ProfileScreen(samples.profile(standalone = true), scroll = scroll)
-    }
-
-    @Test fun emergencyCardStandaloneFull() = full("emergency_card_standalone", 1300) { samples ->
-        AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.card(standalone = true), zone = Samples.ZONE) }
     }
 
     // ---- With sync (phase 3e) ---------------------------------------------------------------------
@@ -451,24 +460,101 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Test fun todaySyncQuestions() = shot("today_sync_questions") { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Questions), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Questions), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todaySyncWaiting() = shot("today_sync_waiting") { samples, scroll ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Waiting), scroll = scroll, zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Waiting), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todaySyncUnpairedFull() = full("today_sync_unpaired", 640) { samples ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Unpaired), zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Unpaired), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todaySyncReplacedFull() = full("today_sync_replaced", 640) { samples ->
-        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Replaced), zone = Samples.ZONE) }
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(sync = Samples.Sync.Replaced), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun dataSyncFull() = full("data_sync", 1250) { samples -> DataScreen(samples.data(synced = true), zone = Samples.ZONE) }
 
     @Test fun unavailableSyncFull() = full("unavailable_sync", 950) { samples -> UnavailableScreen(samples.unavailable(synced = true), zone = Samples.ZONE) }
+
+    // ---- Regular medication ---------------------------------------------------------------------
+
+    @Test fun standing() = shot("standing", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { StandingScreen(samples.standing(), scroll = scroll) }
+    }
+
+    @Test fun standingFull() = full("standing", 1500, largestDp = 3100) { samples ->
+        AppScaffold(Destination.More, {}) { StandingScreen(samples.standing(suggestions = true, switch = SwitchState(unknown = true))) }
+    }
+
+    @Test fun standingEmpty() = full("standing_empty", 640) { samples -> AppScaffold(Destination.More, {}) { StandingScreen(samples.standing(empty = true)) } }
+
+    @Test fun standingOldServer() = full("standing_old_server", 640) { samples ->
+        AppScaffold(Destination.More, {}) { StandingScreen(samples.standing(problem = Problem.Incompatible(1, 3, "0.0.18", needed = 4))) }
+    }
+
+    @Test fun standingItem() = shot("standing_item", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { StandingItemScreen(samples.standing(), samples.standingMedication, scroll = scroll) }
+    }
+
+    /** A sheet over the page it was opened from: that of a medication, or the list. */
+    private fun overStanding(name: String, medication: (Samples) -> String? = { it.standingMedication }, sheet: @Composable (Samples) -> Unit) = shot(name) { samples, _ ->
+        val behind = @Composable {
+            AppScaffold(Destination.More, {}) {
+                medication(samples)?.let { StandingItemScreen(samples.standing(), it) } ?: StandingScreen(samples.standing())
+            }
+        }
+        OverlayFrame(behind) { sheet(samples) }
+    }
+
+    @Test fun phaseNewSheet() = overStanding("sheet_phase_new", { null }) { PhaseSheet(it.phaseForm(PhaseMode.New), PhaseActions()) }
+
+    @Test fun phaseChangeSheet() = overStanding("sheet_phase_change") { PhaseSheet(it.phaseForm(PhaseMode.Change), PhaseActions()) }
+
+    @Test fun phaseEditSheet() = overStanding("sheet_phase_edit") { PhaseSheet(it.phaseForm(PhaseMode.Edit), PhaseActions()) }
+
+    /** The whole form in one picture. */
+    @Test fun phaseNewFull() = full("sheet_phase_new", 1250, largestDp = 2200) { PhaseSheet(it.phaseForm(PhaseMode.New), PhaseActions()) }
+
+    @Test fun phaseIssuesFull() = full("sheet_phase_issues", 1150) { PhaseSheet(it.phaseForm(PhaseMode.New, issues = true), PhaseActions()) }
+
+    @Test fun phaseUncountedFull() = full("sheet_phase_uncounted", 1250) { PhaseSheet(it.phaseForm(PhaseMode.Edit, counts = false), PhaseActions()) }
+
+    @Test fun phaseOverFull() = full("sheet_phase_over", 640) { samples ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { StandingItemScreen(samples.standing(), samples.standingMedication) } }) {
+            PhaseSheet(samples.phaseForm(PhaseMode.Change, over = true), PhaseActions())
+        }
+    }
+
+    @Test fun pauseLastDayFull() = full("sheet_pause_last_day", 640) { samples ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { StandingItemScreen(samples.standing(), samples.pause().medication!!.medicationId) } }) {
+            PauseSheet(samples.pause(last = true), PauseActions())
+        }
+    }
+
+    @Test fun pauseSheet() = overStanding("sheet_pause", { it.pause().medication!!.medicationId }) { PauseSheet(it.pause(), PauseActions()) }
+
+    @Test fun endSheet() = overStanding("sheet_end") { PauseSheet(it.pause(ending = true), PauseActions()) }
+
+    @Test fun intakeSheet() = shot("sheet_intake") { samples, _ ->
+        OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakes(), IntakeActions()) }
+    }
+
+    @Test fun intakeOutdatedFull() = full("sheet_intake_outdated", 640) { samples ->
+        OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakes(outdated = true), IntakeActions()) }
+    }
+
+    @Test fun medicationCountedSheet() = sheet("sheet_medication_counted") { it.entry(EntryKind.Medication, counted = true) }
+
+    @Test fun settleIntakeFull() = full("settle_intake", 640) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueIntake), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleOverlapFull() = full("settle_overlap", 640) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.issueOverlap), zone = Samples.ZONE) }
+    }
 
     @Test fun catalogColors() = catalog("colors", 900) { CatalogColors() }
 

@@ -1,6 +1,7 @@
 package io.github.kaleb233.mcas.ui.catalog
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.mcas.core.Ids
 import com.mcas.core.api.ContainerDto
 import com.mcas.core.api.ContainerInput
@@ -57,6 +58,19 @@ class CatalogItemViewModelTest {
         graph.appScope.launch { graph.notices.collect { notices += it } }
         advanceUntilIdle()
         return CatalogItemViewModel(graph, handle, type, id).also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun `whoever leaves with Back without an answer is told that it is unclear`() = runTest {
+        api.on(Endpoints.foods.create) { McasException(Problem.ConnectionLost) }
+        val vm = open(CatalogType.Foods)
+        vm.edit { (it as FoodItemDraft).copy(name = "Buckwheat") }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(emptyList<Notice>(), notices, "the sheet itself says it")
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        advanceUntilIdle()
+        assertEquals(listOf<Notice>(Notice.Failed(Problem.ConnectionLost)), notices)
     }
 
     @Test

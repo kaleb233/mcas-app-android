@@ -8,7 +8,7 @@ Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Mod
 erfassen → 3g ff.
 Plan, Entscheidungen und Spezifikation des nächsten Schritts stehen im Server-Repo: `docs/roadmap.md` (Phase 3),
 ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung), 0020 (Versionen),
-0021 (Standalone-Kern), 0022 (Abgleich).
+0021 (Standalone-Kern), 0022 (Abgleich), 0023 (Dauermedikation).
 **Öffentlich**, Lizenz AGPL-3.0-only.
 
 ## Arbeitsweise
@@ -107,12 +107,14 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
 ├── ui/catalog/             Fünf Kataloge: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei in_use
 ├── ui/card/                Notfallausweis: Profil + laufende Therapiephasen; nur im Client-Modus nur online
+├── ui/standing/            Dauermedikation: Standing (was läuft, pausiert, geplant oder beendet ist; Texte), PhaseDraft
+│                           (Formular einer Phase), ViewModels für Seite, Phase, Pause und die Einnahmen eines Tages, Blätter
 ├── ui/profile/             Profil-Editor: Entwürfe (Aufräumen wie das Web, Prüfung mit Rules.Profile, Übernahme aus dem
 │                           Katalog nur mit Namen), ViewModel mit sicherem Speichern; Seite als Vollbild-Dialogziel
 ├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
                             Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
-                            (Laden, Abgleich, Klären)
+                            (Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments)
 app/src/main/res/layout/    nur die Benachrichtigung der Erinnerung (RemoteViews; Farben in values/, values-night/)
 app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ScreenshotTest
                             (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
@@ -140,6 +142,11 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   und Platzhalter. Wortwahl aus `web/src/i18n/{de,en}.ts` übernehmen. Symptom-Seeds: `SYMPTOM_LABELS` muss jeden
   Schlüssel aus `SeedCatalog.symptoms` kennen (`LabelsTest`).
 - Grenzen und erlaubte Werte aus `com.mcas.core.Rules` nehmen, nie eigene Konstanten.
+- Ein Blatt kann jederzeit verschwinden (Zurück-Geste, anderer Tab): `onCleared` setzt `done` und ruft `graph.sheetLeft(…)`.
+  Sonst erfährt niemand, dass ein noch laufendes Speichern gescheitert ist, und die Seite darunter zeigt Altes.
+- Meldungen stehen oben im Blatt: Jedes Blatt nennt sie auch als `SheetSurface(attention = …)`, dann springt es dorthin.
+- Zweistufig löschen: `ConfirmDeleteButton` fragt selbst nach. Merkt sich auch das ViewModel die Rückfrage, bekommt der Knopf
+  `confirming` **und** `onAsk`, sonst muss man dreimal tippen.
 - Status nie nur über Farbe (Text, wo es hilft Icon). Farben nur über `McasTheme.tone(…)`/`DomainTones`; Text auf
   Tönung erreicht 4,5 : 1 (`ensureContrast`).
 - Ansichten sind zustandslos (`State` + Callbacks) und nehmen für lange Inhalte einen `ScrollState` (Screenshots ans
@@ -162,7 +169,7 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   Abgleich). Schreibquelle `WriteContext.LOCAL`, Zeitzone des Handys. Fehler der eigenen Datenbank sind `Problem.Local`
   (nie `outcomeUnknown`, nie „Kopplung ungültig“). Eine Datei, die sich nicht öffnen lässt, nie still löschen: Seite mit
   dem Grund („Daten beschädigt“; von einer neueren App: „App aktualisieren“), Backup einspielen (mit Abgleich: vom Server
-  neu laden), Datei sichern, zweistufig neu beginnen. Therapiephasen gibt es im Standalone-Modus nicht.
+  neu laden), Datei sichern, zweistufig neu beginnen.
 - **Backups:** normale SQLite-Datei ohne Passwort, Hinweis auf unverschlüsselte Gesundheitsdaten. Von Hand: zurücklesen
   und SHA-256 vergleichen, bei Fehler die Datei löschen. Täglich: erst `.partial`, dann umbenennen; Aufbewahrung nur für
   eigene `-auto.db` (die drei neuesten bleiben), Backups von Hand und fremde Dateien nie anfassen. Einspielen erst nach
@@ -180,7 +187,25 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
     gesehenen Stand (auch der Check-in), sonst merkt `core` nicht, dass dazwischen etwas vom Server kam.
   - Laden und Neuladen immer in `tmp/loading.db`, übernommen erst, wenn alles da ist; ein vorhandener Stand bleibt als
     vorheriger Stand. „Backup einspielen“ gibt es hier nicht, und „Heute“ erinnert nicht an Backups.
-  - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 3, der Client-Modus 2.
+  - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 4
+    (`Compatibility.SYNC_REVISION`), der Client-Modus 2 und dort nur die Seite „Dauermedikation“ 4.
+  - Kennt eine neue Version der App mehr Tabellen oder Felder, lädt `core` einmal alles neu (`SyncTables.signature`). Mit jeder
+    solchen Migration den Test „an app that keeps more than the one before it“ in `SyncEngineTest` auf den neuen Stand bringen.
+- **Dauermedikation** (ADR 0023): Was eine Phase bedeutet, rechnet nur `core` (`SchedulePlan`, `StandingIntakes`); die App
+  schickt, was die Person will, mit der `rev` und dem Zeitpunkt (`at`), die sie sah.
+  - Einnahmen (`standing` in Tag und Zeitleiste) sind abgeleitet: zeigen, nie als Einträge speichern. In „Heute“, Verlauf und
+    Vorgeschichte fällt nur auf, was anders war (`StandingIntakeDto.isDifferent`).
+  - Phasen und Notizen mergt niemand: Bei `stale` zeigt das Blatt den neuen Stand (`outdated`), und die Person entscheidet noch
+    einmal. Nach einer verlorenen Antwort prüft `sendRow(…, arrived)`, ob die Änderung schon da ist.
+  - Einmal gezählt bleibt gezählt: Eine Phase, die ohne Eintrag zählte, zählt auch nach einer Berichtigung weiter (`canCount`).
+    Den Schalter dafür auszuschalten löscht auch, was bisher zählte; das Blatt sagt es vorher.
+  - „Dosis oder Zeiten ändern“ gilt immer der Phase, die jetzt läuft, nicht der, von der aus das Blatt geöffnet wurde: Dazwischen
+    kann jemand den Plan geändert haben oder ein Tag vergangen sein. Seiten dazu laden bei jeder Rückkehr neu.
+  - Anfragen, die nebenbei eine Zeile anlegen (`newId`), bekommen nach jeder Ablehnung eine neue ID (`RowBook.forget`): Die alte
+    kann von einem Versuch verbraucht sein, dessen Antwort verloren ging.
+  - Entfällt beim Ausschalten etwas Geplantes, vorher zeigen (`StandingActions.toggle`). Löschen nur für falsch Angelegtes.
+  - Nie eine Dosis oder Änderung vorschlagen; Ändern, Pausieren und Beenden zeigen „Änderungen mit Ärztin/Arzt besprechen“.
+    Vorschläge kommen nur vom Server (Client-Modus), und eingerichtet wird nur, was die Person speichert.
 - **Energie jeden Tag** (Plan vom 24.12.2026): der eine Wert, der an jedem Tag da sein soll.
   - Eintragen über `DailyEnergy.fill(day, level, seen)` – von der Karte in „Heute“ und der Benachrichtigung aus. Füllt nur
     Leeres oder ersetzt, was die Person sah (`seen`); ein Wert von anderswo bleibt (`Filled.Taken`). Die Antwort liegt zuerst
@@ -227,8 +252,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Event-Stream: `Accept: text/event-stream, application/json` – sonst antwortet Ktor bei Fehlern mit 406 statt 401.
 - `java.net.URI` liefert für Hostnamen mit `_` keinen Host: `ServerAddress.parse` liest dann die Authority selbst.
 - `:client` ist reines JVM: Java-APIs, die Android fehlen, fallen nur über `lint` (`checkDependencies`) auf.
-- 200 % Schrift: Knöpfe und Badges zweizeilig, Knopfzeilen als `FlowRow`, Schnellerfassen zwei Kacheln je Zeile,
-  Tab-Beschriftung mit `autoSize`, Legenden und Kopfzeilen als `FlowRow`.
+- 200 % Schrift: Namen und Titel mit `TextStyle.wholeWords()` (Silbentrennung), Knöpfe und Badges zweizeilig, Knopfzeilen als
+  `FlowRow`, Schnellerfassen zwei Kacheln je Zeile, Tab-Beschriftung mit `autoSize`, Legenden und Kopfzeilen als `FlowRow`.
 - Parallele Anfragen (`async`) immer in `coroutineScope { }` innerhalb von `try`: Ein scheiterndes `async` direkt im
   `viewModelScope.launch` bricht die Coroutine ab, statt im `catch` zu landen.
 - SQLite in den Unit-Tests von `:app`: Die Android-Variante des gebündelten Treibers lädt `sqliteJni` aus
@@ -272,6 +297,14 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   mit Androids `NotificationManager` beenden zuerst `app.graph.appScope`. `preferencesDataStore` gibt es je Prozess nur
   einmal, über alle Testklassen hinweg – Speicher-Tests bekommen eine eigene Datei (`ReminderStoreTest`).
 - Einen Test wirklich wiederholen: `--rerun`, sonst kommt das Ergebnis aus dem Build-Cache.
+- Ein Eingabefeld in einem Dialog, der so groß ist wie sein Inhalt (`AlertDialog`, also auch die Suchauswahl), lässt Robolectric
+  nie zur Ruhe kommen („Compose did not get idle“). `AppFlowTest` geht deshalb an der Auswahl vorbei; die Blätter der App sind
+  bildschirmgroße Dialoge und nicht betroffen.
+- Setzt ein Test in `AppFlowTest` selbst einen Compose-Zustand (`openToday`), danach `Snapshot.sendApplyNotifications()`: Liefen
+  in derselben JVM schon andere Tests, merkt es sonst niemand.
+- Endet ein Test in `AppFlowTest`, räumt Android die offenen Ansichten in wechselnder Reihenfolge ab, und eine Seite lädt dabei
+  vielleicht noch einmal nach. `InProcessServer` ist deshalb nach `close()` nicht erreichbar, statt irgendwie zu scheitern. Ein
+  Test, der nur manchmal scheitert, fällt mit acht Kopien von sich selbst in einem Lauf auf.
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
   (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
@@ -287,7 +320,7 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   - [x] 3e-2 Abgleich mit Daten vom Server (kaleb233/mcas-app-android#8)
   - [ ] 3e-3 Standalone-Daten zum Server mitnehmen (nach 3f)
 - [ ] 3f – Einfacher erfassen (Plan freigegeben 25.12.2026):
-  - [x] 3f-1 Energie jeden Tag: Karte in „Heute“ und Erinnerung (dieses Repo)
-  - [ ] 3f-2 Dauermedikation in Server, `core` und Web; Energie im Vorher/Nachher (Server-Repo)
-  - [ ] 3f-3 Dauermedikation in der App
+  - [x] 3f-1 Energie jeden Tag: Karte in „Heute“ und Erinnerung (kaleb233/mcas-app-android#9)
+  - [x] 3f-2 Dauermedikation in Server, `core` und Web; Energie im Vorher/Nachher (kaleb233/mcas-backend#19)
+  - [x] 3f-3 Dauermedikation in der App (dieses Repo)
   - [ ] 3f-4 Versuche und übliche Mahlzeiten (eigener Plan)

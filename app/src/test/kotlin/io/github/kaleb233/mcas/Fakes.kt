@@ -61,7 +61,7 @@ data class Call(val endpoint: Endpoint<*, *>, val input: Any?, val path: Map<Str
  */
 class FakeApi : McasApi {
     val calls = mutableListOf<Call>()
-    private val handlers = mutableMapOf<Endpoint<*, *>, (Call) -> Any?>()
+    private val handlers = mutableMapOf<Endpoint<*, *>, suspend (Call) -> Any?>()
     val events = MutableSharedFlow<LiveEvent>()
     var eventsFailure: Throwable? = null
 
@@ -71,7 +71,7 @@ class FakeApi : McasApi {
         on(Endpoints.days) { emptyList<DaySummaryDto>() }
     }
 
-    fun on(endpoint: Endpoint<*, *>, answer: (Call) -> Any?) {
+    fun on(endpoint: Endpoint<*, *>, answer: suspend (Call) -> Any?) {
         handlers[endpoint] = answer
     }
 

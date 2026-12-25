@@ -11,6 +11,8 @@ import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.positionInlineLabel
 import io.github.kaleb233.mcas.ui.severityLabel
+import io.github.kaleb233.mcas.ui.standing.StandingTexts
+import io.github.kaleb233.mcas.ui.standing.isDifferent
 import io.github.kaleb233.mcas.ui.symptomName
 import java.text.NumberFormat
 import java.time.Instant
@@ -103,7 +105,8 @@ data class HistoryEntry(
 
 /**
  * The history with the web app's rows and texts, newest first: meals (foods as suspects), timed tags (suspects,
- * except tags of category symptom), medication, symptoms, wake-ups, vital signs and drinks with a note.
+ * except tags of category symptom), medication, planned intakes that went differently, symptoms, wake-ups, vital signs
+ * and drinks with a note.
  */
 fun reactionHistory(timeline: TimelineDto, catalog: CatalogDto?, startTime: Long, zone: ZoneId, res: Resources, locale: Locale): List<HistoryEntry> {
     fun t(id: Int, vararg args: Any) = res.getString(id, *args)
@@ -145,6 +148,12 @@ fun reactionHistory(timeline: TimelineDto, catalog: CatalogDto?, startTime: Long
             val med = meds[intake.medicationDefId]
             val dose = intake.dose?.let { " ${number.format(it)} ${med?.unit.orEmpty()}" }.orEmpty()
             add(entry(intake.timestamp, EntryKind.Medication, text = "${med?.name ?: "?"}$dose".trim()))
+        }
+        // What counts by itself is one line above the list; here is only what was different, for that may matter.
+        val texts = StandingTexts(res, locale)
+        for (intake in timeline.standing.filter { it.isDifferent }) {
+            val med = meds[intake.medicationDefId]
+            add(entry(intake.timestamp, EntryKind.Medication, Tone.Orange, text = "${med?.name ?: "?"} ${texts.different(intake, med?.unit)}"))
         }
         for (symptom in timeline.symptoms) {
             val def = defs[symptom.symptomDefId]

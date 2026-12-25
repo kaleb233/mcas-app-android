@@ -10,12 +10,15 @@ import com.mcas.core.api.FoodDto
 import com.mcas.core.api.MealDto
 import com.mcas.core.api.MedicationDefDto
 import com.mcas.core.api.MedicationEntryDto
+import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TimelineDto
 import io.github.kaleb233.mcas.FakeApi
 import io.github.kaleb233.mcas.TestData
+import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.EntryKind
+import io.github.kaleb233.mcas.ui.standing.StandingTexts
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -119,6 +122,20 @@ class ReactionMappingTest {
         val symptoms = rows.filter { it.kind == EntryKind.Symptom }
         assertEquals("Time approximate", symptoms.single { it.text!!.startsWith("Flushing · severe") }.note)
         assertTrue(symptoms.all { it.beforeMs <= 0 })
+    }
+
+    @Test
+    fun `of the regular medication only what went differently is an entry of its own`() {
+        fun intake(time: String, at: Long, taken: Boolean = true, dose: Double? = 10.0) = StandingIntakeDto("cet", "p1", "2026-11-20", time, at, taken, dose, 10.0, time, 0)
+        val intakes = listOf(
+            intake("22:00", start - 9 * hour), intake("04:00", start - 3 * hour, taken = false, dose = null), intake("05:00", start - 2 * hour, dose = 5.0),
+        )
+        val rows = reactionHistory(timeline.copy(standing = intakes), catalog, start, TestData.ZONE, res, Locale.UK)
+        assertEquals(
+            listOf("Cetirizine 10 mg" to null, "Cetirizine 5 mg instead of 10 mg" to Tone.Orange, "Cetirizine left out" to Tone.Orange),
+            rows.filter { it.kind == EntryKind.Medication }.map { it.text to it.tone.takeIf { tone -> tone == Tone.Orange } },
+        )
+        assertEquals("Cetirizine 10 mg (2 of 3)", StandingTexts(res, Locale.UK).summary(intakes, catalog))
     }
 
     @Test

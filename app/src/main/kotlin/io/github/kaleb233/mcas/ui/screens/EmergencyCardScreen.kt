@@ -52,7 +52,7 @@ import io.github.kaleb233.mcas.ui.card.EmergencyCardViewModel
 import io.github.kaleb233.mcas.ui.currentLocale
 import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.problemText
-import java.text.NumberFormat
+import io.github.kaleb233.mcas.ui.standing.standingTexts
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -158,13 +158,13 @@ private fun Card(data: CardData, profile: ProfileDto, zone: ZoneId, actions: Car
         }
     }
     if (data.phases.isNotEmpty()) {
-        val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }
+        val texts = standingTexts()
         Section(stringResource(R.string.card_regular_meds)) {
             for (phase in data.phases) {
                 val med = meds[phase.medicationDefId]
                 val line = listOfNotNull(
-                    listOfNotNull(med?.name ?: "?", phase.dose?.let { "${number.format(it)} ${med?.unit.orEmpty()}".trim() }).joinToString(" "),
-                    phase.timesPerDay?.let { stringResource(R.string.card_times_per_day, it) },
+                    listOfNotNull(med?.name ?: "?", texts.dose(phase.dose, med?.unit)).joinToString(" "),
+                    texts.often(phase),
                 ).joinToString(", ")
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(line, style = body)

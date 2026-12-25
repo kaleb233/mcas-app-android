@@ -6,8 +6,13 @@ import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.FoodInput
+import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MealInput
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.ScheduleStopInput
 import com.mcas.core.sync.SyncAnswer
 import com.mcas.core.sync.SyncSide
 import io.github.kaleb233.mcas.client.Answer
@@ -49,7 +54,8 @@ class SyncIT {
     val folder = TemporaryFolder()
 
     private val web = TestServer.web
-    private val zone = ZoneId.of("Europe/Berlin")
+    /** The phone is where its server is; the published image counts in UTC unless it is told otherwise. */
+    private val zone = ZoneId.of(web.call(Endpoints.info, Unit).timeZone)
 
     /** The app's main thread. */
     private val main = newSingleThreadContext("main")
@@ -198,6 +204,66 @@ class SyncIT {
         phone.sync()
         assertEquals(300, webDrinks(day).single().volumeMl)
         assertEquals(emptyList(), phone.state.issues)
+    }
+
+    private fun at(day: LocalDate, hour: Int): Long = day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun regular(medication: String, from: LocalDate, to: LocalDate? = null, dose: Double = 10.0) =
+        ScheduleInput(medication, "$from", to?.toString(), dose, times = listOf("08:00", "22:00"), countsFrom = at(from, 0), id = Ids.newId())
+
+    /** What counts of [medication] on [day]: the time and the dose, null if it was left out. */
+    private suspend fun McasApi.intakes(medication: String, day: LocalDate) =
+        get(Endpoints.day, path = mapOf("date" to "$day")).standing.filter { it.medicationDefId == medication }.map { it.time to it.dose }
+
+    private fun webIntakes(medication: String, day: LocalDate) =
+        web.call(Endpoints.day, Unit, mapOf("date" to "$day")).standing.filter { it.medicationDefId == medication }.map { it.time to it.dose }
+
+    @Test
+    fun `a regular medication set up without a connection, changed on both sides`(): Unit = runBlocking {
+        val day = july(6)
+        val phone = phone("regular")
+        phone.line.down = true
+        val medication = phone.api.create(Endpoints.medications, MedicationDefInput("Regular ${Ids.newId().take(8)}", id = Ids.newId())).id
+        phone.api.create(Endpoints.schedules, regular(medication, day))
+        phone.api.call(Endpoints.saveIntakeException, IntakeExceptionInput(medication, "$day", "08:00", taken = false, baseRev = 0))
+        phone.sync()
+        phone.line.down = false
+        assertNull(phone.sync().problem)
+        assertEquals(listOf("08:00" to null, "22:00" to 10.0), webIntakes(medication, day))
+
+        // Paused in the web app for two days, while the phone notes another dose on the day before.
+        val path = mapOf("id" to medication)
+        val rev = web.call(Endpoints.scheduleList, Unit).filter { it.medicationDefId == medication }.maxOf { it.rev }
+        web.call(Endpoints.stopMedication, ScheduleStopInput(rev, resumeOn = "${day.plusDays(4)}", at = at(day.plusDays(2), 12)), path)
+        phone.api.call(Endpoints.saveIntakeException, IntakeExceptionInput(medication, "${day.plusDays(1)}", "22:00", taken = true, dose = 5.0, baseRev = 0))
+        assertNull(phone.sync().problem)
+        assertEquals(emptyList(), phone.state.issues)
+        val expected = listOf(
+            listOf("08:00" to null, "22:00" to 10.0), listOf("08:00" to 10.0, "22:00" to 5.0), listOf("08:00" to 10.0), emptyList(), listOf("08:00" to 10.0, "22:00" to 10.0),
+        )
+        assertEquals(expected, (0L..4L).map { phone.api.intakes(medication, day.plusDays(it)) })
+        assertEquals(expected, (0L..4L).map { webIntakes(medication, day.plusDays(it)) })
+    }
+
+    @Test
+    fun `two plans for the same days are asked, correcting one of them settles it`(): Unit = runBlocking {
+        val day = july(14)
+        val medication = web.call(Endpoints.medications.create, MedicationDefInput("Twice ${Ids.newId().take(8)}")).id
+        val phone = phone("twice")
+        web.call(Endpoints.schedules.create, regular(medication, day, day.plusDays(1)))
+        val mine = phone.api.create(Endpoints.schedules, regular(medication, day, dose = 20.0))
+        val issue = phone.sync().issues.single()
+        assertEquals("medication_schedules" to ErrorCodes.SCHEDULE_OVERLAP, issue.table.name to issue.code)
+        assertEquals(10.0, webIntakes(medication, day).first().second)
+
+        // The phone shows both; its own begins after the other one.
+        val current = phone.api.get(Endpoints.scheduleList).single { it.id == mine.id }
+        phone.api.update(Endpoints.schedules, mine.id, regular(medication, day.plusDays(2), dose = 20.0).copy(id = null, baseRev = current.rev), System.currentTimeMillis())
+        assertNull(phone.sync().problem)
+        assertEquals(emptyList(), phone.state.issues)
+        for (intakes in listOf((0L..2L).map { phone.api.intakes(medication, day.plusDays(it)) }, (0L..2L).map { webIntakes(medication, day.plusDays(it)) })) {
+            assertEquals(listOf<Double?>(10.0, 10.0, 20.0), intakes.map { it.last().second })
+        }
     }
 
     @Test

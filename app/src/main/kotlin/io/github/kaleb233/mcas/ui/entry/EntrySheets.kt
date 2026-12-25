@@ -57,6 +57,7 @@ import io.github.kaleb233.mcas.ui.preparationLabel
 import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.severityLabel
 import io.github.kaleb233.mcas.ui.symptomName
+import io.github.kaleb233.mcas.ui.standing.countsAlready
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
 import io.github.kaleb233.mcas.ui.timeText
 import java.time.LocalDate
@@ -86,6 +87,7 @@ fun EntrySheet(state: EntryUiState, actions: EntryActions, modifier: Modifier = 
         actions.close,
         modifier,
         closeLabel = stringResource(R.string.action_close),
+        attention = state.unknown.takeIf { it } ?: state.problem ?: state.loadProblem,
         actions = { SheetButtons(state, actions) },
     ) {
         val res = LocalResources.current
@@ -105,7 +107,7 @@ fun EntrySheet(state: EntryUiState, actions: EntryActions, modifier: Modifier = 
             null -> Unit
             is DrinkDraft -> DrinkFields(draft, state) { change -> actions.edit { if (it is DrinkDraft) change(it) else it } }
             is MealDraft -> MealFields(draft, state, actions) { change -> actions.edit { if (it is MealDraft) change(it) else it } }
-            is MedicationDraft -> MedicationFields(draft, state, actions) { change -> actions.edit { if (it is MedicationDraft) change(it) else it } }
+            is MedicationDraft -> MedicationFields(draft, state, actions, zone) { change -> actions.edit { if (it is MedicationDraft) change(it) else it } }
             is TagDraft -> TagFields(draft, state, actions) { change -> actions.edit { if (it is TagDraft) change(it) else it } }
             is NightDraft -> NightFields(draft, state) { change -> actions.edit { if (it is NightDraft) change(it) else it } }
             is SymptomDraft -> SymptomFields(draft, state, zone) { change -> actions.edit { if (it is SymptomDraft) change(it) else it } }
@@ -125,7 +127,7 @@ private fun SheetButtons(state: EntryUiState, actions: EntryActions) {
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (state.editing && !state.unknown) {
-            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete)
+            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete, onAsk = actions.delete)
         }
         Spacer(Modifier.weight(1f))
         OutlineButton(stringResource(R.string.action_cancel), actions.close)
@@ -263,7 +265,13 @@ private val PREPARATION_ORDER = listOf("FRESH", "LEFTOVER", "PROCESSED", "EATING
 // ---- Medication ----------------------------------------------------------------------------
 
 @Composable
-private fun MedicationFields(draft: MedicationDraft, state: EntryUiState, actions: EntryActions, edit: ((MedicationDraft) -> MedicationDraft) -> Unit) {
+private fun MedicationFields(
+    draft: MedicationDraft,
+    state: EntryUiState,
+    actions: EntryActions,
+    zone: ZoneId,
+    edit: ((MedicationDraft) -> MedicationDraft) -> Unit,
+) {
     val medications = state.catalog?.medications.orEmpty()
     val selected = medications.firstOrNull { it.id == draft.medicationId }
     var picking by remember { mutableStateOf(false) }
@@ -293,6 +301,13 @@ private fun MedicationFields(draft: MedicationDraft, state: EntryUiState, action
         suffix = selected?.unit, number = true, enabled = !state.locked, error = issueText(state.issues, Issue.DoseInvalid),
     )
     TimeField(stringResource(R.string.entry_time), draft.time.localTime, !state.locked, { picked -> edit { it.copy(time = it.time.with(time = picked)) } })
+    countsAlready(state.standing, draft.medicationId, draft.time.timestamp(zone))?.let { intake ->
+        val past = intake.timestamp <= state.now
+        Notice(
+            stringResource(if (past) R.string.standing_counts_already else R.string.standing_will_count, timeText(LocalTime.parse(intake.time))), Tone.Yellow, TablerIcons.InfoCircle,
+            text = stringResource(if (past) R.string.standing_counts_already_text else R.string.standing_will_count_text),
+        )
+    }
     NoteField(draft.comment, state) { text -> edit { it.copy(comment = text) } }
 }
 

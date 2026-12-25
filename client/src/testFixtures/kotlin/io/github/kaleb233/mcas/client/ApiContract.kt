@@ -8,12 +8,18 @@ import com.mcas.core.api.Endpoints
 import com.mcas.core.api.EpisodeInput
 import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.FoodInput
+import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MealInput
+import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.ProfileContactDto
 import com.mcas.core.api.ProfileDiagnosisDto
 import com.mcas.core.api.ProfileDto
 import com.mcas.core.api.ProfileInput
 import com.mcas.core.api.Protocol
+import com.mcas.core.api.ScheduleChangeInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.ScheduleResumeInput
+import com.mcas.core.api.ScheduleStopInput
 import com.mcas.core.api.TagInput
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
@@ -37,8 +43,8 @@ fun ProfileDto.asInput() = ProfileInput(
 /**
  * What every [McasApi] keeps, whether the paired server answers ([RemoteApi], run against the real server in the
  * integration tests) or the phone's own database (`LocalApi`, module `:local`): creates that may be repeated, merging
- * with someone else's edits, check-in, final deletes, catalogue entries in use and the profile. Each test writes on
- * days of its own, so a server shared by all tests keeps them apart.
+ * with someone else's edits, check-in, final deletes, catalogue entries in use, the regular medication and the profile.
+ * Each test writes on days of its own, so a server shared by all tests keeps them apart.
  */
 abstract class ApiContract {
     /** The API as the phone uses it. */
@@ -188,6 +194,62 @@ abstract class ApiContract {
         assertTrue(catalog.foods.none { it.id == suspected.id })
         assertTrue(catalog.tags.none { it.id == tag.id })
         assertTrue(catalog.foods.any { it.id == eaten.id }, "still eaten in the meal")
+    }
+
+    @Test
+    fun `a regular medication counts without entries, its notes and phases are never merged`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 7)
+        val name = "Contract regular ${Ids.newId().take(8)}"
+        val medication = phone.create(Endpoints.medications, MedicationDefInput(name, id = Ids.newId(), createdAt = created()))
+        suspend fun intakes(on: LocalDate) =
+            phone.get(Endpoints.day, path = mapOf("date" to on.toString())).standing.filter { it.medicationDefId == medication.id }.map { it.time to it.dose }
+
+        // Taken since the first, counting by itself since the seventh.
+        val input = ScheduleInput(
+            medication.id, "2026-09-01", dose = 10.0, times = listOf("22:00", "08:00"), countsFrom = at(day, 0), id = Ids.newId(), createdAt = created(),
+        )
+        val phase = phone.create(Endpoints.schedules, input)
+        assertEquals(phase, phone.create(Endpoints.schedules, input))
+        assertEquals(emptyList(), intakes(day.minusDays(1)))
+        assertEquals(listOf<Pair<String, Double?>>("08:00" to 10.0, "22:00" to 10.0), intakes(day))
+        assertEquals(ErrorCodes.SCHEDULE_OVERLAP, refused { phone.create(Endpoints.schedules, input.copy(startDate = "2026-09-30", id = Ids.newId())) })
+        assertEquals(ErrorCodes.IN_USE, refused { phone.delete(Endpoints.medications, medication.id, medication.rev, later()) })
+
+        // Left out in the morning. Sent again it is refused: whoever asks has to look whether it had arrived.
+        val skipped = IntakeExceptionInput(medication.id, day.toString(), "08:00", taken = false, baseRev = 0)
+        val note = phone.call(Endpoints.saveIntakeException, skipped, editedAt = later()).value
+        assertEquals(ErrorCodes.STALE, refused { phone.call(Endpoints.saveIntakeException, skipped, editedAt = later()) })
+        assertEquals(listOf("08:00" to null, "22:00" to 10.0), intakes(day))
+        other.call(Endpoints.saveIntakeException, skipped.copy(taken = true, dose = 5.0, baseRev = note.rev), editedAt = later())
+        assertEquals(ErrorCodes.STALE, refused { phone.call(Endpoints.saveIntakeException, skipped.copy(taken = true, baseRev = note.rev), editedAt = later()) })
+        assertEquals(listOf<Pair<String, Double?>>("08:00" to 5.0, "22:00" to 10.0), intakes(day))
+
+        // Off since noon two days later, on again two days after that; the same call once more changes nothing.
+        val path = mapOf("id" to medication.id)
+        val off = ScheduleStopInput(baseRev = phase.rev, at = at(day.plusDays(2), 12), newId = Ids.newId())
+        val stopped = phone.call(Endpoints.stopMedication, off, path, editedAt = later()).value
+        assertEquals(stopped, phone.call(Endpoints.stopMedication, off, path, editedAt = later()).value)
+        val on = ScheduleResumeInput(baseRev = stopped.maxOf { it.rev }, at = at(day.plusDays(4), 12), newId = Ids.newId())
+        val resumed = phone.call(Endpoints.resumeMedication, on, path, editedAt = later()).value
+        assertEquals(resumed, phone.call(Endpoints.resumeMedication, on, path, editedAt = later()).value)
+        assertEquals(listOf<Pair<String, Double?>>("08:00" to 10.0), intakes(day.plusDays(2)))
+        assertEquals(emptyList(), intakes(day.plusDays(3)))
+        assertEquals(listOf<Pair<String, Double?>>("22:00" to 10.0), intakes(day.plusDays(4)))
+        assertEquals(ErrorCodes.STALE, refused { phone.call(Endpoints.stopMedication, off.copy(at = at(day.plusDays(6), 12)), path, editedAt = later()) })
+
+        // Another dose for two days, then as before.
+        val last = resumed.maxBy { it.startDate }
+        val change = ScheduleChangeInput(
+            day.plusDays(6).toString(), dose = 20.0, baseRev = last.rev, newId = Ids.newId(), until = day.plusDays(7).toString(), returnId = Ids.newId(),
+        )
+        val changed = phone.call(Endpoints.changeSchedule, change, mapOf("id" to last.id), editedAt = later()).value
+        assertEquals(changed, phone.call(Endpoints.changeSchedule, change, mapOf("id" to last.id), editedAt = later()).value)
+        assertEquals(listOf(10.0, 20.0, 20.0, 10.0), (5L..8L).map { intakes(day.plusDays(it)).last().second })
+
+        // Never true after all: phases go, and their notes with them.
+        for (row in phone.get(Endpoints.scheduleList).filter { it.medicationDefId == medication.id }) phone.delete(Endpoints.schedules, row.id, row.rev, later())
+        assertEquals(emptyList(), intakes(day))
+        phone.delete(Endpoints.medications, medication.id, medication.rev, later())
     }
 
     @Test

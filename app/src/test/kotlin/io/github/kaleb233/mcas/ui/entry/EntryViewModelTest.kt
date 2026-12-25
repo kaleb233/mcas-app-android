@@ -1,6 +1,7 @@
 package io.github.kaleb233.mcas.ui.entry
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.mcas.core.Ids
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DrinkDto
@@ -8,6 +9,7 @@ import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.NightEntryDto
 import com.mcas.core.api.NightEntryInput
+import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.SymptomEntryInput
 import io.github.kaleb233.mcas.FakeApi
@@ -20,6 +22,7 @@ import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.testGraph
 import io.github.kaleb233.mcas.ui.EntryKind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -66,6 +69,35 @@ class EntryViewModelTest {
         assertEquals(300, sent.volumeMl)
         assertTrue(vm.state.value.done)
         assertEquals(listOf<Notice>(Notice.Saved()), notices)
+    }
+
+    @Test
+    fun `whoever leaves with Back while it is being saved hears that it failed`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        api.on(Endpoints.drinks.create) { answer.await(); McasException(Problem.Server(400, "validation")) }
+        val vm = open(EntryKind.Drink)
+        vm.edit { (it as DrinkDraft).copy(volume = "300") }
+        vm.save()
+        advanceUntilIdle()
+        // Android clears the view model without asking it.
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        answer.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf<Notice>(Notice.Failed(Problem.Server(400, "validation"))), notices)
+    }
+
+    @Test
+    fun `the medication sheet knows what counts by itself that day`() = runTest {
+        val planned = StandingIntakeDto("med-1", "p1", "2026-11-20", "08:00", TestData.NOW + 1_800_000, true, 10.0, 10.0, "08:00", 0)
+        api.on(Endpoints.day) { emptyDay().copy(standing = listOf(planned)) }
+        assertEquals(listOf(planned), open(EntryKind.Medication).state.value.standing)
+        assertEquals(emptyList(), open(EntryKind.Drink).state.value.standing)
+
+        // Without an answer there is no hint, and the sheet works as ever.
+        api.on(Endpoints.day) { McasException(Problem.Unreachable) }
+        val vm = open(EntryKind.Medication)
+        assertEquals(emptyList(), vm.state.value.standing)
+        assertEquals(null, vm.state.value.problem)
     }
 
     @Test

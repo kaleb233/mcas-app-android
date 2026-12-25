@@ -13,6 +13,7 @@ import com.mcas.core.service.EntryService
 import com.mcas.core.service.Operations
 import com.mcas.core.service.Params
 import com.mcas.core.service.ProfileService
+import com.mcas.core.service.ScheduleService
 import com.mcas.core.service.VitalService
 import com.mcas.core.service.WriteContext
 import com.mcas.core.store.RowStore
@@ -58,8 +59,9 @@ class LocalApi(
         cached?.let { (cachedZone, operations) -> if (cachedZone == zone) return operations }
         // Files belong to the server's documents; the phone has none.
         val days = DayService(db, store, zone, fileExists = { false })
-        return Operations(entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), clock, zone)
-            .also { cached = zone to it }
+        return Operations(
+            entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), ScheduleService(db, store, entries, zone), clock, zone,
+        ).also { cached = zone to it }
     }
 
     /** Every endpoint answered on the phone. */

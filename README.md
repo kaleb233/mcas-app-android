@@ -14,12 +14,13 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 **Phase 3e – Abgleich.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
 dem Handy liegen nur Einstellungen und der Geräte-Schlüssel), ganz ohne Server mit einer eigenen Datenbank
 (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
-Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** hat
-mit der Energie begonnen, die jeden Tag nur einen Tipp kostet; als Nächstes kommt die Dauermedikation, danach lassen sich
-Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
+Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** bringt
+die Energie mit einem Tipp am Tag und die Dauermedikation, die ohne Eintragen zählt; als Nächstes kommen Versuche und übliche
+Mahlzeiten, danach lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
-[ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone) und
-[ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich). Gestaltung:
+[ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone),
+[ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich) und
+[ADR 0023](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0023-standing-medication.md) (Dauermedikation). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
 ### Energie jeden Tag
@@ -43,13 +44,33 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
 - **Pünktlichkeit:** Android stellt die Erinnerung ohne besondere Berechtigung zu, meist in den ersten zehn Minuten, bei
   schlafendem Handy bis zu einer Stunde und im Stromsparmodus auch später.
 
+### Dauermedikation
+
+Was man regelmäßig nimmt, richtet man einmal ein. Danach zählt es jeden Tag als genommen, und eingetragen wird nur, was
+anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus).
+
+- **Einrichten:** *Mehr → Dauermedikation → Dauermedikation einrichten*: Medikament, seit wann, Dosis, Uhrzeiten und Rhythmus
+  (jeden Tag oder alle n Tage). Als Beginn den echten Tag nehmen, auch wenn er lange her ist: Danach richtet sich
+  „Vorher/Nachher“ in der Web-App. Ohne Eintragen zählt es ab dem Moment des Einrichtens; frühere Tage bleiben, wie sie
+  erfasst sind.
+- **In „Heute“** steht je Medikament eine Zeile mit den Uhrzeiten. War etwas anders, antippen und „ausgelassen“ oder „andere
+  Dosis“ wählen, auch für frühere Tage.
+- **Ändern:** Der Schalter gilt ab jetzt. „Pausieren …“ geht bis zu einem Tag (danach läuft es von selbst weiter) oder bis auf
+  Weiteres, „Dosis oder Zeiten ändern“ für immer oder nur für eine Weile. Beendetes bleibt im Verlauf stehen; Löschen ist nur
+  für falsch Angelegtes. Eine Dosis schlägt die App nie vor: Änderungen mit Ärztin/Arzt besprechen.
+- **Zusätzlich genommen?** Wer ein Medikament einträgt, das um diese Zeit schon von selbst zählt, sieht das im Blatt.
+- **Notfallausweis, Verlauf und Vorgeschichte einer Reaktion** kennen die Dauermedikation. Hervorgehoben wird, was ausgelassen
+  oder anders dosiert wurde.
+- **Grenze:** Die App nimmt an, dass genommen wurde, was eingerichtet ist. Vergessenes stimmt nur, wenn man es antippt.
+- **Server-Version:** Client-Modus und Abgleich brauchen dafür einen Server ab API-Revision 4 (Version 0.0.19).
+
 ### Abgleich
 
 - **Einrichtung:** „Auf dem Handy, mit dem Server abgleichen“ wählen und koppeln, oder im Client-Modus *Mehr → Daten
   auch auf dem Handy speichern*. Die App lädt zuerst alles in eine neue Datei; bis das fertig ist, ändert sich nichts.
   Bricht das Laden ab, geht es mit „Erneut versuchen“ weiter – oder vorerst nur online.
 - **Was aufs Handy kommt:** alles, was die App zeigt – Tagebuch, Reaktionen, Kataloge, Vitalwerte, Profil und
-  Therapiephasen. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
+  Dauermedikation. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
 - **Wann abgeglichen wird:** nur solange die App offen ist – beim Öffnen, eine Sekunde nach dem Speichern, bei
   Änderungen im Web, sobald das Netz zurück ist und beim Verlassen der App; von Hand mit *Mehr → Abgleich → Jetzt
   abgleichen*. Offline Erfasstes liegt bis dahin nur auf dem Handy; „Heute“ erinnert nach drei Tagen.
@@ -67,7 +88,8 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
   weil gleich darauf wieder der Stand des Servers käme – zurück geht es mit einem Server-Backup in der Web-App.
 - **Schutz:** Die Gesundheitsdaten liegen dann auch auf dem Handy, geschützt wie alles dort mit der Displaysperre.
   „Trennen“ in der Web-App beendet den Abgleich, löscht aber nichts auf dem Handy.
-- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 3 (Version 0.0.18).
+- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 4 (Version 0.0.19). Ist der Server älter, steht
+  in „Heute“ „Server zu alt“; Erfasstes bleibt so lange auf dem Handy und geht danach hinaus.
 
 ### Standalone
 
@@ -91,8 +113,9 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
   einzuspielen, die Datei zu sichern (z. B. um Hilfe zu holen) oder – zweistufig – zu löschen und neu zu beginnen.
 - **Modus wechseln:** Backup speichern, dann *Backups und Daten → Alle Daten löschen* und neu einrichten. Daten aus dem
   Standalone-Modus zum Server mitnehmen kommt mit 3e-3. Android-Cloud-Backup bleibt aus.
-- **Notfallausweis und Profil** kommen im Standalone-Modus aus der Datenbank auf dem Handy. Therapiephasen legt nur
-  die Web-App an; die Dauermedikation trägt man auf dem Handy vorerst unter „Weitere Hinweise“ im Profil ein.
+- **Notfallausweis, Profil und Dauermedikation** kommen im Standalone-Modus aus der Datenbank auf dem Handy. Wer die
+  Medikamente bisher unter „Weitere Hinweise“ im Profil stehen hat, richtet sie jetzt als Dauermedikation ein und löscht sie
+  dort, sonst stehen sie doppelt auf dem Ausweis.
 
 ### Client-Modus
 
@@ -115,7 +138,7 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
 - **Kataloge:** Lebensmittel, Medikamente, Tags, Behälter und Symptome anlegen, ändern, archivieren und löschen. Was
   noch verwendet wird, lässt sich nicht löschen – die App bietet dann „Archivieren“ an. Die Verträglichkeit eines
   Lebensmittels setzt nur der Mensch.
-- **Notfallausweis:** Profil, laufende Therapiephasen und Hilfsstoffe aus dem Katalog, ungekürzt – im Client-Modus nur
+- **Notfallausweis:** Profil, laufende Dauermedikation und Hilfsstoffe aus dem Katalog, ungekürzt – im Client-Modus nur
   online (er wird bei jedem Öffnen vom Server geladen, nichts liegt auf dem Handy), mit Abgleich auch offline.
   Telefonnummern öffnen die Telefon-App.
 - **Profil:** Grundlage von Notfallausweis und Arztbericht, in der App (*Mehr → Profil* oder der Stift im Ausweis)
@@ -123,7 +146,8 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
   Kontakte, Ärztinnen und Ärzte, Hinweise. Alles trägt der Mensch ein; aus dem Katalog lassen sich nur Namen
   übernehmen (Notfall-Medikamente ohne Dosis, „meiden“-Lebensmittel als Unverträglichkeit). Gespeichert wird wie bei
   Einträgen sicher: ohne Antwort ist das Formular gesperrt, und „Erneut senden“ schickt dieselben Daten.
-- **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0).
+- **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0), für die
+  Dauermedikation ab Revision 4 (0.0.19).
 
 ## Bauen
 
