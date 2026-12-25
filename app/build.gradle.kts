@@ -80,7 +80,11 @@ android {
         buildConfig = true
     }
     testOptions {
-        unitTests.isIncludeAndroidResources = true
+        unitTests {
+            isIncludeAndroidResources = true
+            // Gradle gives a test JVM 512 MB: too little for whole pages at 200 % font next to a thousand other pictures.
+            all { it.maxHeapSize = "2g" }
+        }
     }
     lint {
         // targetSdk stays at 36 (the newest level Robolectric runs) until the screenshot tests can follow.
