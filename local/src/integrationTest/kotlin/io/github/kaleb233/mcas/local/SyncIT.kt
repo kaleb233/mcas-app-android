@@ -54,7 +54,8 @@ class SyncIT {
     val folder = TemporaryFolder()
 
     private val web = TestServer.web
-    private val zone = ZoneId.of("Europe/Berlin")
+    /** The phone is where its server is; the published image counts in UTC unless it is told otherwise. */
+    private val zone = ZoneId.of(web.call(Endpoints.info, Unit).timeZone)
 
     /** The app's main thread. */
     private val main = newSingleThreadContext("main")
