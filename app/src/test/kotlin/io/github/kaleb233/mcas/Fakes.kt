@@ -5,11 +5,13 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.mcas.core.Ids
 import com.mcas.core.api.CatalogDto
+import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.SymptomDefDto
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.client.Answer
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
@@ -145,6 +147,13 @@ object TestData {
     /** 20.11.2026, 07:30 in Berlin: a morning, so a night entry is about the night that just ended. */
     val NOW: Long = LocalDateTime.of(2026, 11, 20, 7, 30, 15).atZone(ZONE).toInstant().toEpochMilli()
 
+    /** A check-in with nothing but its energy and how the day compared with usual ones. */
+    fun dailyLog(date: String, energy: Int? = null, ratings: Ratings = Ratings(), rev: Long = 1) = DailyLogDto(
+        Ids.dailyLogId(date), date, weightMorningKg = null, weightEveningKg = null, energyLevel = energy, sleepStartTime = null, firstDrinkTime = null, urinVolumeMl = null,
+        urinSG = null, comment = null, symptomFree = null, thirst = ratings.thirst, nightRating = ratings.night, complaints = ratings.complaints,
+        rev = rev, createdAt = 0, updatedAt = 0,
+    )
+
     val PAIRING = StoredPairing("https://mcas.example.org", TrustMode.System, "device-1", "not-a-token", "Pixel 9", "0.0.13", "Europe/Berlin", NOW)
 }
 
@@ -183,6 +192,7 @@ fun testGraph(
 ): AppGraph {
     val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
     val energy = reminders.energy(session, clock)
+    val evening = reminders.evening(session, clock)
     return AppGraph(
         settings = settings,
         session = session,
@@ -190,7 +200,8 @@ fun testGraph(
         pairing = Pairing { _, _ -> api },
         backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
         energy = energy,
-        reminder = reminders.reminder(session, energy, settings, clock),
+        evening = evening,
+        reminder = reminders.reminder(session, energy, evening, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -222,6 +233,7 @@ fun standaloneGraph(
     )
     val settings = FakeSettings()
     val energy = reminders.energy(session, clock)
+    val evening = reminders.evening(session, clock)
     return AppGraph(
         settings = settings,
         session = session,
@@ -229,7 +241,8 @@ fun standaloneGraph(
         pairing = Pairing { _, _ -> error("standalone mode has no server") },
         backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
         energy = energy,
-        reminder = reminders.reminder(session, energy, settings, clock),
+        evening = evening,
+        reminder = reminders.reminder(session, energy, evening, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -258,6 +271,7 @@ fun syncGraph(
     val session = Session(store, LocalStore(dir, testDriver, clock), scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
     val settings = FakeSettings()
     val energy = reminders.energy(session, clock)
+    val evening = reminders.evening(session, clock)
     return AppGraph(
         settings = settings,
         session = session,
@@ -265,7 +279,8 @@ fun syncGraph(
         pairing = Pairing { _, _ -> api },
         backups = BackupService(session, backupStore, FileDocuments(), scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
         energy = energy,
-        reminder = reminders.reminder(session, energy, settings, clock),
+        evening = evening,
+        reminder = reminders.reminder(session, energy, evening, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },

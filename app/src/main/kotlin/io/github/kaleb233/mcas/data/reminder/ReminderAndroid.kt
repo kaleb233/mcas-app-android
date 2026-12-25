@@ -74,7 +74,7 @@ class AndroidReminderNotifier(
     override val allowed: Boolean
         get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(ReminderNotification.CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
-    override fun show(day: LocalDate, note: EnergyNote, until: Long) {
+    override fun show(day: LocalDate, note: DayNote, until: Long) {
         val now = clock()
         val today = Instant.ofEpochMilli(now).atZone(zone()).toLocalDate()
         ReminderNotification.createChannel(context)
@@ -91,11 +91,18 @@ class AndroidReminderNotifier(
     }
 }
 
-/** The alarm, and a tap on the scale in the notification. */
+/** The alarm, and a tap on the scale or on "yes" in the notification. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val tap = EnergyTap.of(intent.data)
-        inBackground(context) { graph -> if (tap != null) graph.reminder.answer(tap) else graph.reminder.check() }
+        val yes = EveningYes.of(intent)
+        inBackground(context) { graph ->
+            when {
+                tap != null -> graph.reminder.answer(tap)
+                yes != null -> graph.reminder.answer(yes)
+                else -> graph.reminder.check()
+            }
+        }
     }
 }
 
@@ -131,7 +138,7 @@ private fun BroadcastReceiver.inBackground(context: Context, work: suspend (AppG
 private const val BACKGROUND_MS = 9_000L
 
 /** Saves what waits as soon as there is a network, then with growing pauses until the server answers. */
-class WorkManagerEnergyRetry(private val context: Context) : EnergyRetry {
+class WorkManagerEnergyRetry(private val context: Context) : AnswerRetry {
     override fun schedule() {
         val request = OneTimeWorkRequestBuilder<EnergyWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -145,7 +152,7 @@ class WorkManagerEnergyRetry(private val context: Context) : EnergyRetry {
     }
 }
 
-/** One attempt of [DailyEnergy.deliver]. */
+/** One attempt to deliver what waits; named when only the energy did, and Android keeps the names of waiting work. */
 class EnergyWorker(context: Context, params: WorkerParameters, private val deliver: suspend () -> Boolean) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = if (deliver()) Result.success() else Result.retry()
 }

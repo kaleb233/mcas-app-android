@@ -8,7 +8,7 @@ Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Mod
 erfassen → 3g ff.
 Plan, Entscheidungen und Spezifikation des nächsten Schritts stehen im Server-Repo: `docs/roadmap.md` (Phase 3),
 ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung), 0020 (Versionen),
-0021 (Standalone-Kern), 0022 (Abgleich), 0023 (Dauermedikation).
+0021 (Standalone-Kern), 0022 (Abgleich), 0023 (Dauermedikation), 0024 (Alles wie immer).
 **Öffentlich**, Lizenz AGPL-3.0-only.
 
 ## Arbeitsweise
@@ -85,9 +85,10 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           bereit, Daten werden geladen, nicht lesbar; alle Wechsel des Modus) + Connection
 │                           (RemoteConnection, LocalConnection mit optionalem Sync), ServerLink (API, Live, Status und
 │                           Trennen des gekoppelten Servers), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
-├── data/reminder/          DailyEnergy (Energie eintragen, ohne Fremdes zu überschreiben; wartende Antworten), Reminder (wann
-│                           gefragt wird, ReminderTimes), ReminderNotification (Skala, EnergyTap), ReminderStore,
-│                           ReminderAndroid (AlarmManager, Empfänger, WorkManager-Wiederholung)
+├── data/reminder/          Outbox (Antworten, die auf den Server warten, ohne Fremdes zu überschreiben), DailyEnergy und DailyEvening
+│                           (die beiden Fragen), Reminder (wann gefragt wird, ReminderTimes), ReminderNotification (Skala, Ja/Nein;
+│                           EnergyTap, EveningYes, OpenToday), ReminderStore, ReminderAndroid (AlarmManager, Empfänger,
+│                           WorkManager-Wiederholung)
 ├── data/backup/            BackupService (von Hand mit SHA-256-Prüfung, täglich mit .partial und Aufbewahrung,
 │                           Prüfen vor dem Einspielen), BackupState (DataStore), BackupWork (WorkManager),
 │                           Documents (SAF)
@@ -98,22 +99,23 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/Format.kt            Datum über ICU-Skeletons, Zahlen, Uhrzeit nach 12/24-h-Einstellung (LocalClock24)
 ├── ui/Labels.kt, CatalogLabels.kt, Problems.kt   Namen, Kategorien, Konfliktfelder; Fehlertexte je Problem
 ├── ui/entry/               Drafts (Entwürfe, Regeln aus core.Rules), EntryViewModel, EntrySheets (acht Arten)
-├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs; EnergyDay: die
-│                           Karte oben in „Heute“)
+├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs; EnergyDay und EveningDay:
+│                           die Karte oben in „Heute“; Evenings: Abendfrage und übliche Mahlzeiten)
 ├── ui/backup/              Standalone-Einrichtung, „Daten auf diesem Handy“, Daten nicht lesbar (ViewModels)
 ├── ui/sync/                SyncNotice (was zu tun ist), ViewModels (Laden, Abgleich, Klären), IssueTexts (Einträge und
 │                           Fragen in Worten)
 ├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
-├── ui/catalog/             Fünf Kataloge: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei in_use
+├── ui/catalog/             Fünf Kataloge und die üblichen Mahlzeiten: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei
+│                           in_use
 ├── ui/card/                Notfallausweis: Profil + laufende Therapiephasen; nur im Client-Modus nur online
 ├── ui/standing/            Dauermedikation: Standing (was läuft, pausiert, geplant oder beendet ist; Texte), PhaseDraft
 │                           (Formular einer Phase), ViewModels für Seite, Phase, Pause und die Einnahmen eines Tages, Blätter
 ├── ui/profile/             Profil-Editor: Entwürfe (Aufräumen wie das Web, Prüfung mit Rules.Profile, Übernahme aus dem
 │                           Katalog nur mit Namen), ViewModel mit sicherem Speichern; Seite als Vollbild-Dialogziel
-├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage
+├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage, Felder einer Mahlzeit (MealParts)
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
-                            Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
+                            Mehr, Übliche Mahlzeiten, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
                             (Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments)
 app/src/main/res/layout/    nur die Benachrichtigung der Erinnerung (RemoteViews; Farben in values/, values-night/)
 app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ScreenshotTest
@@ -153,8 +155,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   Ende gescrollt). ViewModels liefern Rohdaten (DTOs), formatiert wird in den Ansichten.
 - **Sicheres Speichern (ADR 0018):** neue Zeilen bekommen Client-ID und `createdAt` beim Öffnen des Blatts; jede
   Zeile wird **vor** dem Senden als `Unknown` mit dem exakten JSON im `SavedStateHandle` vermerkt (`RowBook`); bei
-  unklarem Ausgang (`Problem.outcomeUnknown`) nur dieselben Daten erneut senden (Blatt gesperrt) – nach einem Löschen
-  ohne Antwort wiederholt „Erneut senden“ das Löschen; Änderungen mit `baseRev`, Merge-Header und Bearbeitungszeit;
+  unklarem Ausgang (`Problem.outcomeUnknown`) nur dieselben Daten erneut senden (Blatt gesperrt), bis der Server antwortet – nach
+  einem Löschen ohne Antwort wiederholt „Erneut senden“ das Löschen, nach einem nebenbei angelegten Katalog-Eintrag diesen; Änderungen mit `baseRev`, Merge-Header und Bearbeitungszeit;
   Speichern läuft im App-Scope weiter, auch wenn das Blatt schließt. Gilt auch für Kataloge und den Verdacht im
   Reaktions-Detail.
 - **Kataloge:** Verträglichkeit setzt nur der Mensch (Vorgabe `UNKNOWN`); Löschen zweistufig, `in_use` → „Archivieren“
@@ -187,8 +189,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
     gesehenen Stand (auch der Check-in), sonst merkt `core` nicht, dass dazwischen etwas vom Server kam.
   - Laden und Neuladen immer in `tmp/loading.db`, übernommen erst, wenn alles da ist; ein vorhandener Stand bleibt als
     vorheriger Stand. „Backup einspielen“ gibt es hier nicht, und „Heute“ erinnert nicht an Backups.
-  - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 4
-    (`Compatibility.SYNC_REVISION`), der Client-Modus 2 und dort nur die Seite „Dauermedikation“ 4.
+  - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 5
+    (`Compatibility.SYNC_REVISION`), der Client-Modus 2, dort nur die Seite „Dauermedikation“ 4 und die Abendfrage 5.
   - Kennt eine neue Version der App mehr Tabellen oder Felder, lädt `core` einmal alles neu (`SyncTables.signature`). Mit jeder
     solchen Migration den Test „an app that keeps more than the one before it“ in `SyncEngineTest` auf den neuen Stand bringen.
 - **Dauermedikation** (ADR 0023): Was eine Phase bedeutet, rechnet nur `core` (`SchedulePlan`, `StandingIntakes`); die App
@@ -215,6 +217,19 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   - Ausnahme von „im Hintergrund keine Verbindung“: zur Erinnerungszeit eine Abfrage, ob der Wert da ist, und die Antwort
     selbst. `Session(visible = …)` hält alles andere zurück (Katalog, Status), wenn niemand die App ansieht.
   - Uhrzeiten vor 12 Uhr meinen den Vortag (`NightTime`), bis 5 Uhr fragt auch „Heute“ nur nach ihm.
+- **Alles wie immer** (ADR 0024): nach der Energie eine zweite Frage, „Ja“ trägt auch die üblichen Mahlzeiten ein.
+  - Ohne Antwort nichts annehmen: `Ratings` mit `null` heißt „nicht gesagt“, nie „wie immer“. Wer die Frage noch nie beantwortet hat, wird nur
+    nach heute gefragt, nicht nach den Tagen davor.
+  - Antworten nur über `DailyEvening.answer(day, ratings, meals, seen)`, löschen nur über `clear(day, seen)`. Sie nennt die Mahlzeiten mit
+    der `rev`, die die Person sah (`KnownMeal.seen`). Ein 409 `stale` heißt: noch einmal lesen, nicht scheitern.
+  - Eine Antwort gilt als Ganzes, mit ihren Mahlzeiten, oder gar nicht: Steht eine andere da, die die Person nicht sah, bleibt die
+    (`Filled.Taken`). Nie Wert für Wert vergleichen, sonst entsteht eine Antwort, die niemand gab.
+  - Was aus einer Antwort wurde, die wartete, sagt `outcomes` (auch bei der Energie). Aus „wartet nicht mehr“ folgt nicht „gespeichert“.
+  - Nach dem Speichern ist der geladene Tag noch der alte: Karte, Check-in und Formular gehen von `evenings[date]` aus, bis der Tag die
+    Antwort selbst zeigt. Ein Formular mit Änderungen räumt nichts weg (`canOpenEvening`), auch nicht die Erinnerung (`remindedOf`).
+  - Ob der Server die Frage kennt, weiß die App aus der letzten Info (`ReminderState.serverRevision`); im Zweifel fragt sie nur nach der Energie.
+  - Einzelne Mahlzeit: `TodayViewModel.enterMeal`. War ihr Eintrag gelöscht, braucht sie eine neue ID, die bleibt, bis der geladene Tag den
+    Eintrag zeigt.
 - **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
   401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
   nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
@@ -322,5 +337,7 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [ ] 3f – Einfacher erfassen (Plan freigegeben 25.12.2026):
   - [x] 3f-1 Energie jeden Tag: Karte in „Heute“ und Erinnerung (kaleb233/mcas-app-android#9)
   - [x] 3f-2 Dauermedikation in Server, `core` und Web; Energie im Vorher/Nachher (kaleb233/mcas-backend#19)
-  - [x] 3f-3 Dauermedikation in der App (dieses Repo)
-  - [ ] 3f-4 Versuche und übliche Mahlzeiten (eigener Plan)
+  - [x] 3f-3 Dauermedikation in der App (kaleb233/mcas-app-android#10)
+  - [x] 3f-4 „Alles wie immer“ in Server und Web (kaleb233/mcas-backend#21)
+  - [x] 3f-5 „Alles wie immer“ in der App (dieses Repo)
+  - [ ] 3f-6 Versuche in Server und Web, 3f-7 in der App

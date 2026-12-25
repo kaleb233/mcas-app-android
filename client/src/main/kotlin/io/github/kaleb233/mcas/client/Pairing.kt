@@ -15,8 +15,11 @@ object Compatibility {
     /** The server revision that lets the app change the regular medication, with notes about its intakes (ADR 0023). */
     const val STANDING_REVISION = 4
 
-    /** The server revision that syncs everything the app keeps (ADR 0022): the regular medication came last. */
-    const val SYNC_REVISION = STANDING_REVISION
+    /** The server revision with the evening answer and the usual meals (ADR 0024). */
+    const val EVENING_REVISION = 5
+
+    /** The server revision that syncs everything the app keeps (ADR 0022): the evening answer came last. */
+    const val SYNC_REVISION = EVENING_REVISION
 
     /** Why the server at hand does not fit, or null; with [sync] it also has to sync with a phone's own database. */
     fun problem(info: InfoDto, sync: Boolean = false): Problem? = problem(info, if (sync) SYNC_REVISION else MIN_REVISION)

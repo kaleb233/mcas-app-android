@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteDriver
 import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.API_VERSION
 import com.mcas.core.api.ApiException
+import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.ErrorCodes
@@ -15,6 +16,7 @@ import com.mcas.core.api.UserDto
 import com.mcas.core.api.badRequest
 import com.mcas.core.service.DayService
 import com.mcas.core.service.EntryService
+import com.mcas.core.service.EveningService
 import com.mcas.core.service.Operations
 import com.mcas.core.service.Params
 import com.mcas.core.service.ProfileService
@@ -24,6 +26,7 @@ import com.mcas.core.service.WriteContext
 import com.mcas.core.store.RowStore
 import com.mcas.core.sync.SyncService
 import io.github.kaleb233.mcas.client.Answer
+import io.github.kaleb233.mcas.client.Compatibility
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
@@ -45,12 +48,15 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
     private val entries = EntryService(database, store)
     private val operations = Operations(
         entries, DayService(database, store, zone) { false }, ProfileService(database, store, zone), VitalService(database, store, entries, zone),
-        ScheduleService(database, store, entries, zone), clock, zone,
+        ScheduleService(database, store, entries, zone), EveningService(database, store, entries, zone), clock, zone,
     )
     private var epoch = 1
     private val sync = SyncService(database, store, entries, operations) { "epoch-$epoch" }
 
-    /** What `GET /api/info` says; a test may let the server be older: before 3 it has no sync, before 4 no notes about intakes. */
+    /**
+     * What `GET /api/info` says; a test may let the server be older: before 3 it has no sync, before 4 no notes about
+     * intakes, before 5 no evening answer.
+     */
     var revision = API_REVISION
 
     val web: McasApi = object : McasApi {
@@ -96,7 +102,9 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
                     Endpoints.pair -> PairResultDto("device-1", "not-a-token", UserDto("user-1", "sample"), info()) as O
                     Endpoints.syncChanges, Endpoints.syncPush -> {
                         if (revision < 3) throw ApiException(404, ErrorCodes.NOT_FOUND)
-                        if (revision < 4 && "intake_exceptions" in query["tables"].orEmpty()) badRequest(ErrorCodes.VALIDATION, "unknown table intake_exceptions")
+                        for ((table, since) in mapOf("intake_exceptions" to 4, "usual_meals" to 5)) {
+                            if (revision < since && table in query["tables"].orEmpty()) badRequest(ErrorCodes.VALIDATION, "unknown table $table")
+                        }
                         if (endpoint == Endpoints.syncPush) {
                             sync.push(input as SyncPushInput) as O
                         } else {
@@ -105,6 +113,9 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
                     }
                     Endpoints.unpair -> Unit as O
                     Endpoints.scheduleSuggestions -> suggestions as O
+                    Endpoints.evening, Endpoints.enterUsualMeal, Endpoints.usualMeals.create, Endpoints.usualMeals.update, Endpoints.usualMeals.delete ->
+                        if (revision < Compatibility.EVENING_REVISION) throw ApiException(404, ErrorCodes.NOT_FOUND) else operations.handle(endpoint, input, params)
+                    Endpoints.day -> (operations.handle(endpoint, input, params) as DayDetailDto).let { if (revision < Compatibility.EVENING_REVISION) it.copy(usualMeals = emptyList()) else it } as O
                     else -> operations.handle(endpoint, input, params)
                 }
             }

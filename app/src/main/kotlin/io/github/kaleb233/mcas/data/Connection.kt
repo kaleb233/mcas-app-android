@@ -103,7 +103,7 @@ sealed class Connection(protected val scope: CoroutineScope) {
     }
 
     companion object {
-        val CATALOG_TABLES = setOf("containers", "food_items", "tags", "medication_defs", "symptom_defs", "lab_tests")
+        val CATALOG_TABLES = setOf("containers", "food_items", "tags", "medication_defs", "symptom_defs", "lab_tests", "usual_meals")
     }
 }
 
@@ -125,7 +125,8 @@ class RemoteConnection(override val server: ServerLink, scope: CoroutineScope) :
                             changed(Update.All)
                             refreshCatalog()
                         }
-                        if (before == null) server.refreshStatus()
+                        // Each time: the server may have been updated since.
+                        server.refreshStatus()
                     }
                     is LiveEvent.Change -> {
                         lastRev = maxOf(lastRev ?: 0, event.rev)
@@ -190,7 +191,7 @@ class LocalConnection(
                 link.live.events.collect { event ->
                     when (event) {
                         is LiveEvent.Ready -> {
-                            if (link.status.value == null) link.refreshStatus()
+                            link.refreshStatus()
                             sync.engine.soon()
                         }
                         is LiveEvent.Change -> if (link.isNews(event)) sync.engine.soon()

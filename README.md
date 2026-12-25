@@ -12,15 +12,17 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 ## Stand
 
 **Phase 3e – Abgleich.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
-dem Handy liegen nur Einstellungen und der Geräte-Schlüssel), ganz ohne Server mit einer eigenen Datenbank
-(Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
+dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblichen Mahlzeiten und Antworten, die noch auf den
+Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
 Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** bringt
-die Energie mit einem Tipp am Tag und die Dauermedikation, die ohne Eintragen zählt; als Nächstes kommen Versuche und übliche
-Mahlzeiten, danach lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
+die Energie mit einem Tipp am Tag, die Dauermedikation, die ohne Eintragen zählt, und die Abendfrage „Sonst alles wie immer?“ mit
+üblichen Mahlzeiten; als Nächstes kommen Versuche, danach lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan
+und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
 [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone),
-[ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich) und
-[ADR 0023](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0023-standing-medication.md) (Dauermedikation). Gestaltung:
+[ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich),
+[ADR 0023](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0023-standing-medication.md) (Dauermedikation) und
+[ADR 0024](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0024-evening-answer-usual-meals.md) (Alles wie immer). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
 ### Energie jeden Tag
@@ -31,18 +33,37 @@ Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die
   drei Tage. Ein Tipp speichert. Weiter zurück fragt die App nicht, weil man sich dann kaum noch zuverlässig erinnert, und
   auch nicht nach Tagen, bevor das Tagebuch in Gebrauch war.
 - **Erinnerung:** *Mehr → Erinnerung* einschalten und eine Uhrzeit wählen (Vorgabe 21:00). Fehlt der Wert dann noch, fragt
-  eine Benachrichtigung mit derselben Skala; ein Tipp darauf speichert, ohne die App zu öffnen, und ein zweiter Tipp
-  korrigiert einen Vertipper. Ohne Antwort kommt sie am nächsten Morgen um 9 Uhr noch einmal. Ab Android 13 fragt das Handy
-  beim Einschalten, ob die App Benachrichtigungen zeigen darf.
+  eine Benachrichtigung mit derselben Skala; ein Tipp darauf speichert, ohne die App zu öffnen, und fragt gleich weiter (nächster
+  Abschnitt). Einen Vertipper ändert man in „Heute“. Ohne Antwort kommt sie am nächsten Morgen um 9 Uhr noch einmal. Ab Android 13
+  fragt das Handy beim Einschalten, ob die App Benachrichtigungen zeigen darf.
 - **Nie still überschrieben:** Steht für den Tag schon ein anderer Wert (etwa aus dem Web), bleibt er, und die App sagt es.
-- **Ohne Verbindung im Client-Modus** bleibt der Wert auf dem Handy und wird gespeichert, sobald der Server erreichbar ist –
-  der einzige Eintrag, der dort offline geht. Mit Abgleich geht die Antwort aus der Benachrichtigung sofort an den Server.
+- **Ohne Verbindung im Client-Modus** bleibt der Wert auf dem Handy und wird gespeichert, sobald der Server erreichbar ist.
+  Nur die Energie und die Abendantwort gehen dort offline. Mit Abgleich geht die Antwort aus der Benachrichtigung sofort an den Server.
 - **Im Hintergrund** macht die App dafür zur Erinnerungszeit eine Abfrage beim Server (steht der Wert schon da?) und sendet
   die Antwort. Sonst redet sie weiterhin nur mit ihm, solange sie offen ist.
 - **Sperrbildschirm:** Verbirgt das Handy dort private Inhalte, steht nur „Tageseintrag“; den Namen der App zeigt Android
   immer. Zeigt das Handy alle Inhalte, ist auch die Skala zu sehen.
 - **Pünktlichkeit:** Android stellt die Erinnerung ohne besondere Berechtigung zu, meist in den ersten zehn Minuten, bei
   schlafendem Handy bis zu einer Stunde und im Stromsparmodus auch später.
+
+### Alles wie immer
+
+Nach der Energie eine zweite Frage: „Sonst alles wie immer?“ Gemeint sind Durst, die letzte Nacht und Beschwerden, verglichen mit den
+eigenen üblichen Tagen. So zählen auch die ruhigen Tage, die sonst niemand aufschreibt, und was sich beim Essen von Tag zu Tag gleicht,
+steht trotzdem im Tagebuch.
+
+- **In der Benachrichtigung:** „Ja“ speichert und trägt die üblichen Mahlzeiten ein, deren Uhrzeit vorbei ist; aufgeklappt steht dabei,
+  welche. „Nein“ öffnet die App mit „Was war anders?“: nur antippen, was anders war.
+- **In „Heute“** steht die Frage ab 17 Uhr, oder ab der Uhrzeit der Erinnerung, wenn die früher ist, und für die letzten drei Tage unter
+  „Noch offen“. Für andere Tage geht es im Check-in. Eine Antwort lässt sich ändern und löschen. **Ohne Antwort nimmt die App nichts an.**
+- **Übliche Mahlzeiten:** *Mehr → Übliche Mahlzeiten → Mahlzeit merken*, oder im Blatt einer eingetragenen Mahlzeit „Als übliche Mahlzeit
+  merken“. In „Heute“ trägt ein Tipp eine davon ein, „Ändern“ öffnet den Eintrag. Es werden normale Mahlzeiten daraus.
+- **Nie doppelt:** Steht um diese Zeit schon eine Mahlzeit im Tagebuch, trägt „Ja“ dafür nichts ein. Was man aus dem Tag löscht, gilt als
+  nicht gegessen.
+- **Ohne Verbindung** wartet die Antwort wie die Energie. Steht inzwischen eine andere da, etwa aus dem Web, bleibt die, und die App
+  sagt es. Eine Antwort zählt immer als Ganzes, mit ihren Mahlzeiten: Zwei verschiedene werden nie gemischt.
+- **Server-Version:** Client-Modus und Abgleich brauchen dafür einen Server ab API-Revision 5. Im Client-Modus mit älterem Server bleibt
+  es bei der Energie.
 
 ### Dauermedikation
 
@@ -88,7 +109,7 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
   weil gleich darauf wieder der Stand des Servers käme – zurück geht es mit einem Server-Backup in der Web-App.
 - **Schutz:** Die Gesundheitsdaten liegen dann auch auf dem Handy, geschützt wie alles dort mit der Displaysperre.
   „Trennen“ in der Web-App beendet den Abgleich, löscht aber nichts auf dem Handy.
-- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 4 (Version 0.0.19). Ist der Server älter, steht
+- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 5. Ist der Server älter, steht
   in „Heute“ „Server zu alt“; Erfasstes bleibt so lange auf dem Handy und geht danach hinaus.
 
 ### Standalone
@@ -147,7 +168,7 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
   übernehmen (Notfall-Medikamente ohne Dosis, „meiden“-Lebensmittel als Unverträglichkeit). Gespeichert wird wie bei
   Einträgen sicher: ohne Antwort ist das Formular gesperrt, und „Erneut senden“ schickt dieselben Daten.
 - **Server-Version:** Die App braucht einen MCAS-Server ab API-Revision 2 (Server-Version mit Phase 3c-0), für die
-  Dauermedikation ab Revision 4 (0.0.19).
+  Dauermedikation ab Revision 4 (0.0.19), für Abendfrage und übliche Mahlzeiten ab Revision 5.
 
 ## Bauen
 
@@ -169,7 +190,8 @@ Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen; `:local:in
 das Web mit ihm ab, mit Abbrüchen mitten im Senden und einem wiederhergestellten Backup. `:local:test` prüft die eigene
 Datenbank mit der JVM-Ausgabe desselben SQLite: die Verträge von `core` (Speichern und Abgleich), denselben API-Vertrag
 wie gegen den Server, Lebenszyklus der Datei, Backups und Einspielen. `:app:appFlowTest` bedient die ganze App –
-einrichten, offline erfassen, Fragen klären, neu koppeln, beenden, die Energie eintragen. Gegen einen laufenden Server
+einrichten, offline erfassen, Fragen klären, neu koppeln, beenden, die Energie eintragen, einen Abend beantworten. Gegen einen
+laufenden Server
 (z. B. das Image):
 
 ```bash
@@ -182,8 +204,8 @@ für alle ABIs in der APK stecken (16-KB-Seiten).
 Auf einem echten Android laufen zwei Tests; die CI startet dafür Emulatoren:
 
 - **Gerätetests** (Android 10, die älteste unterstützte Version, und Android 16): Datenbank, Backups, Einspielen, ein
-  Abgleich zwischen zwei Datenbanken und die Erinnerung – der Test klappt die Benachrichtigungen auf, tippt auf die Skala und
-  legt Bilder davon als Artefakt `shade-android-…` ab.
+  Abgleich zwischen zwei Datenbanken und die Erinnerung – der Test klappt die Benachrichtigungen auf, tippt auf die Skala, auf „Ja“
+  und auf „Nein“ und legt Bilder davon als Artefakt `shade-android-…` ab.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest

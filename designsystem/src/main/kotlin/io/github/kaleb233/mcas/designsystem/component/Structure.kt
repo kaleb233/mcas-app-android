@@ -198,9 +198,9 @@ fun NavRow(
         ) {
             ToneIcon(icon, tone)
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(title, style = MaterialTheme.typography.bodyLarge.wholeWords())
                 if (description != null) {
-                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(description, style = MaterialTheme.typography.bodySmall.wholeWords(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -54,7 +54,7 @@ Vitals **Cyan** (im Web Pink – in der Schnellerfassen-Reihe stünden sonst Pin
 | Knöpfe | `PrimaryButton`, `TonalButton`, `OutlineButton`, `SubtleButton`, `ConfirmDeleteButton` (zweistufig), `ActionRow` |
 | Eingaben | `LabeledField` (mit Einheit, Hinweis, Fehler), `PickerField`, `SwitchRow`, `SegmentedPicker`, `EnergyPicker`, `SgPicker`, `DateSwitcher` |
 | Hinweise | `Notice` (getönt, gefüllt nur für Notfälle), `DoctorBadge` („mit Ärztin/Arzt besprechen“), `EmptyState`, `ConnectionBanner`, `McasSnackbar` |
-| Auswahl | `ChoiceChip`, `SeverityChip` (Antippen: leicht → mittel → stark → aus; auch nur zur Anzeige), `ChipGroup`, `ChoiceCard` |
+| Auswahl | `ChoiceChip`, `ActionChip` (ein Knopf, kein Schalter), `SeverityChip` (Antippen: leicht → mittel → stark → aus; auch nur zur Anzeige), `ChipGroup`, `ChoiceCard` |
 | Struktur | `McasTopBar`, `McasNavigationBar`, `SheetSurface`, `DialogCard`, `NavRow`, `QuickAddTile`, `OverlayFrame` (Sheets/Dialoge in Vorschau und Tests) |
 | Icons | Tabler Icons (MIT, Kontur, 24 px) als `ImageVector` in `icon/TablerIcons.kt` |
 
@@ -67,9 +67,9 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 ## Ansichten und Navigation
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
-Tagesverlauf; ganz oben die Energie, solange sie fehlt), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
+Tagesverlauf; ganz oben die Energie und die Abendfrage, solange sie offen sind), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Profil,
-Dauermedikation, Kataloge, Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
+Dauermedikation, übliche Mahlzeiten, Kataloge, Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
 **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen
 geschieht in Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt
 den Modus ab.
@@ -246,6 +246,29 @@ antippbar zu machen, denn die wären zu klein für einen Finger. Im Tagesverlauf
 direkt darüber liegt. Statt eines Menüs wie im Web hat jedes Medikament eine eigene Seite. Vorschläge gibt es nur im
 Client-Modus, denn sie kommen aus der Auswertung des Servers.
 
+**Mit 3f-5** kam **„Alles wie immer“** dazu (Entwurf mit dem Plan freigegeben, Freigabe der Ansichten mit dem PR): abends zwei Tipps.
+
+- **Benachrichtigung** (`reminder_evening`): Nach dem Tipp auf die Energie bleibt sie stehen, sagt „Gespeichert: +1 · okay“ und fragt
+  „Sonst alles wie immer?“ mit „Ja“ und „Nein“, zugeklappt in 48 dp. Aufgeklappt steht darunter, was „Ja“ einträgt. Wurde der getippte
+  Wert nicht gespeichert, weil schon einer dastand oder der Server nicht erreichbar ist, sagt das auch die zugeklappte Zeile. Danach
+  „Gespeichert: alles wie immer“ mit den Mahlzeiten, die jetzt im Tagebuch stehen.
+- **Heute:** dieselbe Frage in der Karte oben, unter der Energie und je Tag unter „Noch offen“. „Nein“ macht aus der Karte „Was war
+  anders?“: Durst, letzte Nacht und Beschwerden mit eigenem Icon, je drei Felder. „Wie immer“ ist nur umrandet, damit auffällt, was anders
+  war. Darunter „Gegessen“ mit den üblichen Mahlzeiten zum Abwählen. Bei „mehr“ Beschwerden führt ein Knopf zum Symptom mit Uhrzeit.
+  Beantwortet steht dort „Mehr Durst · Schlechtere Nacht · sonst wie immer“ mit „Ändern“, bis man wieder in „Heute“ kommt. Solange im
+  Formular etwas geändert ist, sind „Nein“ und „Ändern“ der anderen Tage gesperrt.
+- **Check-in:** die Antwort des Tages oder „Abendfrage beantworten“, für jeden Tag. Der Schalter „Heute symptomfrei“ ist weg; an Tagen mit
+  der alten Angabe steht ein Kennzeichen, das sich entfernen lässt.
+- **Übliche Mahlzeiten** in „Heute“ als Knöpfe: Kontur mit Plus trägt ein, orange mit Häkchen und Uhrzeit steht schon im Tagebuch und öffnet
+  den Eintrag. Unten sagt eine Meldung „Frühstück eingetragen“ mit „Ändern“.
+- **Mehr → Übliche Mahlzeiten:** Liste mit Uhrzeit und Lebensmitteln, Formular mit Name, Uhrzeit, Lebensmitteln, Größe und Zubereitung. „Als
+  übliche Mahlzeit merken“ steht im Blatt einer eingetragenen Mahlzeit, solange es noch keine mit denselben Lebensmitteln gibt.
+- **Verlauf** nennt beim Tag, was anders war.
+
+**Abweichungen vom Plan (3f-5):** Ein Vertipper bei der Energie lässt sich nicht mehr in der Benachrichtigung ändern, weil dort jetzt die
+zweite Frage steht; in „Heute“ geht es weiter. Übliche Mahlzeiten haben keinen eigenen Ordner im Code, sie sind ein sechster Katalog mit
+eigener Seite.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -266,9 +289,10 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`), die selteneren Zustände des Abgleichs
   (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`), der Energie-Karte
-  (`today_energy_…_full`) und der Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`);
-  „Heute“, die Dauermedikation und ihr Formular als ganze Seite auch mit 200 % Schrift,
-- die Benachrichtigung der Erinnerung in der Vorlage, die Android selbst um sie legt (`reminder`),
+  (`today_energy_…_full`), der Abendfrage (`today_evening_…_full`), der üblichen Mahlzeiten (`usual_meals_…_full`) und der
+  Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`); „Heute“, „Was war anders?“, die
+  Dauermedikation und ihr Formular als ganze Seite auch mit 200 % Schrift,
+- die Benachrichtigung der Erinnerung in der Vorlage, die Android selbst um sie legt (`reminder`, `reminder_evening`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)

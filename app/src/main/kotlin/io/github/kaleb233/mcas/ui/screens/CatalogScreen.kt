@@ -185,6 +185,8 @@ private fun rows(type: CatalogType, catalog: CatalogDto): List<CatalogRow> {
         } + catalog.symptoms.filter { it.organSystem !in Rules.ORGAN_SYSTEMS }.map { symptom ->
             CatalogRow(symptom.id, symptomName(symptom, res), null, symptom.isActive, group = t(organLabel("OTHER")))
         }
+        // They have a page of their own (UsualMealsScreen).
+        CatalogType.UsualMeals -> emptyList()
     }
 }
 

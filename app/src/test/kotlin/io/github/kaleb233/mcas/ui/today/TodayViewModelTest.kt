@@ -52,7 +52,7 @@ class TodayViewModelTest {
         date, log, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
     )
 
-    private fun log(energy: Int?) = DailyLogDto(Ids.dailyLogId("2026-11-20"), "2026-11-20", null, null, energy, null, null, null, null, null, null, 3, 0, 0)
+    private fun log(energy: Int?) = TestData.dailyLog("2026-11-20", energy, rev = 3)
 
     @Test
     fun `loads today and never a day in the future`() = runTest {
@@ -129,7 +129,7 @@ class TodayViewModelTest {
     /** Days with entries, and their energy. */
     private fun journal(vararg energy: Pair<String, Int?>) {
         val stored = energy.toMap().toMutableMap()
-        fun log(date: String) = DailyLogDto(Ids.dailyLogId(date), date, null, null, stored[date], null, null, null, null, null, null, 3, 0, 0)
+        fun log(date: String) = TestData.dailyLog(date, stored[date], rev = 3)
         api.on(Endpoints.day) { call -> call.path.getValue("date").let { date -> day(date, if (date in stored) log(date) else null) } }
         api.on(Endpoints.days) { call ->
             val range = call.query.getValue("from")!!..call.query.getValue("to")!!
@@ -279,6 +279,32 @@ class TodayViewModelTest {
         advanceUntilIdle()
         assertEquals(EnergyDay(today, 2), vm.state.value.energyDays.single())
         assertEquals(2, vm.state.value.day?.dailyLog?.energyLevel)
+    }
+
+    @Test
+    fun `the card says what became of a value that waited`() = runTest {
+        journal()
+        val graph = testGraph(api, appScope(), clock = { now }, reminders = fakes).also { it.session.load() }
+        val vm = TodayViewModel(graph, SavedStateHandle())
+        vm.shown()
+        advanceUntilIdle()
+        api.on(Endpoints.day) { McasException(Problem.Unreachable) }
+        vm.fillEnergy(today, 1)
+        advanceUntilIdle()
+        // Meanwhile another one was entered in the web app.
+        journal("2026-11-20" to -2)
+        graph.energy.deliver()
+        advanceUntilIdle()
+        assertEquals(EnergyDay(today, -2, filled = Filled.Taken(-2)), vm.state.value.energyDays.single())
+
+        api.on(Endpoints.day) { McasException(Problem.Unreachable) }
+        vm.fillEnergy(today, 3)
+        advanceUntilIdle()
+        val revoked = Problem.Server(401, "device_revoked")
+        api.on(Endpoints.day) { McasException(revoked) }
+        graph.energy.deliver()
+        advanceUntilIdle()
+        assertEquals(EnergyDay(today, null, filled = Filled.Failed(revoked)), vm.state.value.energyDays.single())
     }
 
     @Test

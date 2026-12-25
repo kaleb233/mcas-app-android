@@ -22,4 +22,24 @@
         <item name="android:maxLines">1</item>
         <item name="android:textColor">@color/on_energy</item>
     </style>
+
+    <!-- "Yes" and "no" in the reminder, built like a value of the scale. -->
+    <style name="ReminderChoice">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+        <item name="android:padding">3dp</item>
+    </style>
+
+    <style name="ReminderChoice.Field" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+        <item name="android:autoSizeMinTextSize">8dp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+    </style>
 </resources>

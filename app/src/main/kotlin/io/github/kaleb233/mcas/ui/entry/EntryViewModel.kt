@@ -78,9 +78,18 @@ data class EntryUiState(
     /** When the sheet was opened. */
     val now: Long = 0,
     val confirmingDelete: Boolean = false,
+    /** Whether there is a place for usual meals: an older server has none. */
+    val usualMeals: Boolean = false,
     val done: Boolean = false,
 ) {
     val locked: Boolean get() = saving || unknown
+
+    /** A meal of the journal that is not a usual one yet can become one. */
+    val canRemember: Boolean
+        get() {
+            val foods = (draft as? MealDraft)?.foodIds?.toSet().orEmpty()
+            return usualMeals && editing && !locked && foods.isNotEmpty() && catalog?.usualMeals.orEmpty().none { it.foodIds.toSet() == foods }
+        }
 }
 
 /**
@@ -118,6 +127,7 @@ class EntryViewModel(
             )
         }
         viewModelScope.launch { graph.session.connection?.catalog?.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
+        viewModelScope.launch { graph.evening.possible.collect { possible -> _state.update { it.copy(usualMeals = possible) } } }
         viewModelScope.launch { start(saved) }
     }
 
@@ -223,6 +233,8 @@ class EntryViewModel(
         if (_state.value.saving) return
         // "Send again" after a delete without an answer repeats the delete, never a change.
         if (book.rows[DELETE]?.state == RowState.Unknown) return sendDelete()
+        // After a new catalogue entry without an answer it is about that one; the person saves the rest when it is there.
+        book.rows.values.find { it.state == RowState.Unknown && isCatalogItem(it.key) }?.let { return sendCatalogItem(it) }
         val draft = _state.value.draft ?: return
         val issues = try {
             validate(draft)
@@ -380,30 +392,41 @@ class EntryViewModel(
 
     // ---- New catalogue entries right from the sheet (details later in the catalogues) ----------------------
 
-    fun createFood(name: String) = createCatalogItem("food", name, Endpoints.foods, FoodInput.serializer(), { id, at -> FoodInput(name.trim(), id = id, createdAt = at) }) { food: FoodDto ->
-        graph.session.connection?.updateCatalog { it.copy(foods = it.foods + food) }
-        edit { draft -> if (draft is MealDraft) draft.copy(foodIds = draft.foodIds + food.id) else draft }
+    fun createFood(name: String) = createCatalogItem(NEW_FOOD, name)
+
+    fun createTag(name: String) = createCatalogItem(NEW_TAG, name)
+
+    fun createMedication(name: String) = createCatalogItem(NEW_MEDICATION, name)
+
+    private fun createCatalogItem(type: String, name: String) {
+        if (name.isBlank() || _state.value.locked) return
+        sendCatalogItem(row(type + name.trim().lowercase()), name.trim())
     }
 
-    fun createTag(name: String) = createCatalogItem("tag", name, Endpoints.tags, TagInput.serializer(), { id, at -> TagInput(name.trim(), id = id, createdAt = at) }) { tag: TagDto ->
-        graph.session.connection?.updateCatalog { it.copy(tags = it.tags + tag) }
-        edit { draft -> if (draft is TagDraft) draft.copy(tagIds = draft.tagIds + tag.id) else draft }
-    }
+    private fun isCatalogItem(key: String) = NEW_ITEMS.any { key.startsWith(it) }
 
-    fun createMedication(name: String) =
-        createCatalogItem("medication", name, Endpoints.medications, MedicationDefInput.serializer(), { id, at -> MedicationDefInput(name.trim(), id = id, createdAt = at) }) {
+    /** Creates the entry that [row] stands for and picks it. One that was sent already goes out as it was, whatever its [name]. */
+    private fun sendCatalogItem(row: RowSave, name: String = "") = when {
+        row.key.startsWith(NEW_FOOD) -> sendCatalogItem(row, Endpoints.foods, FoodInput.serializer(), { FoodInput(name, id = row.id, createdAt = row.createdAt) }) { food: FoodDto ->
+            graph.session.connection?.updateCatalog { it.copy(foods = it.foods.filter { known -> known.id != food.id } + food) }
+            edit { draft -> if (draft is MealDraft) draft.copy(foodIds = draft.foodIds + food.id) else draft }
+        }
+        row.key.startsWith(NEW_TAG) -> sendCatalogItem(row, Endpoints.tags, TagInput.serializer(), { TagInput(name, id = row.id, createdAt = row.createdAt) }) { tag: TagDto ->
+            graph.session.connection?.updateCatalog { it.copy(tags = it.tags.filter { known -> known.id != tag.id } + tag) }
+            edit { draft -> if (draft is TagDraft) draft.copy(tagIds = draft.tagIds + tag.id) else draft }
+        }
+        else -> sendCatalogItem(row, Endpoints.medications, MedicationDefInput.serializer(), { MedicationDefInput(name, id = row.id, createdAt = row.createdAt) }) {
             medication: MedicationDefDto ->
-            graph.session.connection?.updateCatalog { it.copy(medications = it.medications + medication) }
+            graph.session.connection?.updateCatalog { it.copy(medications = it.medications.filter { known -> known.id != medication.id } + medication) }
             edit { draft -> if (draft is MedicationDraft) draft.copy(medicationId = medication.id) else draft }
         }
+    }
 
-    private fun <I, D> createCatalogItem(type: String, name: String, crud: Crud<I, D>, serializer: KSerializer<I>, input: (String, Long) -> I, added: (D) -> Unit) {
-        if (name.isBlank() || _state.value.locked) return
+    private fun <I, D> sendCatalogItem(row: RowSave, crud: Crud<I, D>, serializer: KSerializer<I>, input: () -> I, added: (D) -> Unit) {
         val api = api ?: return
-        val row = row("$type:${name.trim().lowercase()}")
         _state.update { it.copy(saving = true, problem = null) }
         viewModelScope.launch {
-            val result = sendRow(api, row, crud.create, serializer, { input(row.id, row.createdAt) }, ::persist)
+            val result = sendRow(api, row, crud.create, serializer, input, ::persist)
             _state.update { it.copy(saving = false) }
             when (result) {
                 is RowResult.Saved -> added(result.answer.value)
@@ -445,6 +468,12 @@ class EntryViewModel(
         private const val OPENED_AT = "openedAt"
         private const val MAIN = "main"
         private const val DELETE = "delete"
+
+        /** Keys of catalogue entries created from the sheet, followed by their name. */
+        private const val NEW_FOOD = "food:"
+        private const val NEW_TAG = "tag:"
+        private const val NEW_MEDICATION = "medication:"
+        private val NEW_ITEMS = listOf(NEW_FOOD, NEW_TAG, NEW_MEDICATION)
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 24 * HOUR_MS
 

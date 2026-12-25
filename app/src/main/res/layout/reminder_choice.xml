@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Yes" and "no"; only views Android allows in a notification. The words come from the app (ReminderNotification). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:baselineAligned="false"
+    android:orientation="horizontal">
+
+    <FrameLayout android:id="@+id/evening_yes" style="@style/ReminderChoice">
+
+        <TextView
+            android:id="@+id/evening_yes_text"
+            style="@style/ReminderChoice.Field"
+            android:background="@drawable/reminder_yes"
+            android:textColor="@color/on_reminder_yes" />
+    </FrameLayout>
+
+    <FrameLayout android:id="@+id/evening_no" style="@style/ReminderChoice">
+
+        <TextView
+            android:id="@+id/evening_no_text"
+            style="@style/ReminderChoice.Field"
+            android:background="@drawable/reminder_no"
+            android:textColor="@color/energy_mark" />
+    </FrameLayout>
+</LinearLayout>

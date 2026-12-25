@@ -42,6 +42,9 @@ import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.DomainTones
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.ui.components.FoodsField
+import io.github.kaleb233.mcas.ui.components.MealPreparationField
+import io.github.kaleb233.mcas.ui.components.MealSizeField
 import io.github.kaleb233.mcas.ui.components.SearchSelectDialog
 import io.github.kaleb233.mcas.ui.components.SelectOption
 import io.github.kaleb233.mcas.ui.components.TimePickerDialog
@@ -74,6 +77,8 @@ data class EntryActions(
     val createFood: (String) -> Unit = {},
     val createTag: (String) -> Unit = {},
     val createMedication: (String) -> Unit = {},
+    /** Keeps a meal as a usual one. */
+    val remember: (MealDraft) -> Unit = {},
 )
 
 /** The sheet of one entry kind: fields, problems, and save/delete at the bottom. */
@@ -217,50 +222,16 @@ private fun DrinkFields(draft: DrinkDraft, state: EntryUiState, edit: ((DrinkDra
 
 @Composable
 private fun MealFields(draft: MealDraft, state: EntryUiState, actions: EntryActions, edit: ((MealDraft) -> MealDraft) -> Unit) {
-    val res = LocalResources.current
-    val foods = state.catalog?.foods.orEmpty()
-    var picking by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        FieldLabel(stringResource(R.string.meal_foods))
-        ChipGroup {
-            for (id in draft.foodIds) {
-                ChoiceChip(foods.firstOrNull { it.id == id }?.name ?: "?", true, { if (!state.locked) edit { it.copy(foodIds = it.foodIds - id) } }, tone = Tone.Orange)
-            }
-        }
-        SubtleButton(stringResource(R.string.meal_pick_foods), { picking = true }, icon = TablerIcons.Plus)
-        issueText(state.issues, Issue.FoodsTooMany)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    }
-    if (picking && !state.locked) {
-        SearchSelectDialog(
-            stringResource(R.string.meal_foods),
-            foods.filter { it.isActive || it.id in draft.foodIds }
-                .sortedWith(compareBy({ res.getString(foodCategoryLabel(it.category)) }, { it.name.lowercase() }))
-                .map { SelectOption(it.id, it.name, res.getString(foodCategoryLabel(it.category))) },
-            draft.foodIds.toSet(),
-            multiple = true,
-            onDismiss = { picking = false },
-            onDone = { picked -> picking = false; edit { d -> d.copy(foodIds = d.foodIds.filter { it in picked } + picked.filterNot { it in d.foodIds }) } },
-            onCreate = { name -> picking = false; actions.createFood(name) },
-        )
-    }
+    FoodsField(
+        draft.foodIds, state.catalog?.foods.orEmpty(), state.locked, issueText(state.issues, Issue.FoodsTooMany),
+        onChange = { change -> edit { it.copy(foodIds = change(it.foodIds)) } }, onCreate = actions.createFood,
+    )
     TimeField(stringResource(R.string.entry_time), draft.time.localTime, !state.locked, { picked -> edit { it.copy(time = it.time.with(time = picked)) } })
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        FieldLabel(stringResource(R.string.meal_size))
-        SegmentedPicker(listOf("SNACK", "SMALL", "LARGE").map { it to stringResource(mealSizeLabel(it)) }, draft.size, { size -> if (!state.locked) edit { it.copy(size = size) } })
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        FieldLabel(stringResource(R.string.meal_preparation))
-        ChipGroup {
-            for (option in listOf(null) + Rules.MEAL_PREPARATIONS.sortedBy { PREPARATION_ORDER.indexOf(it) }) {
-                ChoiceChip(stringResource(preparationLabel(option)), draft.preparation == option, { if (!state.locked) edit { it.copy(preparation = option) } }, tone = Tone.Orange)
-            }
-        }
-        Text(stringResource(R.string.meal_preparation_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    MealSizeField(draft.size, state.locked) { size -> edit { it.copy(size = size) } }
+    MealPreparationField(draft.preparation, state.locked) { preparation -> edit { it.copy(preparation = preparation) } }
     NoteField(draft.comment, state) { text -> edit { it.copy(comment = text) } }
+    if (state.canRemember) SubtleButton(stringResource(R.string.usual_meal_remember), { actions.remember(draft) }, icon = TablerIcons.Plus)
 }
-
-private val PREPARATION_ORDER = listOf("FRESH", "LEFTOVER", "PROCESSED", "EATING_OUT")
 
 // ---- Medication ----------------------------------------------------------------------------
 

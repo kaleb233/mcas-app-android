@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.DaySummaryDto
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
 import io.github.kaleb233.mcas.designsystem.component.ChipGroup
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
@@ -63,6 +64,7 @@ import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.formatMonth
 import io.github.kaleb233.mcas.ui.history.HistoryData
+import io.github.kaleb233.mcas.ui.today.differences
 import io.github.kaleb233.mcas.ui.problemText
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -130,8 +132,9 @@ private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
     }
     val energy = day.dailyLog?.energyLevel
     val symptomFree = day.dailyLog?.symptomFree == true
+    val evening = Ratings.of(day.dailyLog)
     val skipped = day.skippedMedicationIds.distinct()
-    if (energy != null || symptomFree || day.reactionCount > 0 || skipped.isNotEmpty()) {
+    if (energy != null || symptomFree || evening != Ratings() || day.reactionCount > 0 || skipped.isNotEmpty()) {
         ChipGroup {
             energy?.let {
                 val tone = when {
@@ -141,6 +144,8 @@ private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
                 }
                 StatusBadge("${stringResource(R.string.checkin_energy)}: ${stringResource(energyLabel(it))}", tone)
             }
+            for (difference in evening.differences()) StatusBadge(stringResource(difference), Tone.Gray)
+            if (evening.answered && evening.differences().isEmpty()) StatusBadge(stringResource(R.string.evening_as_usual), Tone.Gray, icon = TablerIcons.Check)
             if (symptomFree) StatusBadge(stringResource(R.string.history_symptom_free), Tone.Green, icon = TablerIcons.CircleCheck)
             if (day.reactionCount > 0) {
                 StatusBadge(pluralStringResource(R.plurals.history_reaction_count, day.reactionCount, day.reactionCount), Tone.Red, icon = TablerIcons.AlertTriangle)

@@ -58,8 +58,9 @@ class IssueTextsTest {
         ),
         "daily_logs" to mapOf(
             "date" to "2026-11-20", "weightMorningKg" to 70.5, "weightEveningKg" to 71.0, "energyLevel" to -2L, "sleepStartTime" to TestData.NOW, "firstDrinkTime" to TestData.NOW,
-            "urinVolumeMl" to 1500L, "urinSG" to 1.015, "comment" to "Slept well", "symptomFree" to true,
+            "urinVolumeMl" to 1500L, "urinSG" to 1.015, "comment" to "Slept well", "symptomFree" to true, "thirst" to 1L, "nightRating" to -1L, "complaints" to 0L,
         ),
+        "usual_meals" to mapOf("name" to "Breakfast", "time" to "08:00", "foodIds" to listOf("rice", "egg"), "size" to "SMALL", "preparation" to "FRESH"),
         "drink_entries" to mapOf("timestamp" to TestData.NOW, "date" to "2026-11-20", "isNight" to true, "volumeMl" to 250L, "containerId" to "glass", "comment" to "Tea"),
         "meal_entries" to mapOf(
             "timestamp" to TestData.NOW, "date" to "2026-11-20", "size" to "LARGE", "comment" to "Lunch", "preparation" to "LEFTOVER", "foodIds" to listOf("rice", "egg"),
@@ -133,6 +134,8 @@ class IssueTextsTest {
         assertEquals("a reaction", value("symptom_entries", "episodeId", "episodeId" to "unknown"))
         assertEquals("Pulse 88 · BP 120/80 · SpO₂ 98 % · sitting", value("vital_entries", "heartRate"))
         assertEquals("Rice, Egg", value("meal_entries", "foodIds"))
+        assertEquals("08:00" to "Rice, Egg", value("usual_meals", "time") to value("usual_meals", "foodIds"))
+        assertEquals(listOf("more", "better", "as usual"), listOf("thirst", "nightRating", "complaints").map { value("daily_logs", it) })
         assertEquals("Fri 20 Nov, 07:30 – 08:30", value("episodes", "startTime"))
         assertEquals("Fri 20 Nov, 07:30 – Sat 21 Nov, 07:30", value("episodes", "startTime", "endTime" to TestData.NOW + 24 * hour))
         assertEquals("Fri 20 Nov, 07:30 – ongoing", value("episodes", "startTime", "endTime" to null))
@@ -160,6 +163,7 @@ class IssueTextsTest {
         assertEquals(listOf("Drink", "250 ml · Glass", "Fri 20 Nov, 07:30"), head(issue("drink_entries")))
         assertEquals(listOf("Night", null, "Fri 20 Nov, 07:30"), head(issue("night_entries")))
         assertEquals(listOf("Foods", "Rice", null), head(issue("food_items")))
+        assertEquals(listOf("Usual meals", "Breakfast", null), head(issue("usual_meals")))
         assertEquals(listOf("Check-in", null, "Fri 20 Nov"), head(issue("daily_logs")))
         assertEquals(listOf("Profile", null, null), head(issue("profile")))
         assertEquals(listOf("Regular medication", "Cetirizine", "1 Nov 2026 – 18 Nov 2026 · switched off"), head(issue("medication_schedules")))

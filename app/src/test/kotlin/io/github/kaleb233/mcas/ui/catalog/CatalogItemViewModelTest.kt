@@ -8,11 +8,14 @@ import com.mcas.core.api.ContainerInput
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.FoodDto
 import com.mcas.core.api.FoodInput
+import com.mcas.core.api.McasJson
 import com.mcas.core.api.MedicationDefDto
 import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomDefInput
 import com.mcas.core.api.TagInput
+import com.mcas.core.api.UsualMealDto
+import com.mcas.core.api.UsualMealInput
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.FakeApi
 import io.github.kaleb233.mcas.MainDispatcherRule
@@ -52,12 +55,15 @@ class CatalogItemViewModelTest {
         input.isDaoBlocker, input.tolerance, input.notes, rev, 0, 0,
     )
 
-    private suspend fun TestScope.open(type: CatalogType, id: String? = null, handle: SavedStateHandle = SavedStateHandle()): CatalogItemViewModel {
+    private fun usualMeal(input: UsualMealInput, id: String = input.id!!, rev: Long = 1) =
+        UsualMealDto(id, input.name, input.time, input.foodIds, input.size, input.preparation, rev, 0, 0)
+
+    private suspend fun TestScope.open(type: CatalogType, id: String? = null, handle: SavedStateHandle = SavedStateHandle(), preset: ItemDraft? = null): CatalogItemViewModel {
         graph = testGraph(api, appScope())
         graph.session.load()
         graph.appScope.launch { graph.notices.collect { notices += it } }
         advanceUntilIdle()
-        return CatalogItemViewModel(graph, handle, type, id).also { advanceUntilIdle() }
+        return CatalogItemViewModel(graph, handle, type, id, preset).also { advanceUntilIdle() }
     }
 
     @Test
@@ -182,6 +188,95 @@ class CatalogItemViewModelTest {
         val input = api.callsTo(Endpoints.symptoms.update).single().input as SymptomDefInput
         assertNull(input.name)
         assertEquals("GENERAL", input.organSystem)
+    }
+
+    @Test
+    fun `a usual meal needs a name, a time and a food, and takes its place by time`() = runTest {
+        val dinner = UsualMealDto("m1", "Dinner", "18:30", listOf("f1"), "LARGE", null, 1, 0, 0)
+        api.on(Endpoints.catalog) { FakeApi.CATALOG.copy(usualMeals = listOf(dinner)) }
+        api.on(Endpoints.usualMeals.create) { usualMeal(it.input as UsualMealInput) }
+        api.on(Endpoints.foods.create) { food(it.input as FoodInput) }
+        val vm = open(CatalogType.UsualMeals)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(setOf(ItemIssue.NameMissing, ItemIssue.TimeMissing, ItemIssue.FoodsMissing), vm.state.value.issues)
+        assertEquals(emptyList(), api.callsTo(Endpoints.usualMeals.create))
+
+        vm.edit { (it as UsualMealItemDraft).copy(name = " Breakfast ", time = "08:00", preparation = "FRESH") }
+        vm.createFood(" Oats ")
+        advanceUntilIdle()
+        val oats = api.callsTo(Endpoints.foods.create).single().input as FoodInput
+        assertEquals("Oats" to listOf(oats.id), oats.name to (vm.state.value.draft as UsualMealItemDraft).foodIds)
+        vm.save()
+        advanceUntilIdle()
+        val sent = api.callsTo(Endpoints.usualMeals.create).single().input as UsualMealInput
+        assertTrue(Ids.isValid(sent.id!!))
+        assertEquals(UsualMealInput("Breakfast", "08:00", listOf(oats.id!!), "LARGE", "FRESH", id = sent.id, createdAt = TestData.NOW), sent)
+        assertEquals(listOf("Breakfast", "Dinner"), graph.session.connection!!.catalog.value!!.usualMeals.map { it.name })
+        assertTrue(vm.state.value.done)
+    }
+
+    @Test
+    fun `send again after a new food without an answer is about that food`() = runTest {
+        val outcomes = ArrayDeque<Any>(listOf(McasException(Problem.ConnectionLost), McasException(Problem.Unreachable)))
+        api.on(Endpoints.foods.create) { outcomes.removeFirstOrNull() ?: food(it.input as FoodInput) }
+        api.on(Endpoints.usualMeals.create) { usualMeal(it.input as UsualMealInput) }
+        val vm = open(CatalogType.UsualMeals)
+        // Nothing else is filled in yet.
+        vm.createFood(" Oats ")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unknown)
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.unknown, "still no answer")
+        vm.save()
+        advanceUntilIdle()
+        val sent = api.callsTo(Endpoints.foods.create).map { it.input as FoodInput }
+        assertEquals(listOf(sent.first()), sent.distinct(), "the same each time")
+        val state = vm.state.value
+        assertEquals(listOf(sent.first().id), (state.draft as UsualMealItemDraft).foodIds)
+        assertEquals(Triple(false, false, null), Triple(state.locked, state.done, state.problem), "the person goes on")
+        assertEquals(emptyList(), api.callsTo(Endpoints.usualMeals.create))
+        vm.edit { (it as UsualMealItemDraft).copy(name = "Breakfast", time = "08:00") }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf(sent.first().id), (api.callsTo(Endpoints.usualMeals.create).single().input as UsualMealInput).foodIds)
+        assertTrue(vm.state.value.done)
+    }
+
+    @Test
+    fun `a meal of the journal becomes a usual one with a name`() = runTest {
+        api.on(Endpoints.usualMeals.create) { usualMeal(it.input as UsualMealInput) }
+        val preset: ItemDraft = UsualMealItemDraft("", "12:30", listOf("f1", "f2"), "SMALL", "LEFTOVER")
+        val vm = open(CatalogType.UsualMeals, preset = McasJson.decodeFromString(ItemDraft.serializer(), McasJson.encodeToString(ItemDraft.serializer(), preset)))
+        assertEquals(preset, vm.state.value.draft)
+        vm.save()
+        assertEquals(setOf(ItemIssue.NameMissing), vm.state.value.issues)
+        vm.edit { (it as UsualMealItemDraft).copy(name = "Lunch") }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(listOf("f1", "f2"), (api.callsTo(Endpoints.usualMeals.create).single().input as UsualMealInput).foodIds)
+    }
+
+    @Test
+    fun `a usual meal is changed and deleted with the rev the person saw`() = runTest {
+        val lunch = UsualMealDto("m1", "Lunch", "12:30", listOf("f1"), "LARGE", null, 4, 0, 0)
+        api.on(Endpoints.catalog) { FakeApi.CATALOG.copy(usualMeals = listOf(lunch)) }
+        api.on(Endpoints.usualMeals.update) { usualMeal(it.input as UsualMealInput, "m1", 5) }
+        api.on(Endpoints.usualMeals.delete) { }
+        val vm = open(CatalogType.UsualMeals, id = "m1")
+        vm.edit { (it as UsualMealItemDraft).copy(time = "13:00") }
+        vm.save()
+        advanceUntilIdle()
+        val change = api.callsTo(Endpoints.usualMeals.update).single().input as UsualMealInput
+        assertEquals(Triple("13:00", 4L, null), Triple(change.time, change.baseRev, change.id))
+
+        val again = CatalogItemViewModel(graph, SavedStateHandle(), CatalogType.UsualMeals, "m1").also { advanceUntilIdle() }
+        again.delete()
+        again.delete()
+        advanceUntilIdle()
+        assertEquals("5", api.callsTo(Endpoints.usualMeals.delete).single().query["baseRev"])
+        assertEquals(emptyList(), graph.session.connection!!.catalog.value!!.usualMeals)
     }
 
     @Test

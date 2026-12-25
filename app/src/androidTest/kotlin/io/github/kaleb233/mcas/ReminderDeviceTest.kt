@@ -10,11 +10,17 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.UsualMealInput
+import io.github.kaleb233.mcas.client.McasApi
+import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.reminder.DataStoreReminderStore
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.data.reminder.ReminderReceiver
 import io.github.kaleb233.mcas.data.reminder.ReminderState
 import io.github.kaleb233.mcas.data.reminder.ReminderTimes
@@ -32,14 +38,15 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.regex.Pattern
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * The reminder as a person meets it, on a real Android: the notification in the shade with its scale, drawn by the system
- * and not by the app, and a tap on it that saves the value on this phone without opening the app. The app is the installed
- * one, in standalone mode. The pictures of the shade are kept with the test's results.
+ * The reminder as a person meets it, on a real Android: the notification in the shade with its scale and the question after
+ * it, drawn by the system and not by the app, and taps on it that save the answers on this phone without opening the app.
+ * The app is the installed one, in standalone mode. The pictures of the shade are kept with the test's results.
  */
 @RunWith(AndroidJUnit4::class)
 class ReminderDeviceTest {
@@ -56,8 +63,12 @@ class ReminderDeviceTest {
 
     private fun onMain(work: suspend () -> Unit) = runBlocking { withContext(Dispatchers.Main) { work() } }
 
-    private suspend fun energy(): Int? =
-        app.graph.session.connection!!.api.get(Endpoints.day, path = mapOf("date" to day.toString())).dailyLog?.energyLevel
+    private val api: McasApi get() = app.graph.session.connection!!.api
+
+    private fun saved(): DayDetailDto = runBlocking { api.get(Endpoints.day, path = mapOf("date" to day.toString())) }
+
+    /** "Everything else as usual?", about today or, in the first hours, about yesterday. */
+    private val question: String get() = app.getString(if (day == LocalDate.now()) R.string.evening_question else R.string.evening_question_yesterday)
 
     @Before
     fun setUp() {
@@ -85,9 +96,10 @@ class ReminderDeviceTest {
 
     /** Waits for something the system shows; what was on the screen instead is kept as a picture. */
     private fun shown(text: String): UiObject2 {
-        val found = device.wait(Until.findObject(By.text(text)), TIMEOUT)
-        picture(if (found == null) "missing" else "shade-${pictures++}")
-        return assertNotNull(found, "“$text” is not in the notification shade")
+        // The question stands below what became of the answer before, in one text.
+        val found = device.wait(Until.findObject(By.text(Pattern.compile("(.*\\n)?" + Pattern.quote(text)))), TIMEOUT)
+        picture(if (found == null) "missing-${pictures++}" else "shade-${pictures++}")
+        return assertNotNull(found, "“$text” is not on the screen")
     }
 
     private fun picture(name: String) {
@@ -97,27 +109,50 @@ class ReminderDeviceTest {
 
     private var pictures = 1
 
-    @Test
-    fun aTapInTheShadeSavesTheValue() {
-        assertNull(runBlocking { energy() })
-        // The alarm's broadcast; when it comes is up to Android.
+    /** The alarm's broadcast; when it comes is up to Android. */
+    private fun remind() {
         app.sendBroadcast(Intent(app, ReminderReceiver::class.java))
         device.executeShellCommand("cmd statusbar expand-notifications")
+    }
+
+    private fun assertGone() {
+        val gone = runBlocking { withTimeoutOrNull(TIMEOUT) { while (notifications.activeNotifications.isNotEmpty()) delay(100) } }
+        assertNotNull(gone, "the notification stays")
+    }
+
+    @Test
+    fun twoTapsInTheShadeSaveTheDay() {
+        runBlocking {
+            val oats = api.create(Endpoints.foods, FoodInput("Oats")).id
+            api.create(Endpoints.usualMeals, UsualMealInput("Breakfast", "00:00", listOf(oats)))
+        }
+        remind()
         shown(app.getString(if (day == LocalDate.now()) R.string.energy_today else R.string.energy_yesterday))
-
         shown("+1").click()
-        shown(app.getString(R.string.reminder_saved, "+1 · " + app.getString(R.string.energy_p1)))
-        assertEquals(1, runBlocking { energy() })
+        shown(question)
+        assertEquals(1, saved().dailyLog?.energyLevel)
+        assertEquals(Ratings(), Ratings.of(saved().dailyLog), "nothing is assumed")
 
-        // A slip is put right on the same scale.
-        shown("−2").click()
-        shown(app.getString(R.string.reminder_saved, "−2 · " + app.getString(R.string.energy_m2)))
-        assertEquals(-2, runBlocking { energy() })
+        shown(app.getString(R.string.evening_yes)).click()
+        shown(app.getString(R.string.evening_saved))
+        assertEquals(Ratings(0, 0, 0), Ratings.of(saved().dailyLog))
+        assertEquals(1, saved().meals.size)
 
         // Answered in the app, it goes.
         app.graph.reminder.settled(day)
-        val gone = runBlocking { withTimeoutOrNull(TIMEOUT) { while (notifications.activeNotifications.isNotEmpty()) delay(100) } }
-        assertNotNull(gone, "the notification stays")
+        assertGone()
+    }
+
+    @Test
+    fun noInTheShadeOpensTheAppToSayWhatWasDifferent() {
+        runBlocking { app.graph.energy.fill(day, 1, seen = null) }
+        remind()
+        shown(question)
+        shown(app.getString(R.string.evening_no)).click()
+        shown(app.getString(R.string.evening_form_title))
+        assertEquals(Ratings(), Ratings.of(saved().dailyLog))
+        assertGone()
+        device.pressHome()
     }
 
     private companion object {

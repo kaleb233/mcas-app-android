@@ -74,7 +74,10 @@ fun medicationKindLabel(kind: String?): Int = when (kind) {
 
 /** Field names in conflict reports (`X-Mcas-Conflicts`) as the sheet labels them. */
 fun conflictFieldLabel(field: String): Int? = when (field) {
-    "timestamp", "startTime", "wakeTime" -> R.string.entry_time
+    "timestamp", "startTime", "wakeTime", "time" -> R.string.entry_time
+    "thirst" -> R.string.evening_thirst
+    "nightRating" -> R.string.evening_night_before
+    "complaints" -> R.string.evening_complaints
     "endTime" -> R.string.reaction_end
     "volumeMl", "drinkVolumeMl" -> R.string.drink_volume
     "containerId" -> R.string.drink_container

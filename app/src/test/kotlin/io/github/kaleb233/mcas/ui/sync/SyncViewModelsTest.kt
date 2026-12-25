@@ -343,7 +343,7 @@ class SyncViewModelsTest {
         val vm = viewModel(sync = true)
         vm.check()
         advanceUntilIdle()
-        assertEquals(4, assertIs<Problem.Incompatible>(vm.state.value.problem).needed)
+        assertEquals(5, assertIs<Problem.Incompatible>(vm.state.value.problem).needed)
         val online = viewModel(sync = false)
         online.check()
         advanceUntilIdle()

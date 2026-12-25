@@ -26,7 +26,9 @@ import com.mcas.core.sync.SyncSide
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.data.reminder.DayNote
 import io.github.kaleb233.mcas.data.reminder.EnergyNote
+import io.github.kaleb233.mcas.data.reminder.EveningNote
 import io.github.kaleb233.mcas.data.reminder.ReminderNotification
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogColors
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogControls
@@ -43,6 +45,7 @@ import io.github.kaleb233.mcas.ui.backup.RestoreStep
 import io.github.kaleb233.mcas.ui.entry.EntryActions
 import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryUiState
+import io.github.kaleb233.mcas.ui.entry.MealDraft
 import io.github.kaleb233.mcas.ui.entry.Issue
 import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.catalog.CatalogItemState
@@ -73,6 +76,7 @@ import io.github.kaleb233.mcas.ui.screens.SyncScreen
 import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
+import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
 import io.github.kaleb233.mcas.ui.standing.IntakeActions
 import io.github.kaleb233.mcas.ui.standing.IntakeSheet
 import io.github.kaleb233.mcas.ui.standing.PauseActions
@@ -191,6 +195,67 @@ class ScreenshotTest(private val variant: Variant) {
         AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Night), zone = Samples.ZONE, now = samples.now) }
     }
 
+    // ---- Everything else as usual? (phase 3f-5) ---------------------------------------------------
+
+    private val Samples.evening get() = now + 6 * 3_600_000L
+
+    @Test fun todayEvening() = shot("today_evening") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.Asked), scroll = scroll, zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    @Test fun todayEveningBoth() = full("today_evening_both", 900) { samples ->
+        AppScaffold(Destination.Today, {}) {
+            TodayScreen(samples.today(energy = Samples.Energy.Asked, evening = Samples.Evening.Asked), zone = Samples.ZONE, now = samples.evening)
+        }
+    }
+
+    @Test fun todayEveningForm() = shot("today_evening_form") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.Form), scroll = scroll, zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    /** The whole form with the largest font as well. */
+    @Test fun todayEveningFormFull() = full("today_evening_form", 1000, largestDp = 1900) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.Form), zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    @Test fun todayEveningAnswered() = full("today_evening_answered", 1000) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.Answered), zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    @Test fun todayEveningCheckIn() = full("today_evening_checkin", 1000) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.CheckIn), zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    @Test fun todayEveningCheckInForm() = full("today_evening_checkin_form", 1500) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(evening = Samples.Evening.CheckInForm), zone = Samples.ZONE, now = samples.evening) }
+    }
+
+    /** The second question in the notification, folded up and unfolded, and what the answer enters. */
+    @Test fun reminderEvening() = capture("reminder_evening/${variant.name}", variant.qualifiers(860)) { samples ->
+        val meals = samples.knownMeals()
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Shade(notification(EveningNote.Ask(EnergyNote.Saved(1), meals)), unfolded = false)
+            Shade(notification(EveningNote.Ask(EnergyNote.Taken(-1), meals)), unfolded = false)
+            Shade(notification(EveningNote.Ask(EnergyNote.Saved(1), meals)), unfolded = true)
+            Shade(notification(EveningNote.Saved(meals)), unfolded = true)
+            Shade(notification(EveningNote.Taken), unfolded = true)
+        }
+    }
+
+    @Test fun usualMeals() = shot("usual_meals", long = true) { samples, scroll ->
+        AppScaffold(Destination.More, {}) { UsualMealsScreen(samples.usualMeals(), scroll = scroll) }
+    }
+
+    @Test fun usualMealsEmpty() = full("usual_meals_empty", 640) { samples -> AppScaffold(Destination.More, {}) { UsualMealsScreen(samples.usualMeals(empty = true)) } }
+
+    @Test fun usualMealsOldServer() = full("usual_meals_old_server", 640) { samples ->
+        AppScaffold(Destination.More, {}) { UsualMealsScreen(samples.usualMeals(empty = true), possible = false) }
+    }
+
+    @Test fun usualMealItem() = shot("item_usual_meal") { samples, _ ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { UsualMealsScreen(samples.usualMeals()) } }) { CatalogSheet(samples.catalogItem(CatalogType.UsualMeals), CatalogSheetActions()) }
+    }
+
     @Test fun moreReminderBlocked() = full("more_reminder_blocked", 1700) { samples ->
         AppScaffold(Destination.More, {}) { MoreScreen(samples.moreStandalone(blocked = true), appVersion = "0.1.2", zone = Samples.ZONE) }
     }
@@ -200,8 +265,6 @@ class ScreenshotTest(private val variant: Variant) {
      * private content on the lock screen.
      */
     @Test fun reminder() = capture("reminder/${variant.name}", variant.qualifiers(640)) {
-        val context = LocalContext.current
-        fun notification(note: EnergyNote) = ReminderNotification.build(context, Samples.TODAY, Samples.TODAY, note, 60_000)
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Shade(notification(EnergyNote.Open), unfolded = false)
             Shade(notification(EnergyNote.Open), unfolded = true)
@@ -209,6 +272,9 @@ class ScreenshotTest(private val variant: Variant) {
             Shade(notification(EnergyNote.Open).publicVersion, unfolded = false)
         }
     }
+
+    @Composable
+    private fun notification(note: DayNote) = ReminderNotification.build(LocalContext.current, Samples.TODAY, Samples.TODAY, note, 60_000)
 
     @Composable
     private fun Shade(notification: Notification, unfolded: Boolean) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surface) {
@@ -227,6 +293,13 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun drinkSheetUnknown() = sheet("sheet_drink_unknown") { it.entry(EntryKind.Drink, unknown = true, problem = Problem.Timeout(true)) }
 
     @Test fun mealSheet() = sheet("sheet_meal") { it.entry(EntryKind.Meal) }
+
+    /** From here a meal of the journal becomes a usual one. */
+    @Test fun mealSheetEdit() = full("sheet_meal_edit", 900) { samples ->
+        // Without the vegetables it is no usual meal yet.
+        val state = samples.entry(EntryKind.Meal, editing = true).let { it.copy(draft = (it.draft as MealDraft).run { copy(foodIds = foodIds.dropLast(1)) }) }
+        OverlayFrame({ Today(samples) }) { EntrySheet(state, EntryActions(), zone = Samples.ZONE) }
+    }
 
     @Test fun medicationSheet() = sheet("sheet_medication") { it.entry(EntryKind.Medication) }
 

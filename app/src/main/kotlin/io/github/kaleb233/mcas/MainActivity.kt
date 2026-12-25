@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import com.mcas.core.PairingLink
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.ThemeChoice
+import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.ui.LocalClock24
 import io.github.kaleb233.mcas.ui.McasApp
@@ -34,8 +35,8 @@ class MainActivity : ComponentActivity() {
     /** A pairing link waiting to be shown; taken once, never again from the recent-apps list. */
     private val link = MutableStateFlow<PairingLink?>(null)
 
-    /** Opened from the reminder: the app goes to Today, where the energy is asked for. */
-    private val toToday = MutableStateFlow(false)
+    /** Opened from the reminder: the app goes to Today, where it asks. */
+    private val toToday = MutableStateFlow<OpenToday?>(null)
 
     @Volatile
     private var ready = false
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalClock24 provides DateFormat.is24HourFormat(this)) {
                 McasTheme(darkTheme = dark) {
-                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform, openToday = openToday, onTodayOpened = { toToday.value = false })
+                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform, openToday = openToday, onTodayOpened = { toToday.value = null })
                 }
             }
         }
@@ -94,8 +95,8 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.action == OPEN_TODAY) {
-            toToday.value = true
+        OpenToday.of(intent)?.let {
+            toToday.value = it
             return
         }
         val data = intent.dataString ?: return
@@ -142,10 +143,5 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         getSystemService(LocaleManager::class.java).applicationLocales =
             choice.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
-    }
-
-    companion object {
-        /** The reminder was tapped beside its scale. */
-        const val OPEN_TODAY = "io.github.kaleb233.mcas.OPEN_TODAY"
     }
 }

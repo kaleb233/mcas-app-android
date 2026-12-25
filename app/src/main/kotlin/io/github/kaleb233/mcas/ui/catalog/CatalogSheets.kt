@@ -37,8 +37,13 @@ import io.github.kaleb233.mcas.designsystem.theme.DomainTones
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.SYMPTOM_LABELS
+import io.github.kaleb233.mcas.ui.components.FoodsField
+import io.github.kaleb233.mcas.ui.components.MealPreparationField
+import io.github.kaleb233.mcas.ui.components.MealSizeField
 import io.github.kaleb233.mcas.ui.components.SearchSelectDialog
 import io.github.kaleb233.mcas.ui.components.SelectOption
+import io.github.kaleb233.mcas.ui.entry.EntryTime
+import io.github.kaleb233.mcas.ui.entry.TimeField
 import io.github.kaleb233.mcas.ui.foodCategoryLabel
 import io.github.kaleb233.mcas.ui.medicationKindLabel
 import io.github.kaleb233.mcas.ui.organLabel
@@ -46,6 +51,7 @@ import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
 import io.github.kaleb233.mcas.ui.toleranceLabel
+import java.time.LocalTime
 
 /** What a catalogue sheet can do; the view model provides them, previews leave them empty. */
 data class CatalogSheetActions(
@@ -54,14 +60,18 @@ data class CatalogSheetActions(
     val delete: () -> Unit = {},
     val archive: () -> Unit = {},
     val close: () -> Unit = {},
+    val createFood: (String) -> Unit = {},
 )
 
 /** The sheet of one catalogue entry: its fields, problems, and save/delete at the bottom. */
 @Composable
 fun CatalogSheet(state: CatalogItemState, actions: CatalogSheetActions, modifier: Modifier = Modifier) {
     val res = LocalResources.current
-    val title = stringResource(state.type.title) + " · " +
-        stringResource(if (state.editing) R.string.entry_edit else R.string.catalog_item_new)
+    val title = if (state.type == CatalogType.UsualMeals) {
+        stringResource(if (state.editing) R.string.usual_meal_one else R.string.usual_meals_add)
+    } else {
+        stringResource(state.type.title) + " · " + stringResource(if (state.editing) R.string.entry_edit else R.string.catalog_item_new)
+    }
     SheetSurface(
         title,
         actions.close,
@@ -90,8 +100,9 @@ fun CatalogSheet(state: CatalogItemState, actions: CatalogSheetActions, modifier
             is TagItemDraft -> TagFields(draft, state, enabled) { change -> actions.edit { if (it is TagItemDraft) change(it) else it } }
             is ContainerItemDraft -> ContainerFields(draft, state, enabled) { change -> actions.edit { if (it is ContainerItemDraft) change(it) else it } }
             is SymptomItemDraft -> SymptomFields(draft, state, enabled) { change -> actions.edit { if (it is SymptomItemDraft) change(it) else it } }
+            is UsualMealItemDraft -> UsualMealFields(draft, state, enabled, actions.createFood) { change -> actions.edit { if (it is UsualMealItemDraft) change(it) else it } }
         }
-        state.draft?.let { draft ->
+        state.draft?.takeUnless { it is UsualMealItemDraft }?.let { draft ->
             SwitchRow(stringResource(R.string.catalog_active), draft.active, { active -> actions.edit { it.withActive(active) } }, enabled = enabled)
         }
     }
@@ -130,6 +141,9 @@ private fun issueText(issues: Set<ItemIssue>, vararg wanted: ItemIssue): String?
         ItemIssue.VolumeRange -> stringResource(R.string.issue_volume, Rules.CONTAINER_VOLUME_ML.first, Rules.CONTAINER_VOLUME_ML.last)
         ItemIssue.DoseInvalid -> stringResource(R.string.issue_dose)
         ItemIssue.UnitMissing -> stringResource(R.string.issue_unit)
+        ItemIssue.TimeMissing -> stringResource(R.string.issue_time)
+        ItemIssue.FoodsMissing -> stringResource(R.string.usual_meal_foods_missing)
+        ItemIssue.FoodsTooMany -> stringResource(R.string.issue_too_many, Rules.MAX_MEAL_FOODS)
     }
 }
 
@@ -149,6 +163,28 @@ private fun <T> Choices(label: String, options: List<Pair<T, String>>, selected:
         ChipGroup {
             for ((value, text) in options) ChoiceChip(text, value == selected, { if (enabled) onPick(value) }, tone = tone(value))
         }
+    }
+}
+
+// ---- Usual meals ---------------------------------------------------------------------------
+
+@Composable
+private fun UsualMealFields(
+    draft: UsualMealItemDraft, state: CatalogItemState, enabled: Boolean, createFood: (String) -> Unit, edit: ((UsualMealItemDraft) -> UsualMealItemDraft) -> Unit,
+) {
+    NameField(draft.name, state, enabled, placeholder = stringResource(R.string.usual_meal_name_hint)) { name -> edit { it.copy(name = name) } }
+    TimeField(
+        stringResource(R.string.usual_meal_time), draft.time?.let(LocalTime::parse), enabled, { picked -> edit { it.copy(time = picked.format(EntryTime.HH_MM)) } },
+        error = issueText(state.issues, ItemIssue.TimeMissing),
+    )
+    FoodsField(
+        draft.foodIds, state.catalog?.foods.orEmpty(), !enabled, issueText(state.issues, ItemIssue.FoodsMissing, ItemIssue.FoodsTooMany),
+        onChange = { change -> edit { it.copy(foodIds = change(it.foodIds)) } }, onCreate = createFood,
+    )
+    MealSizeField(draft.size, !enabled) { size -> edit { it.copy(size = size) } }
+    MealPreparationField(draft.preparation, !enabled) { preparation -> edit { it.copy(preparation = preparation) } }
+    if (state.editing) {
+        Text(stringResource(R.string.usual_meal_change_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
