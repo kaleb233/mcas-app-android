@@ -87,6 +87,7 @@ fun EntrySheet(state: EntryUiState, actions: EntryActions, modifier: Modifier = 
         modifier,
         closeLabel = stringResource(R.string.action_close),
         actions = { SheetButtons(state, actions) },
+        attention = state.unknown.takeIf { it } ?: state.problem ?: state.loadProblem,
     ) {
         val res = LocalResources.current
         if (state.unknown) {
@@ -125,7 +126,7 @@ private fun SheetButtons(state: EntryUiState, actions: EntryActions) {
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (state.editing && !state.unknown) {
-            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete)
+            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete, onAsk = actions.delete)
         }
         Spacer(Modifier.weight(1f))
         OutlineButton(stringResource(R.string.action_cancel), actions.close)

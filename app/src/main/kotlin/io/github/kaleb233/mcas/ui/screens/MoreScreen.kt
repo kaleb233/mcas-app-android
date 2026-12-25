@@ -12,10 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -178,13 +174,11 @@ fun MoreScreen(
                         Text(pairing.deviceName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     }
                     Text(stringResource(R.string.settings_disconnect_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    var confirming by remember { mutableStateOf(false) }
                     ConfirmDeleteButton(
                         stringResource(if (data.disconnecting) R.string.settings_disconnecting else R.string.settings_disconnect),
                         stringResource(R.string.settings_disconnect_confirm),
-                        { if (confirming) actions.disconnect(false) else confirming = true },
+                        { actions.disconnect(false) },
                         icon = TablerIcons.PlugConnectedX,
-                        confirming = confirming,
                     )
                     data.disconnectProblem?.let { problem ->
                         val text = problemText(problem, LocalResources.current)

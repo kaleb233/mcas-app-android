@@ -30,6 +30,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +48,7 @@ import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Radii
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.designsystem.theme.wholeWords
 
 /** One destination of the bottom navigation. */
 data class NavItem(val label: String, val icon: ImageVector)
@@ -98,7 +100,7 @@ fun McasTopBar(
     ) {
         if (onBack != null) IconButton(onBack) { Icon(TablerIcons.ChevronLeft, backLabel) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.headlineSmall.wholeWords(), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
@@ -109,7 +111,8 @@ fun McasTopBar(
 
 /**
  * The inside of a bottom sheet: handle, title with close button, scrolling content and the actions pinned at the
- * bottom. The app shows it in a ModalBottomSheet; previews draw it with [OverlayFrame].
+ * bottom. The app shows it in a ModalBottomSheet; previews draw it with [OverlayFrame]. [attention] stands for a message
+ * at the top that has just come up, a failed save for example: the sheet goes back there, or nobody would see it.
  */
 @Composable
 fun SheetSurface(
@@ -117,9 +120,12 @@ fun SheetSurface(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     closeLabel: String? = null,
+    attention: Any? = null,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(attention) { if (attention != null) scroll.animateScrollTo(0) }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl),
@@ -130,11 +136,11 @@ fun SheetSurface(
                 Box(Modifier.width(32.dp).heightIn(min = 4.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50)))
             }
             Row(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.xxs), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleLarge.wholeWords(), modifier = Modifier.weight(1f))
                 IconButton(onClose) { Icon(TablerIcons.X, closeLabel) }
             }
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.md),
+                Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.md),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 content = content,
             )

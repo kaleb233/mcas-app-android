@@ -5,6 +5,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.kaleb233.mcas.designsystem.R
@@ -42,3 +44,9 @@ val McasTypography = Typography(
     labelMedium = style(12, 16, FontWeight.Medium),
     labelSmall = style(11, 14, FontWeight.Bold, 0.04),
 )
+
+/**
+ * For names and titles: a word is broken only if it does not fit on a line of its own (a large font on a small phone), and
+ * then with a hyphen at a syllable.
+ */
+fun TextStyle.wholeWords(): TextStyle = copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Simple)

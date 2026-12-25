@@ -37,6 +37,7 @@ import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Radii
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.designsystem.theme.wholeWords
 
 /** The card of the web app: card surface, 1 dp outline-variant border, radius 20; with [onClick] the whole card is a button. */
 @Composable
@@ -62,7 +63,7 @@ fun McasCard(
 @Composable
 fun CardTitle(text: String, modifier: Modifier = Modifier, action: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(text, style = MaterialTheme.typography.titleMedium.wholeWords(), modifier = Modifier.weight(1f))
         action()
     }
 }

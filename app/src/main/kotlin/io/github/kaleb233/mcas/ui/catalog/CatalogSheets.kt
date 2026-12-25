@@ -62,7 +62,14 @@ fun CatalogSheet(state: CatalogItemState, actions: CatalogSheetActions, modifier
     val res = LocalResources.current
     val title = stringResource(state.type.title) + " · " +
         stringResource(if (state.editing) R.string.entry_edit else R.string.catalog_item_new)
-    SheetSurface(title, actions.close, modifier, closeLabel = stringResource(R.string.action_close), actions = { Buttons(state, actions) }) {
+    SheetSurface(
+        title,
+        actions.close,
+        modifier,
+        closeLabel = stringResource(R.string.action_close),
+        attention = (state.unknown || state.inUse || state.missing).takeIf { it } ?: state.problem,
+        actions = { Buttons(state, actions) },
+    ) {
         when {
             state.unknown -> Notice(stringResource(R.string.save_unknown_title), Tone.Yellow, TablerIcons.AlertCircle, text = stringResource(R.string.save_unknown_text))
             state.inUse -> {
@@ -100,7 +107,7 @@ private fun Buttons(state: CatalogItemState, actions: CatalogSheetActions) {
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (state.editing && !state.unknown && !state.missing && !state.inUse) {
-            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete)
+            ConfirmDeleteButton(stringResource(R.string.action_delete), stringResource(R.string.action_really_delete), actions.delete, confirming = state.confirmingDelete, onAsk = actions.delete)
         }
         Spacer(Modifier.weight(1f))
         OutlineButton(stringResource(R.string.action_cancel), actions.close)
