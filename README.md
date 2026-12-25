@@ -14,12 +14,34 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 **Phase 3e – Abgleich.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
 dem Handy liegen nur Einstellungen und der Geräte-Schlüssel), ganz ohne Server mit einer eigenen Datenbank
 (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
-Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. Als Nächstes lassen sich Daten aus dem
-Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
+Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** hat
+mit der Energie begonnen, die jeden Tag nur einen Tipp kostet; als Nächstes kommt die Dauermedikation, danach lassen sich
+Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
 [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone) und
 [ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
+
+### Energie jeden Tag
+
+Ein Wert je Tag, auch wenn sonst nichts zu erfassen ist: Nur so bleiben auch die guten Tage im Bild. In jedem Modus gleich.
+
+- **Oben in „Heute“** steht die Skala −3 … +3, solange der Wert für heute fehlt, darunter „Noch offen“ für die letzten
+  drei Tage. Ein Tipp speichert. Weiter zurück fragt die App nicht, weil man sich dann kaum noch zuverlässig erinnert, und
+  auch nicht nach Tagen, bevor das Tagebuch in Gebrauch war.
+- **Erinnerung:** *Mehr → Erinnerung* einschalten und eine Uhrzeit wählen (Vorgabe 21:00). Fehlt der Wert dann noch, fragt
+  eine Benachrichtigung mit derselben Skala; ein Tipp darauf speichert, ohne die App zu öffnen, und ein zweiter Tipp
+  korrigiert einen Vertipper. Ohne Antwort kommt sie am nächsten Morgen um 9 Uhr noch einmal. Ab Android 13 fragt das Handy
+  beim Einschalten, ob die App Benachrichtigungen zeigen darf.
+- **Nie still überschrieben:** Steht für den Tag schon ein anderer Wert (etwa aus dem Web), bleibt er, und die App sagt es.
+- **Ohne Verbindung im Client-Modus** bleibt der Wert auf dem Handy und wird gespeichert, sobald der Server erreichbar ist –
+  der einzige Eintrag, der dort offline geht. Mit Abgleich geht die Antwort aus der Benachrichtigung sofort an den Server.
+- **Im Hintergrund** macht die App dafür zur Erinnerungszeit eine Abfrage beim Server (steht der Wert schon da?) und sendet
+  die Antwort. Sonst redet sie weiterhin nur mit ihm, solange sie offen ist.
+- **Sperrbildschirm:** Verbirgt das Handy dort private Inhalte, steht nur „Tageseintrag“; den Namen der App zeigt Android
+  immer. Zeigt das Handy alle Inhalte, ist auch die Skala zu sehen.
+- **Pünktlichkeit:** Android stellt die Erinnerung ohne besondere Berechtigung zu, meist in den ersten zehn Minuten, bei
+  schlafendem Handy bis zu einer Stunde und im Stromsparmodus auch später.
 
 ### Abgleich
 
@@ -123,7 +145,8 @@ Speichern, Wiederholen, Zusammenführen, Live-Ereignisse und Trennen; `:local:in
 das Web mit ihm ab, mit Abbrüchen mitten im Senden und einem wiederhergestellten Backup. `:local:test` prüft die eigene
 Datenbank mit der JVM-Ausgabe desselben SQLite: die Verträge von `core` (Speichern und Abgleich), denselben API-Vertrag
 wie gegen den Server, Lebenszyklus der Datei, Backups und Einspielen. `:app:appFlowTest` bedient die ganze App –
-einrichten, offline erfassen, Fragen klären, neu koppeln, beenden. Gegen einen laufenden Server (z. B. das Image):
+einrichten, offline erfassen, Fragen klären, neu koppeln, beenden, die Energie eintragen. Gegen einen laufenden Server
+(z. B. das Image):
 
 ```bash
 MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest :local:integrationTest
@@ -132,10 +155,11 @@ MCAS_TEST_SERVER=http://127.0.0.1:8420 ./gradlew :client:integrationTest :local:
 `python3 scripts/check_apk.py app/build/outputs/apk/preview/app-preview.apk` prüft, dass die Migrationen und SQLite
 für alle ABIs in der APK stecken (16-KB-Seiten).
 
-Auf einem echten Android laufen zwei Tests; die CI startet dafür je einen Emulator:
+Auf einem echten Android laufen zwei Tests; die CI startet dafür Emulatoren:
 
-- **Gerätetest der Daten auf dem Handy** (Android 10, die älteste unterstützte Version): Datenbank, Backups, Einspielen und
-  ein Abgleich zwischen zwei Datenbanken.
+- **Gerätetests** (Android 10, die älteste unterstützte Version, und Android 16): Datenbank, Backups, Einspielen, ein
+  Abgleich zwischen zwei Datenbanken und die Erinnerung – der Test klappt die Benachrichtigungen auf, tippt auf die Skala und
+  legt Bilder davon als Artefakt `shade-android-…` ab.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest

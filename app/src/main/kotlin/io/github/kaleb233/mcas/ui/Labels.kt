@@ -1,5 +1,6 @@
 package io.github.kaleb233.mcas.ui
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import io.github.kaleb233.mcas.R
 
@@ -84,4 +85,10 @@ fun energyLabel(level: Int): Int = when (level) {
     1 -> R.string.energy_p1
     2 -> R.string.energy_p2
     else -> R.string.energy_p3
+}
+
+/** "+1 · okay": a value of the energy scale in words, with a real minus sign. */
+fun energyText(res: Resources, level: Int): String {
+    val number = if (level > 0) "+$level" else "$level".replace('-', '−')
+    return "$number · ${res.getString(energyLabel(level))}"
 }

@@ -30,12 +30,14 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import com.mcas.core.NightTime
 import com.mcas.core.Rules
 import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.Protocol.DailyLogFields
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.data.reminder.Filled
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
 import io.github.kaleb233.mcas.designsystem.component.ChipGroup
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
@@ -48,6 +50,7 @@ import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.Notice
 import io.github.kaleb233.mcas.designsystem.component.OutlineButton
 import io.github.kaleb233.mcas.designsystem.component.QuickAddTile
+import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.SgPicker
 import io.github.kaleb233.mcas.designsystem.component.StatTile
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
@@ -63,12 +66,14 @@ import io.github.kaleb233.mcas.ui.currentLocale
 import io.github.kaleb233.mcas.ui.energyLabel
 import io.github.kaleb233.mcas.ui.entry.TimeField
 import io.github.kaleb233.mcas.ui.entry.parseDecimal
+import io.github.kaleb233.mcas.ui.formatDateShort
 import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.timeText
+import io.github.kaleb233.mcas.ui.today.EnergyDay
 import io.github.kaleb233.mcas.ui.today.TodayData
 import io.github.kaleb233.mcas.ui.today.dayStats
 import io.github.kaleb233.mcas.ui.today.timeline
@@ -94,6 +99,8 @@ data class TodayActions(
     val open: (EntryKind, String) -> Unit = { _, _ -> },
     /** Saves a check-in field; the last one is the rev of the check-in the person saw (0: none yet). */
     val checkIn: (String, JsonElement, Long) -> Unit = { _, _, _ -> },
+    /** The energy of a day the card on top asks about; null takes the value back. */
+    val fillEnergy: (LocalDate, Int?) -> Unit = { _, _ -> },
     val retry: () -> Unit = {},
     val openCard: () -> Unit = {},
     /** Standalone mode: the page with the backups. */
@@ -156,6 +163,7 @@ fun TodayScreen(
                 OutlineButton(stringResource(R.string.action_open_backups), actions.openBackups, icon = TablerIcons.Database)
             }
             data.syncNotice?.let { SyncNoticeView(it, zone, actions) }
+            if (data.energyDays.isNotEmpty()) EnergyCard(data.energyDays, data.today, actions.fillEnergy)
             QuickAddGrid(actions.add)
             val day = data.day
             if (day == null) {
@@ -234,6 +242,57 @@ private fun SyncNoticeView(notice: SyncNotice, zone: ZoneId, actions: TodayActio
     }
 }
 
+/**
+ * The energy of today and of the last days, as long as it is missing: the one value worth entering every day. A day keeps
+ * its place while the person is here, also with a value, and choosing one moves nothing under their finger.
+ */
+@Composable
+private fun EnergyCard(days: List<EnergyDay>, today: LocalDate, fill: (LocalDate, Int?) -> Unit) {
+    val (now, open) = days.partition { it.date == today }
+    McasCard {
+        CardTitle(stringResource(if (now.isEmpty()) R.string.energy_open_title else R.string.energy_today)) { now.forEach { EnergyWord(it) } }
+        for (day in now) EnergyScale(day, fill, legend = true)
+        if (now.isNotEmpty() && open.isNotEmpty()) SectionLabel(stringResource(R.string.energy_open))
+        for (day in open) {
+            val date = formatDateShort(day.date, currentLocale)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                FieldLabel(if (day.date == today.minusDays(1)) "${stringResource(R.string.label_yesterday)} · $date" else date, Modifier.weight(1f))
+                EnergyWord(day)
+            }
+            EnergyScale(day, fill, legend = day == days.first())
+        }
+    }
+}
+
+/** The chosen value in words. */
+@Composable
+private fun EnergyWord(day: EnergyDay) {
+    day.level?.let { Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** The scale of one day, what its ends mean ([legend]), and what the person should know about the value. */
+@Composable
+private fun EnergyScale(day: EnergyDay, fill: (LocalDate, Int?) -> Unit, legend: Boolean) {
+    EnergyPicker(day.level, { fill(day.date, it) })
+    if (legend) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            val style = MaterialTheme.typography.bodySmall
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(stringResource(energyLabel(Rules.ENERGY.first.toInt())), Modifier.weight(1f), style = style, color = color)
+            Text(stringResource(energyLabel(Rules.ENERGY.last.toInt())), Modifier.weight(1f), style = style, color = color, textAlign = TextAlign.End)
+        }
+    }
+    when (val filled = day.filled) {
+        null, Filled.Saved -> Unit
+        Filled.Waiting -> Notice(stringResource(R.string.energy_waiting), Tone.Yellow, TablerIcons.Clock)
+        is Filled.Taken -> Notice(stringResource(R.string.energy_taken), Tone.Blue, TablerIcons.InfoCircle)
+        is Filled.Failed -> {
+            val text = filled.problem?.let { problemText(it, LocalResources.current) }
+            Notice(text?.title ?: stringResource(R.string.reminder_failed), Tone.Red, TablerIcons.AlertCircle, text = text?.text)
+        }
+    }
+}
+
 /** All eight kinds, four per row – two with a very large font, so no label is cut off. */
 @Composable
 private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
@@ -274,10 +333,13 @@ private fun CheckInCard(data: TodayData, zone: ZoneId, checkIn: (String, JsonEle
             val text = problemText(problem, LocalResources.current)
             Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
         }
-        FieldLabel(stringResource(R.string.checkin_energy))
-        EnergyPicker(energy, { value -> save(DailyLogFields.ENERGY_LEVEL, value?.let(::JsonPrimitive) ?: JsonNull) })
-        energy?.let {
-            Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // While the energy is asked for on top, it is not here as well.
+        if (data.energyDays.none { it.date == data.date }) {
+            FieldLabel(stringResource(R.string.checkin_energy))
+            EnergyPicker(energy, { value -> save(DailyLogFields.ENERGY_LEVEL, value?.let(::JsonPrimitive) ?: JsonNull) })
+            energy?.let {
+                Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         SwitchRow(
             stringResource(R.string.checkin_symptom_free),

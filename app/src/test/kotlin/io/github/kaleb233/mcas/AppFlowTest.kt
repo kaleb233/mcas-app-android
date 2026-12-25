@@ -2,6 +2,9 @@ package io.github.kaleb233.mcas
 
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -50,6 +53,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The app itself, operated as a person would: navigation, screens and view models on the phone's real SQLite, with a
@@ -71,6 +76,10 @@ class AppFlowTest {
     private lateinit var server: InProcessServer
     private lateinit var network: InProcessServer.DeviceApi
     private lateinit var graph: AppGraph
+    private val reminders = ReminderFakes()
+
+    /** The reminder's notification was tapped beside its scale. */
+    private var openToday by mutableStateOf(false)
 
     /** The sample day goes on in real time: the app decides by itself when it syncs. */
     private val started = System.currentTimeMillis()
@@ -83,11 +92,13 @@ class AppFlowTest {
         server = testServer(folder.newFolder("server"), ::now)
         network = server.api()
         runBlocking { server.web.create(Endpoints.drinks, drink(250)) }
-        graph = syncGraph(folder.root.resolve("phone"), network, scope, MemoryPairingStore(), clock = ::now)
+        graph = syncGraph(folder.root.resolve("phone"), network, scope, MemoryPairingStore(), clock = ::now, reminders = reminders)
         compose.activityRule.scenario.onActivity { graph.runWhileVisible(it.lifecycle) }
         scope.launch { graph.session.load() }
         val platform = Platform(openCamera = { true }, deviceName = "Pixel 9", language = { LanguageChoice.System }, setLanguage = null)
-        compose.setContent { McasTheme { McasApp(graph, link = null, onLinkUsed = {}, platform = platform) } }
+        compose.setContent {
+            McasTheme { McasApp(graph, link = null, onLinkUsed = {}, platform = platform, openToday = openToday, onTodayOpened = { openToday = false }) }
+        }
     }
 
     @After
@@ -239,6 +250,40 @@ class AppFlowTest {
         waitFor("250 ml")
         tap("More")
         waitFor("IN SYNC")
+    }
+
+    @Test
+    fun `the energy of the day, on Today and from the reminder`() {
+        fun energy(api: McasApi) = runBlocking { api.get(Endpoints.day, path = mapOf("date" to today)).dailyLog?.energyLevel }
+        fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        setUpWithSync()
+        waitFor("Energy today?")
+        tap("+2")
+        waitFor("good")
+        until { energy(server.web) == 2 }
+        // A slip is put right in the same place.
+        tap("+1")
+        waitFor("okay")
+        until { energy(server.web) == 1 }
+        assertTrue(shows("Energy today?"))
+
+        tap("More")
+        tap("Ask for the energy")
+        until { reminders.alarm.at != null }
+        waitFor("21:00")
+        openToday = true
+        // On Today the value is settled: the scale is back in the check-in.
+        waitFor("250 ml")
+        until { !shows("Energy today?") }
+        assertTrue(shows("Energy"))
+        assertFalse(openToday)
+
+        // Nothing the person is typing is closed for the reminder.
+        tap("Drink")
+        waitFor("Container")
+        openToday = true
+        until { !openToday }
+        assertTrue(shows("Container"))
     }
 
     private fun waitFor(text: String, substring: Boolean) =

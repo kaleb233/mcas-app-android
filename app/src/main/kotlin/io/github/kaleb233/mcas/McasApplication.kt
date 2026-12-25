@@ -7,6 +7,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import io.github.kaleb233.mcas.data.backup.BackupWorker
+import io.github.kaleb233.mcas.data.reminder.EnergyWorker
 
 class McasApplication : Application(), Configuration.Provider {
     /** Set once at the start; tests put their own in its place. */
@@ -18,12 +19,16 @@ class McasApplication : Application(), Configuration.Provider {
         graph = AppGraph.create(this)
     }
 
-    /** WorkManager starts on demand (standalone mode's backups) and builds its workers from the graph. */
+    /** WorkManager starts on demand (daily backups, an energy value that waits for the server) and builds its workers from the graph. */
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(
             object : WorkerFactory() {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
-                    if (workerClassName == BackupWorker::class.java.name) BackupWorker(appContext, workerParameters, graph.backups::runAutomatic) else null
+                    when (workerClassName) {
+                        BackupWorker::class.java.name -> BackupWorker(appContext, workerParameters, graph.backups::runAutomatic)
+                        EnergyWorker::class.java.name -> EnergyWorker(appContext, workerParameters, graph.energy::deliver)
+                        else -> null
+                    }
             },
         ).build()
 }

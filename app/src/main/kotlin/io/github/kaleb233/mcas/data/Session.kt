@@ -102,6 +102,8 @@ class Session(
     private val clock: () -> Long = System::currentTimeMillis,
     private val phoneZone: () -> ZoneId = ZoneId::systemDefault,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Whether someone looks at the app; if not (a reminder), the server is only asked for what the reminder needs. */
+    private val visible: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Loading)
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -442,8 +444,10 @@ class Session(
         val scope = childScope()
         val link = ServerLink(pairing, connect(pairing), scope, clock, phoneZone) { problem -> _invalid.value = problem }
         return RemoteConnection(link, scope).also {
-            it.refreshCatalog()
-            link.refreshStatus()
+            if (visible()) {
+                it.refreshCatalog()
+                link.refreshStatus()
+            }
         }
     }
 

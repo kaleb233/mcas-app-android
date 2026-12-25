@@ -4,6 +4,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The daily reminder: asked for only when the person switches it on (Android 13 and later), and set again after a
+         restart of the phone. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Health data never goes into Android's cloud backup or device transfer (allowBackup up to Android 11,
          dataExtractionRules from 12 on). HTTP and certificates the person installed are allowed: home servers
@@ -38,8 +42,24 @@
             </intent-filter>
         </activity>
 
-        <!-- WorkManager starts on demand with the app's own configuration (McasApplication): only standalone mode's
-             daily backups use it. -->
+        <!-- The reminder's alarm and the taps on its scale. -->
+        <receiver
+            android:name=".data.reminder.ReminderReceiver"
+            android:exported="false" />
+        <!-- Only while the reminder is switched on (AndroidReminderAlarm). -->
+        <receiver
+            android:name=".data.reminder.ReminderRestartReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- WorkManager starts on demand with the app's own configuration (McasApplication): for the daily backups of the
+             data on this phone, and for an energy value that waits for the server. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

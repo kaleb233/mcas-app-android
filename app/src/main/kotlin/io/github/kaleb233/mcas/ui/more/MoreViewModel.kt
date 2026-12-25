@@ -8,6 +8,7 @@ import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.SessionState
@@ -38,6 +39,8 @@ data class MoreData(
     val catalog: CatalogDto? = null,
     /** Backups of the data on this phone: last one, daily or not, last failure. */
     val backup: BackupState = BackupState(),
+    /** Android does not show the app's notifications: the reminder has no effect. */
+    val reminderBlocked: Boolean = false,
 )
 
 class MoreViewModel(private val graph: AppGraph) : ViewModel() {
@@ -60,6 +63,13 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch { graph.backups.state.collect { backup -> _state.update { it.copy(backup = backup) } } }
         graph.session.connection?.server?.refreshStatus()
+    }
+
+    /** The person comes to this screen, maybe from the phone's settings. */
+    fun shown() = _state.update { it.copy(reminderBlocked = !graph.reminder.allowed) }
+
+    fun setReminder(setting: ReminderSetting) {
+        graph.appScope.launch { graph.reminder.set(setting) }
     }
 
     fun setTheme(theme: ThemeChoice) {

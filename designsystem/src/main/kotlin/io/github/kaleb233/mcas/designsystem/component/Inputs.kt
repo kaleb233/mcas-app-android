@@ -37,8 +37,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.EnergyColors
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
@@ -215,11 +217,11 @@ fun SgPicker(value: Double?, onChange: (Double?) -> Unit, modifier: Modifier = M
                 contentAlignment = Alignment.Center,
             ) {
                 val style = MaterialTheme.typography.labelSmall
-                androidx.compose.foundation.text.BasicText(
+                BasicText(
                     format(step),
                     style = style.copy(color = contrastText(color), textAlign = TextAlign.Center),
                     maxLines = 1,
-                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = style.fontSize),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = style.fontSize),
                 )
             }
         }
@@ -255,11 +257,13 @@ fun <T> SegmentedPicker(
                     .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                // With a very large font the label gets smaller instead of breaking in the middle of a word.
+                val style = MaterialTheme.typography.labelLarge
+                BasicText(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (active) colors.onFilled else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
+                    style = style.copy(color = if (active) colors.onFilled else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = style.fontSize),
                 )
             }
         }

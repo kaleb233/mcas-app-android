@@ -4,3 +4,4 @@
 # WorkManager stores the worker's class name with each job; it must stay the same across updates (our own factory
 # creates it, so WorkManager's rule for workers with the default constructor does not cover it).
 -keepnames class io.github.kaleb233.mcas.data.backup.BackupWorker
+-keepnames class io.github.kaleb233.mcas.data.reminder.EnergyWorker

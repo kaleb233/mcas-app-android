@@ -53,8 +53,8 @@ class SessionTest {
     private val api = FakeApi()
     private val store = MemoryPairingStore(TestData.PAIRING)
 
-    private fun session(scope: CoroutineScope, local: LocalStore = unusedLocalStore()) =
-        Session(store, local, scope, connect = { api }, clock = { TestData.NOW }, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    private fun session(scope: CoroutineScope, local: LocalStore = unusedLocalStore(), visible: Boolean = true) =
+        Session(store, local, scope, connect = { api }, clock = { TestData.NOW }, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined, visible = { visible })
 
     private fun drink(day: String, volume: Int = 250) = DrinkInput(
         date = day,
@@ -71,6 +71,24 @@ class SessionTest {
             it.load()
             assertNull(it.startStandalone())
         }
+
+    @Test
+    fun `started in the background, the server is left alone until someone opens the app`() = runTest {
+        val session = session(appScope(), visible = false)
+        session.load()
+        advanceUntilIdle()
+        assertEquals(emptyList(), api.calls)
+        session.connection!!.start()
+        advanceUntilIdle()
+        assertEquals(1, api.callsTo(Endpoints.catalog).size)
+        assertNotNull(session.connection!!.catalog.value)
+        // Opened again: it has what it needs.
+        session.connection!!.stop()
+        session.connection!!.start()
+        advanceUntilIdle()
+        assertEquals(1, api.callsTo(Endpoints.catalog).size)
+        session.connection!!.stop()
+    }
 
     @Test
     fun `without a database or a pairing, the setup shows`() = runTest {

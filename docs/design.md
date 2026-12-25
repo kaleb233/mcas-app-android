@@ -67,9 +67,9 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 ## Ansichten und Navigation
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
-Tagesverlauf), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
+Tagesverlauf; ganz oben die Energie, solange sie fehlt), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Kataloge,
-Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Darstellung, Gerät, Info). Den
+Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
 **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen
 geschieht in Blättern über „Heute“. Die erste Einrichtung erklärt, was die App ist (kein Medizinprodukt, 112), und fragt
 den Modus ab.
@@ -190,6 +190,26 @@ dem Server weitergeht. Ändert sich ein Wert, während man gerade entscheidet, g
 bittet, noch einmal hinzusehen. „Heute“ meldet auch einen anderen Datenstand und einen zu alten Server, nicht nur Fragen,
 Wartendes und die Kopplung – der Abgleich steht dann genauso still.
 
+**Mit 3f-1** kam die **Energie jeden Tag** dazu (Freigabe mit dem PR) – der eine Wert, der an jedem Tag da sein soll:
+
+- **Heute** beginnt mit der Karte „Energie heute?“, solange der Wert fehlt; die Skala steht dann dort und nicht noch einmal
+  im Check-in. Unter „Noch offen“ folgen Tage der letzten drei ohne Wert, je mit eigener Skala. Das Wort zum gewählten Wert
+  („okay“) erscheint rechts neben der Überschrift, die Legende (sehr schlecht … sehr gut) nur einmal – ein Tipp verschiebt
+  nichts. Ein beantworteter Tag bleibt stehen, bis man wieder in „Heute“ kommt, damit sich ein Vertipper sofort ändern lässt.
+  Nachts bis 5 Uhr fragt die Karte nur nach dem Tag davor („Energie noch offen“).
+- **Hinweise je Tag:** gelb „Wird gespeichert, sobald der Server erreichbar ist“, blau „War schon eingetragen“, rot der
+  Grund, wenn es nicht ging – immer mit Icon und Text.
+- **Mehr → Erinnerung:** Schalter „Nach der Energie fragen“, Uhrzeit und ein Satz, was wann kommt. Zeigt das Handy keine
+  Benachrichtigungen der App, sagt das ein gelber Hinweis mit „Einstellungen öffnen“.
+- **Benachrichtigung** (`reminder` in den Kontaktbögen, in Androids eigenem Rahmen): zugeklappt Frage und Skala in 48 dp,
+  aufgeklappt fingergroße Felder mit Legende, oben Tag und Zeit. Nach dem Tipp „Gespeichert: +1 · okay“ mit umrandetem
+  Feld, nach 30 Sekunden verschwindet sie. Felder statt Kreise, weil in der Breite je Wert nur 33 dp bleiben. Farben wie in
+  der App, hell und dunkel. Auf dem Sperrbildschirm, wenn das Handy dort private Inhalte verbirgt, nur „Tageseintrag“.
+
+**Abweichungen vom Plan (3f-1):** Auch die Karte in „Heute“ nimmt die Energie ohne Verbindung an, nicht nur die
+Benachrichtigung. Bleibt die App über Nacht offen, springt „Heute“ beim nächsten Öffnen auf den neuen Tag (vorher blieb sie
+auf dem alten stehen und nannte ihn weiter „Heute“).
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -210,7 +230,8 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`) und sein Notfallausweis
   (`emergency_card_standalone_full`) sowie die selteneren Zustände des Abgleichs (`sync_…_full`, `settle_…_full`,
-  `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`),
+  `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`) und der Energie-Karte (`today_energy_…_full`),
+- die Benachrichtigung der Erinnerung in der Vorlage, die Android selbst um sie legt (`reminder`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
 Referenzbilder: `app/src/test/screenshots/<ansicht>/<variante>.png`. Die CI vergleicht sie (`verifyRoborazziDebug`)
