@@ -20,9 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import com.mcas.core.NightTime
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.ThemeChoice
+import io.github.kaleb233.mcas.data.reminder.ReminderTimes
 import io.github.kaleb233.mcas.designsystem.component.ConfirmDeleteButton
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
 import io.github.kaleb233.mcas.designsystem.component.McasCard
@@ -34,13 +37,16 @@ import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.SubtleButton
+import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.catalog.CatalogType
+import io.github.kaleb233.mcas.ui.entry.TimeField
 import io.github.kaleb233.mcas.ui.more.MoreData
 import io.github.kaleb233.mcas.ui.problemText
+import io.github.kaleb233.mcas.ui.timeText
 import java.time.ZoneId
 
 /** Languages the app offers itself (Android 13 and later; before that the phone's language applies). */
@@ -62,6 +68,8 @@ data class MoreActions(
     val startSync: () -> Unit = {},
     val openSync: () -> Unit = {},
     val openSettle: () -> Unit = {},
+    val setReminder: (ReminderSetting) -> Unit = {},
+    val openNotificationSettings: () -> Unit = {},
 )
 
 /** Emergency card, catalogues, connection, appearance, this device and about. */
@@ -136,6 +144,7 @@ fun MoreScreen(
                     )
                 }
             }
+            if (pairing != null || data.standalone || data.sync != null) ReminderCard(data.settings.reminder, data.reminderBlocked, actions)
             McasCard {
                 SectionLabel(stringResource(R.string.settings_appearance))
                 FieldLabel(stringResource(R.string.settings_color_scheme))
@@ -190,6 +199,30 @@ fun MoreScreen(
                 Text(stringResource(R.string.setup_disclaimer_title), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 NavRow(stringResource(R.string.settings_licenses), TablerIcons.FileText, Tone.Gray, actions.openLicenses)
             }
+        }
+    }
+}
+
+/** The daily question for the energy: whether and when it comes, and why it does not if the phone keeps it back. */
+@Composable
+private fun ReminderCard(reminder: ReminderSetting, blocked: Boolean, actions: MoreActions) {
+    McasCard {
+        SectionLabel(stringResource(R.string.reminder_title))
+        SwitchRow(
+            stringResource(R.string.reminder_switch), reminder.on, { actions.setReminder(reminder.copy(on = it)) },
+            description = stringResource(R.string.reminder_text),
+        )
+        if (reminder.on) {
+            if (blocked) {
+                Notice(stringResource(R.string.reminder_blocked_title), Tone.Yellow, TablerIcons.AlertTriangle, text = stringResource(R.string.reminder_blocked_text))
+                OutlineButton(stringResource(R.string.action_open_settings), actions.openNotificationSettings, icon = TablerIcons.Settings)
+            }
+            TimeField(stringResource(R.string.entry_time), reminder.time, enabled = true, onPick = { actions.setReminder(reminder.copy(time = it)) })
+            val hints = listOfNotNull(
+                stringResource(R.string.reminder_morning).takeIf { NightTime.isNextDay(reminder.time) },
+                stringResource(R.string.reminder_again, timeText(ReminderTimes.AGAIN_AT)).takeIf { ReminderTimes.asksAgain(reminder.time) },
+            )
+            Text(hints.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

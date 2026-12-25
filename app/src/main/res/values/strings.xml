@@ -771,4 +771,27 @@
         <item quantity="other">%1$d changes are not on the server yet and will be missing then.</item>
     </plurals>
     <string name="sync_online_only_action">Delete from this phone</string>
+    <!-- The energy of every day: card on top of Today, the reminder as a notification and under More. -->
+    <string name="label_yesterday">Yesterday</string>
+    <string name="energy_today">Energy today?</string>
+    <string name="energy_yesterday">Energy yesterday?</string>
+    <string name="energy_open">Still open</string>
+    <string name="energy_open_title">Energy still open</string>
+    <string name="energy_waiting">Will be saved as soon as the server can be reached.</string>
+    <string name="energy_taken">There was a value already, for example from the web app. Tap another one to change it.</string>
+    <string name="reminder_channel">Reminder for the energy</string>
+    <string name="reminder_private">Daily entry</string>
+    <string name="reminder_sending">Saving %1$s …</string>
+    <string name="reminder_saved">Saved: %1$s</string>
+    <string name="reminder_taken">Already entered: %1$s</string>
+    <string name="reminder_waiting">Will be sent later: %1$s</string>
+    <string name="reminder_failed">Not saved – please open the app</string>
+    <string name="reminder_title">Reminder</string>
+    <string name="reminder_switch">Ask for the energy</string>
+    <string name="reminder_text">Only if the day has no value yet. You can answer right in the notification.</string>
+    <string name="reminder_again">Without an answer, the app asks once more the next morning at %1$s.</string>
+    <string name="reminder_morning">At this time the app asks about the day before.</string>
+    <string name="reminder_blocked_title">Notifications are switched off</string>
+    <string name="reminder_blocked_text">Without them the app cannot remind you. Allow them in your phone’s settings.</string>
+    <string name="action_open_settings">Open settings</string>
 </resources>

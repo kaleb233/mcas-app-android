@@ -25,7 +25,8 @@ interface BackupScheduler {
 
 /**
  * The daily backup as a periodic WorkManager job: only with enough battery and storage. WorkManager starts on demand
- * (the manifest removes its start-up initializer), so client mode and the screenshot tests never start it.
+ * (the manifest removes its start-up initializer), so the screenshot tests never start it, nor does client mode without
+ * an energy value that waits.
  */
 class WorkManagerScheduler(private val context: Context) : BackupScheduler {
     private val work: WorkManager get() = WorkManager.getInstance(context)

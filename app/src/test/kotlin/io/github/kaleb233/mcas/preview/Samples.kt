@@ -12,6 +12,7 @@ import com.mcas.core.api.DayTagDto
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.EpisodeDto
 import com.mcas.core.api.EpisodeSummaryDto
+import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.FoodDto
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.MealDto
@@ -42,10 +43,12 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.ServerAddress
 import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.AppSettings
+import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.backup.BackupFailure
 import io.github.kaleb233.mcas.data.backup.BackupState
+import io.github.kaleb233.mcas.data.reminder.Filled
 import io.github.kaleb233.mcas.local.BackupSummary
 import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.Refusal
@@ -91,6 +94,7 @@ import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.sync.SyncPageState
 import io.github.kaleb233.mcas.ui.today.BackupDue
+import io.github.kaleb233.mcas.ui.today.EnergyDay
 import io.github.kaleb233.mcas.ui.today.TodayData
 import java.time.LocalDate
 import java.time.LocalTime
@@ -196,7 +200,7 @@ class Samples(private val res: Resources) {
         )
     }
 
-    /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). */
+    /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). [energy]: the card on top. */
     fun today(
         offline: Boolean = false,
         empty: Boolean = false,
@@ -205,10 +209,11 @@ class Samples(private val res: Resources) {
         backupDue: Boolean = false,
         lastBackup: Long? = null,
         sync: Sync? = null,
+        energy: Energy? = null,
     ): TodayData = TodayData(
         date = TODAY,
         today = TODAY,
-        day = if (loading) null else day(empty),
+        day = if (loading) null else day(empty).let { if (energy == null) it else it.copy(dailyLog = it.dailyLog?.copy(energyLevel = null)) },
         catalog = catalog(),
         loading = loading,
         problem = problem,
@@ -216,6 +221,17 @@ class Samples(private val res: Resources) {
         live = if (offline) LiveState.Waiting(Problem.Unreachable, 5_000) else LiveState.Live,
         backupDue = if (backupDue) BackupDue(lastBackup) else null,
         syncNotice = sync?.let { SyncNotice.of(sync(it), now) },
+        energyDays = when (energy) {
+            null -> emptyList()
+            Energy.Asked -> listOf(EnergyDay(TODAY), EnergyDay(TODAY.minusDays(1)))
+            Energy.Night -> listOf(EnergyDay(TODAY.minusDays(1)))
+            Energy.Answered -> listOf(
+                EnergyDay(TODAY, 1),
+                EnergyDay(TODAY.minusDays(1), 2, filled = Filled.Waiting),
+                EnergyDay(TODAY.minusDays(2), -1, filled = Filled.Taken(-1)),
+                EnergyDay(TODAY.minusDays(3), filled = Filled.Failed(Problem.Server(401, ErrorCodes.DEVICE_REVOKED))),
+            )
+        },
     )
 
     /** The moment the pictures are taken. */
@@ -482,7 +498,8 @@ class Samples(private val res: Resources) {
     /** What a checked backup holds (the summary before restoring). */
     val backupSummary: BackupSummary get() = BackupSummary(entries = 1_284, newestDay = TODAY.minusDays(1).toString(), lastChange = at("21:40", TODAY.minusDays(1)))
 
-    fun moreStandalone(backup: Backup = Backup.Daily): MoreData = MoreData(standalone = true, settings = AppSettings(), catalog = catalog(), backup = backup(backup))
+    fun moreStandalone(backup: Backup = Backup.Daily, reminder: ReminderSetting = ReminderSetting(on = true), blocked: Boolean = false): MoreData =
+        MoreData(standalone = true, settings = AppSettings(reminder = reminder), catalog = catalog(), backup = backup(backup), reminderBlocked = blocked)
 
     fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false, synced: Boolean = false): DataPageState =
         DataPageState(backup(backup), synced, hasPrevious = restored || synced, restore = restore, restored = restored)
@@ -581,6 +598,9 @@ class Samples(private val res: Resources) {
     enum class Sync { Ok, Waiting, Questions, Replaced, Unpaired }
 
     enum class Backup { None, Daily, Failing }
+
+    /** What the card on top of Today asks: today and yesterday, at night only yesterday; or what became of the answers. */
+    enum class Energy { Asked, Night, Answered }
 
     companion object {
         /** The fixed "today" of all samples (same day as the server's test data). */

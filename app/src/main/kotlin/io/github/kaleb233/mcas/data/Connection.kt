@@ -74,6 +74,11 @@ sealed class Connection(protected val scope: CoroutineScope) {
         }
     }
 
+    /** Loads the catalogue unless it is there or on its way. */
+    protected fun ensureCatalog() {
+        if (_catalog.value == null && catalogJob?.isActive != true) refreshCatalog()
+    }
+
     /** Puts a catalogue row the app has just created into the cached catalogue at once. */
     fun updateCatalog(change: (CatalogDto) -> CatalogDto) {
         _catalog.value?.let { _catalog.value = change(it) }
@@ -92,7 +97,8 @@ sealed class Connection(protected val scope: CoroutineScope) {
         scope.cancel()
     }
 
-    protected fun changed(update: Update) {
+    /** Something was written that the visible screens did not write themselves. */
+    fun changed(update: Update) {
         _updates.tryEmit(update)
     }
 
@@ -135,7 +141,11 @@ class RemoteConnection(override val server: ServerLink, scope: CoroutineScope) :
         }
     }
 
-    override fun start() = server.live.start()
+    override fun start() {
+        // Not there yet if Android started the app for a reminder. The status comes with the first live event.
+        ensureCatalog()
+        server.live.start()
+    }
 
     override fun stop() = server.live.stop()
 

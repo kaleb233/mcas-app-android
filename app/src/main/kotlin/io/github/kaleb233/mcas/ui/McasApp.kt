@@ -1,6 +1,8 @@
 package io.github.kaleb233.mcas.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -214,21 +216,31 @@ class Platform(
     val setLanguage: ((LanguageChoice) -> Unit)?,
     /** Opens the phone app with a number (emergency card); never calls by itself. */
     val dial: (String) -> Unit = {},
+    val openNotificationSettings: () -> Unit = {},
 )
 
 /**
  * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the pages for data
- * that is being loaded onto this phone or cannot be opened.
+ * that is being loaded onto this phone or cannot be opened. [openToday]: the reminder was tapped.
  */
 @Composable
-fun McasApp(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform) {
+fun McasApp(
+    graph: AppGraph,
+    link: PairingLink?,
+    onLinkUsed: () -> Unit,
+    platform: Platform,
+    openToday: Boolean = false,
+    onTodayOpened: () -> Unit = {},
+) {
     val session by graph.session.state.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         when (session) {
             SessionState.Loading -> Unit
             SessionState.NotSetUp -> SetupFlow(graph, link, onLinkUsed, platform)
             // Another mode starts at Today again: its pages are not those of the one before.
-            is SessionState.Ready -> key(modeOf((session as SessionState.Ready).connection)) { MainFlow(graph, link, onLinkUsed, platform) }
+            is SessionState.Ready -> key(modeOf((session as SessionState.Ready).connection)) {
+                MainFlow(graph, link, onLinkUsed, platform, openToday, onTodayOpened)
+            }
             is SessionState.Fetching -> LoadFlow(graph, (session as SessionState.Fetching).fetch, onLinkUsed)
             is SessionState.Unavailable -> UnavailableFlow(graph, session as SessionState.Unavailable, onLinkUsed)
         }
@@ -336,7 +348,7 @@ private fun LoadFlow(graph: AppGraph, fetch: Fetch, onLinkUsed: () -> Unit) {
 }
 
 @Composable
-private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform) {
+private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform, openToday: Boolean, onTodayOpened: () -> Unit) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val res = LocalResources.current
@@ -368,6 +380,15 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             }
         }
     }
+    var toToday by remember { mutableStateOf(false) }
+    LaunchedEffect(openToday) {
+        if (!openToday) return@LaunchedEffect
+        onTodayOpened()
+        // Not away from something the person is typing.
+        if (nav.currentDestination?.let(::isForm) == true) return@LaunchedEffect
+        toToday = true
+        if (nav.currentDestination?.hasRoute<TodayRoute>() != true) navigateTo(nav, Destination.Today)
+    }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
     var tab by rememberSaveable { mutableStateOf(Destination.Today) }
     val back by nav.currentBackStackEntryAsState()
@@ -393,6 +414,14 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                     composable<TodayRoute> {
                         val vm: TodayViewModel = viewModel { TodayViewModel(graph, createSavedStateHandle()) }
                         val data by vm.state.collectAsStateWithLifecycle()
+                        LifecycleStartEffect(Unit) {
+                            vm.shown()
+                            onStopOrDispose {}
+                        }
+                        LaunchedEffect(toToday) {
+                            if (toToday) vm.setDate(graph.today())
+                            toToday = false
+                        }
                         TodayScreen(
                             data,
                             zone = graph.zone(),
@@ -403,6 +432,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 add = { kind -> nav.navigate(EntryRoute(kind.name, data.date.toString())) },
                                 open = { kind, id -> nav.navigate(EntryRoute(kind.name, data.date.toString(), id)) },
                                 checkIn = vm::setCheckIn,
+                                fillEnergy = vm::fillEnergy,
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openBackups = { nav.navigate(DataRoute) },
@@ -471,6 +501,11 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                     composable<MoreRoute> {
                         val vm: MoreViewModel = viewModel { MoreViewModel(graph) }
                         val data by vm.state.collectAsStateWithLifecycle()
+                        LifecycleStartEffect(Unit) {
+                            vm.shown()
+                            onStopOrDispose {}
+                        }
+                        val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.shown() }
                         MoreScreen(
                             data,
                             appVersion = graph.appVersion,
@@ -489,6 +524,15 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 startSync = { nav.navigate(SyncStartRoute) },
                                 openSync = { nav.navigate(SyncRoute) },
                                 openSettle = { nav.navigate(SettleRoute) },
+                                setReminder = { reminder ->
+                                    // Asked when it is needed and not before; without the permission the page says so.
+                                    val switchedOn = reminder.on && !data.settings.reminder.on
+                                    if (switchedOn && data.reminderBlocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                    vm.setReminder(reminder)
+                                },
+                                openNotificationSettings = platform.openNotificationSettings,
                             ),
                         )
                     }
@@ -740,6 +784,10 @@ private fun tabOf(destination: NavDestination): Destination? = when {
     destination.hasRoute<MoreRoute>() -> Destination.More
     else -> null
 }
+
+/** Sheets and pages with fields that would be lost with them. */
+private fun isForm(destination: NavDestination): Boolean =
+    destination.hasRoute<EntryRoute>() || destination.hasRoute<CatalogItemRoute>() || destination.hasRoute<ProfileRoute>()
 
 /** The sheet over a dimmed screen, above the keyboard; a tap outside does not close it (typed data would be lost). */
 @Composable

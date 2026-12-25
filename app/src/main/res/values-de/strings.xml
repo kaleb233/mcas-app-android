@@ -771,4 +771,27 @@
         <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server und fehlen dann.</item>
     </plurals>
     <string name="sync_online_only_action">Vom Handy löschen</string>
+    <!-- Energie jeden Tag: Karte oben in Heute, Erinnerung als Benachrichtigung und unter Mehr. -->
+    <string name="label_yesterday">Gestern</string>
+    <string name="energy_today">Energie heute?</string>
+    <string name="energy_yesterday">Energie gestern?</string>
+    <string name="energy_open">Noch offen</string>
+    <string name="energy_open_title">Energie noch offen</string>
+    <string name="energy_waiting">Wird gespeichert, sobald der Server erreichbar ist.</string>
+    <string name="energy_taken">War schon eingetragen, zum Beispiel im Web. Zum Ändern einen anderen Wert antippen.</string>
+    <string name="reminder_channel">Erinnerung an die Energie</string>
+    <string name="reminder_private">Tageseintrag</string>
+    <string name="reminder_sending">%1$s wird gespeichert …</string>
+    <string name="reminder_saved">Gespeichert: %1$s</string>
+    <string name="reminder_taken">Schon eingetragen: %1$s</string>
+    <string name="reminder_waiting">Wird später gesendet: %1$s</string>
+    <string name="reminder_failed">Nicht gespeichert – bitte App öffnen</string>
+    <string name="reminder_title">Erinnerung</string>
+    <string name="reminder_switch">Nach der Energie fragen</string>
+    <string name="reminder_text">Nur, wenn für den Tag noch kein Wert da ist. Antworten kannst du direkt in der Benachrichtigung.</string>
+    <string name="reminder_again">Ohne Antwort fragt die App am nächsten Morgen um %1$s noch einmal.</string>
+    <string name="reminder_morning">Um diese Zeit fragt die App nach dem Tag davor.</string>
+    <string name="reminder_blocked_title">Benachrichtigungen sind ausgeschaltet</string>
+    <string name="reminder_blocked_text">Ohne sie kann die App nicht erinnern. Erlaube sie in den Einstellungen deines Handys.</string>
+    <string name="action_open_settings">Einstellungen öffnen</string>
 </resources>

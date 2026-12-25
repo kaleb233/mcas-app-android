@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.mcas.core.Ids
 import com.mcas.core.api.CatalogDto
+import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.InfoDto
@@ -20,6 +21,7 @@ import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.PairingStore
 import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SettingsStore
@@ -66,6 +68,7 @@ class FakeApi : McasApi {
     init {
         on(Endpoints.catalog) { CATALOG }
         on(Endpoints.info) { INFO }
+        on(Endpoints.days) { emptyList<DaySummaryDto>() }
     }
 
     fun on(endpoint: Endpoint<*, *>, answer: (Call) -> Any?) {
@@ -113,6 +116,10 @@ class FakeSettings : SettingsStore {
 
     override suspend fun setVitalPosition(position: String) {
         state.value = state.value.copy(vitalPosition = position)
+    }
+
+    override suspend fun setReminder(reminder: ReminderSetting) {
+        state.value = state.value.copy(reminder = reminder)
     }
 }
 
@@ -172,14 +179,18 @@ fun testGraph(
     documents: Documents = FileDocuments(),
     scheduler: BackupScheduler = FakeScheduler(),
     settings: SettingsStore = FakeSettings(),
+    reminders: ReminderFakes = ReminderFakes(),
 ): AppGraph {
     val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    val energy = reminders.energy(session, clock)
     return AppGraph(
         settings = settings,
         session = session,
         connectivity = FakeConnectivity(),
         pairing = Pairing { _, _ -> api },
         backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        energy = energy,
+        reminder = reminders.reminder(session, energy, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -198,6 +209,7 @@ fun standaloneGraph(
     backupStore: BackupStore = MemoryBackupStore(),
     documents: Documents = FileDocuments(),
     scheduler: BackupScheduler = FakeScheduler(),
+    reminders: ReminderFakes = ReminderFakes(),
 ): AppGraph {
     val session = Session(
         MemoryPairingStore(),
@@ -208,12 +220,16 @@ fun standaloneGraph(
         phoneZone = { TestData.ZONE },
         io = Dispatchers.Unconfined,
     )
+    val settings = FakeSettings()
+    val energy = reminders.energy(session, clock)
     return AppGraph(
-        settings = FakeSettings(),
+        settings = settings,
         session = session,
         connectivity = FakeConnectivity(online = false),
         pairing = Pairing { _, _ -> error("standalone mode has no server") },
         backups = BackupService(session, backupStore, documents, scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        energy = energy,
+        reminder = reminders.reminder(session, energy, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -237,14 +253,19 @@ fun syncGraph(
     backupStore: BackupStore = MemoryBackupStore(),
     scheduler: BackupScheduler = FakeScheduler(),
     online: Boolean = true,
+    reminders: ReminderFakes = ReminderFakes(),
 ): AppGraph {
     val session = Session(store, LocalStore(dir, testDriver, clock), scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
+    val settings = FakeSettings()
+    val energy = reminders.energy(session, clock)
     return AppGraph(
-        settings = FakeSettings(),
+        settings = settings,
         session = session,
         connectivity = FakeConnectivity(online),
         pairing = Pairing { _, _ -> api },
         backups = BackupService(session, backupStore, FileDocuments(), scheduler, clock, { TestData.ZONE }, Dispatchers.Unconfined),
+        energy = energy,
+        reminder = reminders.reminder(session, energy, settings, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },

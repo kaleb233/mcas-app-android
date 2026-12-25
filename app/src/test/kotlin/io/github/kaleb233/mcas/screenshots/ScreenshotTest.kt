@@ -1,15 +1,33 @@
 package io.github.kaleb233.mcas.screenshots
 
+import android.app.Notification
+import android.view.ContextThemeWrapper
+import android.widget.FrameLayout
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mcas.core.sync.SyncSide
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.data.reminder.EnergyNote
+import io.github.kaleb233.mcas.data.reminder.ReminderNotification
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogColors
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogControls
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogFeedback
@@ -139,6 +157,50 @@ class ScreenshotTest(private val variant: Variant) {
         AppScaffold(Destination.Today, {}) {
             TodayScreen(samples.today(problem = Problem.HostNotFound, loading = true), scroll = scroll, zone = Samples.ZONE)
         }
+    }
+
+    // ---- The energy of every day ----------------------------------------------------------------
+
+    @Test fun todayEnergy() = shot("today_energy") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Asked), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    /** Without the scale in the check-in below. */
+    @Test fun todayEnergyAnswered() = full("today_energy_answered", 1500) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Answered), zone = Samples.ZONE) }
+    }
+
+    @Test fun todayEnergyNight() = full("today_energy_night", 640) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(energy = Samples.Energy.Night), zone = Samples.ZONE) }
+    }
+
+    @Test fun moreReminderBlocked() = full("more_reminder_blocked", 1700) { samples ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreStandalone(blocked = true), appVersion = "0.1.2", zone = Samples.ZONE) }
+    }
+
+    /**
+     * The reminder in the frame Android itself draws around it: folded up, unfolded, answered, and where the phone hides
+     * private content on the lock screen.
+     */
+    @Test fun reminder() = capture("reminder/${variant.name}", variant.qualifiers(640)) {
+        val context = LocalContext.current
+        fun notification(note: EnergyNote) = ReminderNotification.build(context, Samples.TODAY, Samples.TODAY, note, 60_000)
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Shade(notification(EnergyNote.Open), unfolded = false)
+            Shade(notification(EnergyNote.Open), unfolded = true)
+            Shade(notification(EnergyNote.Saved(1)), unfolded = true)
+            Shade(notification(EnergyNote.Open).publicVersion, unfolded = false)
+        }
+    }
+
+    @Composable
+    private fun Shade(notification: Notification, unfolded: Boolean) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surface) {
+        AndroidView({ context ->
+            val system = ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_DayNight)
+            val builder = Notification.Builder.recoverBuilder(system, notification)
+            val views = if (unfolded) builder.createBigContentView() else builder.createContentView()
+            FrameLayout(system).apply { addView(views.apply(system, this)) }
+        })
     }
 
     @Test fun drinkSheet() = sheet("sheet_drink") { it.entry(EntryKind.Drink) }

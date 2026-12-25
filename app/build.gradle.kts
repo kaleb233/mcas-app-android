@@ -34,7 +34,7 @@ android {
         versionName = "0.1.$buildNumber"
         // Standalone mode's SQLite comes with the app (about 1.2 MB per ABI): phones, older phones and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        // Only the device tests of the phone's own database run on Android (CI emulator); everything else on the JVM.
+        // Only the device tests (the phone's own database, the sync, the reminder) run on Android; everything else on the JVM.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -191,6 +191,7 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.kotlin.test.junit)
     // Core's contract of the sync and a server in the same process, both on the phone's SQLite.
     androidTestImplementation(testFixtures(libs.mcas.core))

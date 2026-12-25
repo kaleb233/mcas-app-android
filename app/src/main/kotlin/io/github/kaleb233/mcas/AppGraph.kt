@@ -26,6 +26,12 @@ import io.github.kaleb233.mcas.data.backup.AndroidDocuments
 import io.github.kaleb233.mcas.data.backup.BackupService
 import io.github.kaleb233.mcas.data.backup.DataStoreBackupStore
 import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
+import io.github.kaleb233.mcas.data.reminder.AndroidReminderAlarm
+import io.github.kaleb233.mcas.data.reminder.AndroidReminderNotifier
+import io.github.kaleb233.mcas.data.reminder.DailyEnergy
+import io.github.kaleb233.mcas.data.reminder.DataStoreReminderStore
+import io.github.kaleb233.mcas.data.reminder.Reminder
+import io.github.kaleb233.mcas.data.reminder.WorkManagerEnergyRetry
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +77,9 @@ class AppGraph(
     val pairing: Pairing,
     /** Standalone mode's backups (by hand, daily, restore). */
     val backups: BackupService,
+    /** The value every day should have, and the notification that asks for it. */
+    val energy: DailyEnergy,
+    val reminder: Reminder,
     /** Saves continue here when their sheet is closed (ADR 0018: a save is never cut off by navigation). */
     val appScope: CoroutineScope,
     val clock: () -> Long = System::currentTimeMillis,
@@ -118,11 +127,15 @@ class AppGraph(
     /** The sync, if the phone keeps its data in step with a server. */
     val sync: Sync? get() = (session.connection as? LocalConnection)?.sync
 
-    /** Live updates and the sync only while the app is visible: no connection in the background (battery, privacy). */
+    /**
+     * Live updates and the sync only while the app is visible: no connection in the background (battery, privacy). The
+     * one exception is the reminder: it looks once whether the day has a value, and sends the answer.
+     */
     internal fun runWhileVisible(lifecycle: Lifecycle) {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 session.connection?.start()
+                appScope.launch { energy.deliver() }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -136,6 +149,22 @@ class AppGraph(
         }
     }
 
+    /** An energy value that waits is saved as soon as there is data to save it in, and forgotten when there is none any more. */
+    internal fun followMode() {
+        appScope.launch {
+            session.state.collect { state ->
+                when (state) {
+                    is SessionState.Ready -> energy.deliver()
+                    SessionState.NotSetUp -> {
+                        energy.forget()
+                        reminder.forget()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     companion object {
         fun create(context: Context): AppGraph {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -145,14 +174,21 @@ class AppGraph(
                 local = LocalStore(File(context.noBackupFilesDir, "standalone"), BundledSQLiteDriver()),
                 appScope = scope,
                 connect = { pairing -> RemoteApi(pairing.address, pairing.token, pairing.trust) },
+                visible = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
             )
             val connectivity = AndroidConnectivity(context) { session.connection?.retry() }
             val backups = BackupService(session, DataStoreBackupStore(context), AndroidDocuments(context), WorkManagerScheduler(context))
-            val graph = AppGraph(DataStoreSettings(context), session, connectivity, Pairing(), backups, scope)
+            val settings = DataStoreSettings(context)
+            val reminders = DataStoreReminderStore(context)
+            val energy = DailyEnergy(session, reminders, WorkManagerEnergyRetry(context))
+            val reminder = Reminder(session, energy, settings, reminders, AndroidReminderAlarm(context), AndroidReminderNotifier(context))
+            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, reminder, scope)
             scope.launch {
                 session.load()
                 backups.ensureScheduled()
+                reminder.start()
             }
+            graph.followMode()
             graph.runWhileVisible(ProcessLifecycleOwner.get().lifecycle)
             return graph
         }

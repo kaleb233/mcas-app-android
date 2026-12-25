@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import android.provider.MediaStore
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewTreeObserver
@@ -32,6 +33,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
     /** A pairing link waiting to be shown; taken once, never again from the recent-apps list. */
     private val link = MutableStateFlow<PairingLink?>(null)
+
+    /** Opened from the reminder: the app goes to Today, where the energy is asked for. */
+    private val toToday = MutableStateFlow(false)
 
     @Volatile
     private var ready = false
@@ -60,11 +64,13 @@ class MainActivity : ComponentActivity() {
             language = ::currentLanguage,
             setLanguage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::setLanguage else null,
             dial = ::dial,
+            openNotificationSettings = ::openNotificationSettings,
         )
         setContent {
             val settings by graph.settings.settings.collectAsState(initial = null)
             val session by graph.session.state.collectAsState()
             val pending by link.collectAsState()
+            val openToday by toToday.collectAsState()
             // Read here, not in the effect: only what the composition itself reads runs it again when it changes.
             val loaded = settings != null && session != SessionState.Loading
             SideEffect { ready = loaded }
@@ -75,7 +81,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalClock24 provides DateFormat.is24HourFormat(this)) {
                 McasTheme(darkTheme = dark) {
-                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform)
+                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform, openToday = openToday, onTodayOpened = { toToday.value = false })
                 }
             }
         }
@@ -88,6 +94,10 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.action == OPEN_TODAY) {
+            toToday.value = true
+            return
+        }
         val data = intent.dataString ?: return
         PairingLink.parse(data)?.let { link.value = it }
         // Consumed: a recreated activity must not show the link again.
@@ -112,6 +122,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The system's page with the notifications of this app. */
+    private fun openNotificationSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (e: ActivityNotFoundException) {
+            // Every phone has this page; without it, the person finds the switch in the settings themselves.
+        }
+    }
+
     private fun currentLanguage(): LanguageChoice {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return LanguageChoice.System
         val locales = getSystemService(LocaleManager::class.java).applicationLocales
@@ -123,5 +142,10 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         getSystemService(LocaleManager::class.java).applicationLocales =
             choice.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
+    }
+
+    companion object {
+        /** The reminder was tapped beside its scale. */
+        const val OPEN_TODAY = "io.github.kaleb233.mcas.OPEN_TODAY"
     }
 }

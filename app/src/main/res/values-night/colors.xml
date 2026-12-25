@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#141817</color>
+
+    <color name="energy_m3">#FF8A80</color>
+    <color name="energy_m2">#FFAB91</color>
+    <color name="energy_m1">#FFE082</color>
+    <color name="energy_0">#BDBDBD</color>
+    <color name="energy_p1">#C5E1A5</color>
+    <color name="energy_p2">#A5D6A7</color>
+    <color name="energy_p3">#81C784</color>
+    <color name="on_energy">#CC000000</color>
+    <color name="on_energy_strong">#CC000000</color>
+    <color name="energy_mark">#DEE4E1</color>
 </resources>
