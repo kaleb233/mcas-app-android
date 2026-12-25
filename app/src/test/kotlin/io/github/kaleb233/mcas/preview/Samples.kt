@@ -26,6 +26,8 @@ import com.mcas.core.api.ProfileDto
 import com.mcas.core.api.ProfileIntoleranceDto
 import com.mcas.core.api.ProfileMedicationDto
 import com.mcas.core.api.ScheduleDto
+import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
@@ -87,6 +89,18 @@ import io.github.kaleb233.mcas.ui.reactions.ReactionData
 import io.github.kaleb233.mcas.ui.reactions.ReactionsData
 import io.github.kaleb233.mcas.ui.setup.PairForm
 import io.github.kaleb233.mcas.ui.setup.PairUiState
+import io.github.kaleb233.mcas.ui.standing.IntakeChoice
+import io.github.kaleb233.mcas.ui.standing.IntakeDraft
+import io.github.kaleb233.mcas.ui.standing.IntakeUiState
+import io.github.kaleb233.mcas.ui.standing.PauseUiState
+import io.github.kaleb233.mcas.ui.standing.PhaseDraft
+import io.github.kaleb233.mcas.ui.standing.PhaseMode
+import io.github.kaleb233.mcas.ui.standing.PhaseUiState
+import io.github.kaleb233.mcas.ui.standing.StandingData
+import io.github.kaleb233.mcas.ui.standing.SwitchState
+import io.github.kaleb233.mcas.ui.standing.issues
+import io.github.kaleb233.mcas.ui.standing.toChangeDraft
+import io.github.kaleb233.mcas.ui.standing.toDraft
 import io.github.kaleb233.mcas.ui.sync.LoadPageState
 import io.github.kaleb233.mcas.ui.sync.SettleItemState
 import io.github.kaleb233.mcas.ui.sync.SettleState
@@ -96,6 +110,8 @@ import io.github.kaleb233.mcas.ui.sync.SyncPageState
 import io.github.kaleb233.mcas.ui.today.BackupDue
 import io.github.kaleb233.mcas.ui.today.EnergyDay
 import io.github.kaleb233.mcas.ui.today.TodayData
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -185,10 +201,7 @@ class Samples(private val res: Resources) {
                 MealDto(id("m1"), date, at("07:31"), "SMALL", "FRESH", null, listOf(id("oats"), id("blueberries")), 1, created, created),
                 MealDto(id("m2"), date, at("12:15"), "LARGE", "FRESH", null, listOf(id("rice"), id("chicken"), id("courgette")), 1, created, created),
             ),
-            medications = listOf(
-                MedicationEntryDto(id("x1"), date, at("07:05"), id("cetirizine"), 10.0, null, 1, created, created),
-                MedicationEntryDto(id("x2"), date, at("14:40"), id("cetirizine"), 10.0, null, 1, created, created),
-            ),
+            medications = listOf(MedicationEntryDto(id("x2"), date, at("14:40"), id("cetirizine"), 10.0, null, 1, created, created)),
             dayTags = listOf(DayTagDto(id("t1"), date, id("walk"), null, null, 1, created, created)),
             nightEntries = listOf(NightEntryDto(id("n1"), date, at("03:53", TODAY.plusDays(1)), 150, null, 1, created, created)),
             symptoms = listOf(SymptomEntryDto(id("s1"), date, at("14:30"), true, Ids.symptomId("flush"), 3, null, id("e1"), null, 1, created, created)),
@@ -197,8 +210,17 @@ class Samples(private val res: Resources) {
             attachments = emptyList(),
             vitals = listOf(VitalDto(id("v1"), date, at("08:10"), "SITTING", 74, 118, 76, 98, null, 1, created, created)),
             standTests = emptyList(),
+            standing = listOf(
+                intake("cromoglicate", "08:00", 200.0), intake("famotidine", "08:00", 20.0, dose = 10.0), intake("cromoglicate", "12:00", 200.0, taken = false),
+                intake("cromoglicate", "18:00", 200.0), intake("cromoglicate", "22:00", 200.0), intake("cetirizine", "22:00", 10.0),
+            ),
         )
     }
+
+    /** A planned intake of the regular medication: as planned, left out, or with another [dose]. */
+    private fun intake(medication: String, time: String, planned: Double, taken: Boolean = true, dose: Double = planned, date: LocalDate = TODAY) = StandingIntakeDto(
+        id(medication), id("phase-$medication"), date.toString(), time, at(time, date), taken, dose.takeIf { taken }, planned, time, rev = if (taken && dose == planned) 0 else 7,
+    )
 
     /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). [energy]: the card on top. */
     fun today(
@@ -240,11 +262,19 @@ class Samples(private val res: Resources) {
     private fun time(text: String) = EntryTime(TODAY.toString(), text)
 
     /** A sheet with typical content; [editing] shows delete, [problem] and [unknown] the failure states. */
-    fun entry(kind: EntryKind, editing: Boolean = false, problem: Problem? = null, unknown: Boolean = false, issues: Set<Issue> = emptySet()): EntryUiState {
+    fun entry(
+        kind: EntryKind,
+        editing: Boolean = false,
+        problem: Problem? = null,
+        unknown: Boolean = false,
+        issues: Set<Issue> = emptySet(),
+        /** A medication that counts by itself at about this time. */
+        counted: Boolean = false,
+    ): EntryUiState {
         val draft = when (kind) {
             EntryKind.Drink -> DrinkDraft(time("14:45"), id("glass"), "250")
             EntryKind.Meal -> MealDraft(time("12:15"), listOf(id("rice"), id("chicken"), id("courgette")), "LARGE", "FRESH")
-            EntryKind.Medication -> MedicationDraft(time("07:05"), id("cetirizine"), "10")
+            EntryKind.Medication -> if (counted) MedicationDraft(time("08:40"), id("famotidine"), "20") else MedicationDraft(time("07:05"), id("cetirizine"), "10")
             EntryKind.Tag -> TagDraft(time("15:00"), listOf(id("stress"), id("heat")))
             EntryKind.Night -> NightDraft(TODAY.minusDays(1).toString(), "03:10", "150")
             EntryKind.Symptom -> SymptomDraft(
@@ -274,6 +304,8 @@ class Samples(private val res: Resources) {
                 emptyList()
             },
             episodes = if (kind == EntryKind.Symptom) day().episodes else emptyList(),
+            standing = if (kind == EntryKind.Medication) day().standing else emptyList(),
+            now = now,
             confirmingDelete = false,
         )
     }
@@ -321,9 +353,9 @@ class Samples(private val res: Resources) {
         val days = energies.mapIndexed { index, energy ->
             val date = LocalDate.of(2026, 11, index + 1)
             val reactions = if (index + 1 in reactionDays) 1 else 0
-            date to if (date == TODAY) summary(date, energy, reactions, fluids = 900, meals = 2) else summary(date, energy, reactions, symptomFree = (reactions == 0).takeIf { energy != null })
+            date to if (date == TODAY) summary(date, energy, reactions, fluids = 900, meals = 2).copy(skippedMedicationIds = listOf(id("cromoglicate"))) else summary(date, energy, reactions, symptomFree = (reactions == 0).takeIf { energy != null })
         }.toMap()
-        return HistoryData(YearMonth.of(2026, 11), TODAY, TODAY, days, loaded = YearMonth.of(2026, 11), loading = false)
+        return HistoryData(YearMonth.of(2026, 11), TODAY, TODAY, days, loaded = YearMonth.of(2026, 11), loading = false, catalog = catalog())
     }
 
     private fun episode(key: String, date: LocalDate, start: String, end: String?, grade: Int, foods: List<String> = emptyList(), tags: List<String> = emptyList()) =
@@ -364,10 +396,7 @@ class Samples(private val res: Resources) {
                 MealDto(id("m2"), date, at("12:15"), "LARGE", "LEFTOVER", null, listOf(id("tomato"), id("parmesan"), id("rice")), 1, created, created),
             ),
             drinks = emptyList(),
-            medications = listOf(
-                MedicationEntryDto(id("x1"), date, at("07:05"), id("cetirizine"), 10.0, null, 1, created, created),
-                MedicationEntryDto(id("x2"), date, at("14:40"), id("cetirizine"), 10.0, null, 1, created, created),
-            ),
+            medications = listOf(MedicationEntryDto(id("x2"), date, at("14:40"), id("cetirizine"), 10.0, null, 1, created, created)),
             dayTags = listOf(DayTagDto(id("t2"), date, id("stress"), at("13:50"), null, 1, created, created)),
             nightEntries = listOf(NightEntryDto(id("n0"), yesterday.toString(), at("03:53"), 150, null, 1, created, created)),
             symptoms = listOf(
@@ -378,6 +407,10 @@ class Samples(private val res: Resources) {
             dailyLogs = emptyList(),
             shiftedNightIds = emptyList(),
             vitals = listOf(VitalDto(id("v1"), date, at("08:10"), "SITTING", 74, 118, 76, 98, null, 1, created, created)),
+            standing = listOf(
+                intake("cromoglicate", "18:00", 200.0, date = yesterday), intake("cromoglicate", "22:00", 200.0, date = yesterday), intake("cetirizine", "22:00", 10.0, date = yesterday),
+                intake("cromoglicate", "08:00", 200.0), intake("famotidine", "08:00", 20.0, dose = 10.0), intake("cromoglicate", "12:00", 200.0, taken = false),
+            ),
         )
         return ReactionData(reactionToday.episode.id, TODAY, TODAY, reactionToday, timeline, catalog = catalog(), loading = false)
     }
@@ -398,7 +431,7 @@ class Samples(private val res: Resources) {
     }
 
     /** Entered by the (fictional) person; the doses are their own text, as the profile only stores what they type. */
-    fun card(empty: Boolean = false, standalone: Boolean = false): CardData {
+    fun card(empty: Boolean = false): CardData {
         if (empty) {
             return CardData(
                 TODAY,
@@ -442,15 +475,104 @@ class Samples(private val res: Resources) {
             ScheduleDto(id("p1"), id("cetirizine"), "2026-06-01", null, 10.0, 2, 14, null, 1, created, created),
             ScheduleDto(id("p2"), id("cromoglicate"), "2026-10-15", null, 200.0, 4, 28, null, 1, created, created),
         )
-        // Therapy phases only come from the web: standalone mode has none.
-        return CardData(TODAY, profile, if (standalone) emptyList() else phases, catalog(), loading = false)
+        return CardData(TODAY, profile, phases, catalog(), loading = false)
     }
+
+    // ---- Regular medication (phase 3f) -------------------------------------------------------------
+
+    private fun phase(
+        medication: String, start: String, end: String?, dose: Double, vararg times: String, counts: Boolean = true, off: Boolean = false, comment: String? = null, perDay: Int? = null,
+    ) = ScheduleDto(
+        id("$medication-$start"), id(medication), start, end, dose, perDay ?: times.size, 0, comment, 1, created, created, times.toList(), 1,
+        countsFrom = if (counts) created else 0, countsUntil = if (off) created else 0, paused = off,
+    )
+
+    /** One that runs and will have another dose for a while, one that is taken often, one that is off for some days, one that is over. */
+    private val phases = listOf(
+        phase("cetirizine", "2026-03-02", "2026-07-23", 5.0, "22:00", counts = false, comment = pick("erste Packung", "first box")),
+        phase("cetirizine", "2026-07-24", "2026-11-30", 10.0, "22:00"),
+        phase("cetirizine", "2026-12-01", "2026-12-14", 20.0, "22:00"),
+        phase("cetirizine", "2026-12-15", null, 10.0, "22:00"),
+        phase("cromoglicate", "2026-09-22", null, 200.0, "08:00", "12:00", "18:00", "22:00"),
+        phase("famotidine", "2026-07-24", "2026-11-18", 20.0, "08:00", "20:00", off = true),
+        phase("famotidine", "2026-11-27", null, 20.0, "08:00", "20:00"),
+        phase("vitamin-c", "2026-08-10", "2026-10-18", 500.0, counts = false, perDay = 1),
+    )
+
+    /** [suggestions]: what a paired server found; [switch] is what became of switching off the first medication. */
+    fun standing(empty: Boolean = false, suggestions: Boolean = false, switch: SwitchState? = null, problem: Problem? = null) = StandingData(
+        TODAY,
+        when {
+            problem != null -> null
+            empty -> emptyList()
+            else -> phases
+        },
+        catalog().let { catalog ->
+            val more = listOf("vitamin-c" to pick("Vitamin C", "Vitamin C"), "magnesium" to "Magnesium").map { (key, name) ->
+                MedicationDefDto(id(key), name, "mg", null, 5, true, "SUPPLEMENT", false, null, null, 1, created, created)
+            }
+            catalog.copy(medications = catalog.medications + more)
+        },
+        if (suggestions) listOf(ScheduleSuggestionDto(id("magnesium"), "2026-08-01", null, 1, 300.0, 104, listOf("21:30"))) else emptyList(),
+        loading = false,
+        problem = problem,
+        switches = if (switch == null) emptyMap() else mapOf(id("cetirizine") to switch),
+    )
+
+    /** The page of the medication that will have another dose for a while. */
+    val standingMedication: String get() = id("cetirizine")
+
+    /** The planned intakes of one medication: one left out, one with another dose. */
+    fun intakes(outdated: Boolean = false) = IntakeUiState(
+        id("cromoglicate"), TODAY, TODAY,
+        day().standing.filter { it.medicationDefId == id("cromoglicate") }.map(IntakeDraft::of).map { if (it.intake.time == "18:00") it.copy(choice = IntakeChoice.Other, dose = "100") else it },
+        catalog(), outdated = outdated,
+    )
+
+    /** Pausing the one that is taken often until a day, or [ending] the one with planned phases, which go with it. */
+    fun pause(ending: Boolean = false): PauseUiState {
+        val medication = standing().medications.first { it.medicationId == id(if (ending) "cetirizine" else "cromoglicate") }
+        return PauseUiState(ending, TODAY, medication, catalog())
+    }
+
+    /** The form for a new medication, a change of the running phase, or its correction (about to be deleted). */
+    fun phaseForm(mode: PhaseMode, issues: Boolean = false): PhaseUiState {
+        val running = phases[1]
+        val draft = when (mode) {
+            PhaseMode.New -> PhaseDraft("2026-09-22", null, id("cromoglicate"), "200", listOf("08:00", "12:00", "18:00", "22:00"), rampUp = "28")
+            PhaseMode.Edit -> running.toDraft()
+            PhaseMode.Change -> running.toChangeDraft(TODAY).copy(dose = "20", end = "2026-12-04")
+        }
+        val shown = if (issues) draft.copy(medicationId = null, dose = "viel", times = emptyList()) else draft
+        return PhaseUiState(
+            mode, TODAY, shown, running.takeIf { mode != PhaseMode.New }, catalog(),
+            issues = if (issues) shown.issues(counting = true) else emptySet(), confirmingDelete = mode == PhaseMode.Edit,
+        )
+    }
+
+    /** A planned intake: left out here, another dose on the server. */
+    val issueIntake: SyncIssue
+        get() {
+            val intake = mapOf("medicationDefId" to id("cromoglicate"), "date" to "2026-11-20", "time" to "12:00")
+            return issue("intake_exceptions", "intake", intake + mapOf("taken" to false, "dose" to null), server = intake + mapOf("taken" to true, "dose" to 100.0), fields = setOf("taken"))
+        }
+
+    /** A phase the server refused, because it has planned the same days already. */
+    val issueOverlap: SyncIssue
+        get() = issue(
+            "medication_schedules", "overlap",
+            mapOf(
+                "medicationDefId" to id("cetirizine"), "startDate" to "2026-11-20", "endDate" to null, "countsFrom" to created, "countsUntil" to 0L, "paused" to false,
+                "dose" to 10.0, "times" to JsonArray(listOf(JsonPrimitive("22:00"))), "timesPerDay" to 1L, "everyDays" to 1L, "rampUpDays" to 7L, "comment" to null,
+            ),
+            server = null, question = SyncQuestion.REJECTED, code = ErrorCodes.SCHEDULE_OVERLAP,
+        )
 
     /**
      * The profile page with the card's profile; the catalogue has one more emergency medication to take over. [empty] is
      * a first profile, [issues] a save stopped by marked fields, [unknown] a save that got no answer.
      */
-    fun profile(empty: Boolean = false, issues: Boolean = false, unknown: Boolean = false, standalone: Boolean = false): ProfileEditorState {
+    fun profile(empty: Boolean = false, issues: Boolean = false, unknown: Boolean = false): ProfileEditorState {
         val stored = card(empty).profile!!
         var draft = stored.toInput()
         if (issues) {
@@ -469,7 +591,6 @@ class Samples(private val res: Resources) {
         return ProfileEditorState(
             TODAY, draft, stored, catalog, loading = false, unknown = unknown,
             issues = if (issues) draft.cleaned().issues(TODAY) else emptySet(),
-            standalone = standalone,
         )
     }
 

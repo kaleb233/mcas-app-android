@@ -12,17 +12,20 @@ object Compatibility {
     /** The oldest server revision with everything client mode relies on (protocol in `core`, `critical`). */
     const val MIN_REVISION = 2
 
-    /** The server revision that brought the sync (ADR 0022). */
-    const val SYNC_REVISION = 3
+    /** The server revision that lets the app change the regular medication, with notes about its intakes (ADR 0023). */
+    const val STANDING_REVISION = 4
+
+    /** The server revision that syncs everything the app keeps (ADR 0022): the regular medication came last. */
+    const val SYNC_REVISION = STANDING_REVISION
 
     /** Why the server at hand does not fit, or null; with [sync] it also has to sync with a phone's own database. */
-    fun problem(info: InfoDto, sync: Boolean = false): Problem? {
-        val needed = if (sync) SYNC_REVISION else MIN_REVISION
-        return when {
-            info.apiVersion != API_VERSION || info.apiRevision < needed -> Problem.Incompatible(info.apiVersion, info.apiRevision, info.version, needed)
-            info.needsSetup -> Problem.NeedsSetup
-            else -> null
-        }
+    fun problem(info: InfoDto, sync: Boolean = false): Problem? = problem(info, if (sync) SYNC_REVISION else MIN_REVISION)
+
+    /** Why the server at hand does not fit for something that came with the revision [needed], or null. */
+    fun problem(info: InfoDto, needed: Int): Problem? = when {
+        info.apiVersion != API_VERSION || info.apiRevision < needed -> Problem.Incompatible(info.apiVersion, info.apiRevision, info.version, needed)
+        info.needsSetup -> Problem.NeedsSetup
+        else -> null
     }
 }
 

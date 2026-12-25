@@ -8,6 +8,7 @@ import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.NightEntryDto
 import com.mcas.core.api.NightEntryInput
+import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.SymptomEntryInput
 import io.github.kaleb233.mcas.FakeApi
@@ -66,6 +67,20 @@ class EntryViewModelTest {
         assertEquals(300, sent.volumeMl)
         assertTrue(vm.state.value.done)
         assertEquals(listOf<Notice>(Notice.Saved()), notices)
+    }
+
+    @Test
+    fun `the medication sheet knows what counts by itself that day`() = runTest {
+        val planned = StandingIntakeDto("med-1", "p1", "2026-11-20", "08:00", TestData.NOW + 1_800_000, true, 10.0, 10.0, "08:00", 0)
+        api.on(Endpoints.day) { emptyDay().copy(standing = listOf(planned)) }
+        assertEquals(listOf(planned), open(EntryKind.Medication).state.value.standing)
+        assertEquals(emptyList(), open(EntryKind.Drink).state.value.standing)
+
+        // Without an answer there is no hint, and the sheet works as ever.
+        api.on(Endpoints.day) { McasException(Problem.Unreachable) }
+        val vm = open(EntryKind.Medication)
+        assertEquals(emptyList(), vm.state.value.standing)
+        assertEquals(null, vm.state.value.problem)
     }
 
     @Test

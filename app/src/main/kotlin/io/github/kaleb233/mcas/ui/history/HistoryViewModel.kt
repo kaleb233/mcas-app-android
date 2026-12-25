@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.ui.history
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.Endpoints
 import io.github.kaleb233.mcas.AppGraph
@@ -32,6 +33,7 @@ data class HistoryData(
     val loading: Boolean = true,
     val problem: Problem? = null,
     val online: Boolean = true,
+    val catalog: CatalogDto? = null,
 )
 
 /** The month calendar: loads the day summaries of a month and follows changes from elsewhere. */
@@ -49,6 +51,7 @@ class HistoryViewModel(private val graph: AppGraph, private val handle: SavedSta
         _state = MutableStateFlow(HistoryData(month, today, selected))
         state = _state.asStateFlow()
         viewModelScope.launch { graph.online.collect { online -> _state.update { it.copy(online = online) } } }
+        viewModelScope.launch { graph.fromConnection(null) { it.catalog }.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         viewModelScope.launch {
             graph.updates.collect { update ->
                 if (update is Update.All || update is Update.Tables && update.tables.any { it in TodayViewModel.DAY_TABLES }) reloadSoon()

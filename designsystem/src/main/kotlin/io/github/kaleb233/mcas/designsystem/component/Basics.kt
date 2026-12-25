@@ -92,10 +92,18 @@ enum class BadgeStyle { Light, Filled, Outline }
 
 /**
  * Status pill of the web app: uppercase, bold, always text (and an icon where it helps) besides the colour.
- * Filled only for severe states (grade ≥ 3, suspicious, not tolerated).
+ * Filled only for severe states (grade ≥ 3, suspicious, not tolerated) and where something was different from the plan.
+ * [caps] false for text with units ("5 mg").
  */
 @Composable
-fun StatusBadge(text: String, tone: Tone, modifier: Modifier = Modifier, style: BadgeStyle = BadgeStyle.Light, icon: ImageVector? = null) {
+fun StatusBadge(
+    text: String,
+    tone: Tone,
+    modifier: Modifier = Modifier,
+    style: BadgeStyle = BadgeStyle.Light,
+    icon: ImageVector? = null,
+    caps: Boolean = true,
+) {
     val colors = McasTheme.tone(tone)
     val (background, content) = when (style) {
         BadgeStyle.Light -> colors.light to colors.onLight
@@ -111,7 +119,7 @@ fun StatusBadge(text: String, tone: Tone, modifier: Modifier = Modifier, style: 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = content, modifier = Modifier.size(12.dp))
-        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = content, maxLines = 2)
+        Text(if (caps) text.uppercase() else text, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 2)
     }
 }
 

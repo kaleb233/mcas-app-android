@@ -85,6 +85,9 @@ sealed interface RowResult<out O> {
 /**
  * Sends one row. The state is stored as [RowState.Unknown] with the exact JSON *before* the request leaves, so even a
  * process stopped mid-request resends the same data; a clear refusal turns it back to [RowState.Pending].
+ *
+ * [arrived] is for rows the server never merges: a repeated request is stale there once the first one has arrived. It
+ * looks the row up and returns it if it says what was sent; null if somebody else has changed it.
  */
 suspend fun <I, O> sendRow(
     api: McasApi,
@@ -95,6 +98,7 @@ suspend fun <I, O> sendRow(
     persist: (RowSave) -> Unit,
     path: Map<String, String> = emptyMap(),
     query: Map<String, String?> = emptyMap(),
+    arrived: (suspend (I) -> O?)? = null,
 ): RowResult<O> {
     val json = row.sentJson ?: McasJson.encodeToString(serializer, fresh())
     val sending = row.copy(state = RowState.Unknown, sentJson = json)
@@ -105,8 +109,17 @@ suspend fun <I, O> sendRow(
         RowResult.Saved(answer)
     } catch (e: McasException) {
         val problem = e.problem
+        val repeated = row.sentJson != null && problem is Problem.Server && problem.code == ErrorCodes.STALE
         when {
             problem.outcomeUnknown -> RowResult.Unknown(problem)
+            repeated && arrived != null -> try {
+                val stored = arrived(McasJson.decodeFromString(serializer, json))
+                persist(sending.copy(state = if (stored != null) RowState.Done else RowState.Pending, sentJson = null))
+                if (stored != null) RowResult.Saved(Answer(stored)) else RowResult.Failed(problem)
+            } catch (e: McasException) {
+                // Still nobody knows.
+                RowResult.Unknown(e.problem)
+            }
             problem is Problem.Server && problem.code == ErrorCodes.DELETED -> {
                 persist(sending.copy(state = RowState.Done, sentJson = null))
                 RowResult.Gone

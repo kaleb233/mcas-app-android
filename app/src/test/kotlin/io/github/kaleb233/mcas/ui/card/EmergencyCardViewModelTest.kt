@@ -87,4 +87,10 @@ class EmergencyCardViewModelTest {
         val phases = listOf(phase("a", "2026-11-20", "2026-11-20"), phase("b", "2026-11-21", "2026-12-01"))
         assertEquals(listOf("a"), EmergencyCardViewModel.runningPhases(phases, day).map { it.id })
     }
+
+    @Test
+    fun `a medication switched off today is not on the card any more`() {
+        val off = phase("a", "2026-11-01", "2026-11-20").copy(countsUntil = 5, paused = true)
+        assertEquals(emptyList(), EmergencyCardViewModel.runningPhases(listOf(off), LocalDate.of(2026, 11, 20)))
+    }
 }

@@ -226,10 +226,13 @@ class SyncEngine(
         }
     }
 
-    /** A server without the sync's endpoints is too old (an older version was installed again). */
+    /**
+     * A server without the sync's endpoints, or one that does not know all of this app's tables, is too old: the app was
+     * updated first, or an older version of the server was installed again.
+     */
     private suspend fun explain(api: McasApi, problem: Problem): Problem {
-        val missing = problem is Problem.NotMcas && problem.status == 404 || problem is Problem.Server && problem.status == 404
-        if (!missing) return problem
+        val unknown = problem is Problem.NotMcas && problem.status == 404 || problem is Problem.Server && problem.status in setOf(400, 404)
+        if (!unknown) return problem
         var tooOld: Problem? = null
         attempt { tooOld = Compatibility.problem(api.get(Endpoints.info), sync = true) }
         return tooOld ?: problem

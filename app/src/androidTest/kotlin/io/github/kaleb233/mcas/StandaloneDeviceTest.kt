@@ -10,7 +10,11 @@ import com.mcas.core.api.Endpoints
 import com.mcas.core.api.EpisodeInput
 import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.FoodInput
+import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MealInput
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.ScheduleStopInput
 import com.mcas.core.store.Migrations
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
@@ -107,6 +111,28 @@ class StandaloneDeviceTest {
         store().open().use { db ->
             assertEquals(Migrations.LATEST, db.read { Migrations.version(it) })
             assertEquals(listOf(250), LocalApi(db, zone = { zone }).drinks())
+        }
+    }
+
+    /** Phases with clock times, what follows from them for a day, and one switched off at noon. */
+    @Test
+    fun regularMedicationCountsWithoutEntries(): Unit = runBlocking {
+        store().create().use { db ->
+            val api = LocalApi(db, zone = { zone })
+            suspend fun intakes(date: LocalDate) = api.get(Endpoints.day, path = mapOf("date" to date.toString())).standing.map { it.time to it.dose }
+            val medication = api.create(Endpoints.medications, MedicationDefInput(name = "Cetirizine", id = Ids.newId()))
+            val phase = api.create(
+                Endpoints.schedules,
+                ScheduleInput(medication.id, day.minusDays(3).toString(), dose = 10.0, times = listOf("22:00", "08:00"), countsFrom = at(0), id = Ids.newId()),
+            )
+            assertEquals(emptyList(), intakes(day.minusDays(1)))
+            assertEquals(listOf<Pair<String, Double?>>("08:00" to 10.0, "22:00" to 10.0), intakes(day))
+
+            api.call(Endpoints.saveIntakeException, IntakeExceptionInput(medication.id, day.toString(), "08:00", taken = false, baseRev = 0))
+            api.call(Endpoints.stopMedication, ScheduleStopInput(phase.rev, at = at(12)), mapOf("id" to medication.id))
+            assertEquals(listOf<Pair<String, Double?>>("08:00" to null), intakes(day))
+            val problem = assertFailsWith<McasException> { api.delete(Endpoints.medications, medication.id, medication.rev, System.currentTimeMillis()) }.problem
+            assertEquals(ErrorCodes.IN_USE, assertIs<Problem.Server>(problem).code)
         }
     }
 

@@ -15,13 +15,14 @@ import kotlin.test.assertTrue
 
 /**
  * Standalone mode answers every call the app makes on the phone itself: each `Endpoints.x` in the app's sources is
- * one that LocalApi answers – except the calls only client mode makes (server status, unpairing).
+ * one that LocalApi answers – except the calls only client mode makes (server status, unpairing, and suggestions, which
+ * need the server's analysis).
  */
 class LocalEndpointsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val clientModeOnly = setOf("info", "unpair")
+    private val clientModeOnly = setOf("info", "unpair", "scheduleSuggestions")
 
     private fun endpointsOf(name: String): List<Endpoint<*, *>> =
         when (val value = Endpoints::class.java.getMethod("get" + name.replaceFirstChar { it.uppercase() }).invoke(Endpoints)) {

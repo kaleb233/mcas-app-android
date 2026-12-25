@@ -58,6 +58,38 @@ class WritesAndStoreTest {
         assertEquals(RowState.Done, row.state)
     }
 
+    @Test
+    fun `a repeated change that is stale has arrived if the row says so`() = runTest {
+        val api = FakeApi()
+        val sent = input.copy(volumeMl = 300, baseRev = 3)
+        var stored: DrinkDto? = dto.copy(volumeMl = 300)
+        var row = RowSave("main", dto.id, TestData.NOW, editedAt = TestData.NOW)
+        suspend fun send() = sendRow(
+            api, row, Endpoints.drinks.update, DrinkInput.serializer(), { sent }, { row = it }, mapOf("id" to dto.id),
+            arrived = { asked -> stored?.takeIf { it.volumeMl == asked.volumeMl } },
+        )
+        api.on(Endpoints.drinks.update) { McasException(Problem.Server(409, "stale")) }
+        assertIs<RowResult.Failed>(send(), "the first attempt: somebody else was faster, whatever the row says")
+        api.on(Endpoints.drinks.update) { McasException(Problem.ConnectionLost) }
+        assertIs<RowResult.Unknown>(send())
+
+        api.on(Endpoints.drinks.update) { McasException(Problem.Server(409, "stale")) }
+        assertEquals(300, assertIs<RowResult.Saved<DrinkDto>>(send()).answer.value.volumeMl)
+        assertEquals(RowState.Done, row.state)
+
+        // Somebody else changed it after all, or it cannot be looked up: then nobody knows yet.
+        row = row.copy(state = RowState.Unknown, sentJson = McasJson.encodeToString(DrinkInput.serializer(), sent))
+        stored = dto.copy(volumeMl = 111)
+        assertIs<RowResult.Failed>(send())
+        assertEquals(RowState.Pending, row.state)
+        row = row.copy(state = RowState.Unknown, sentJson = McasJson.encodeToString(DrinkInput.serializer(), sent))
+        val unsure = sendRow(
+            api, row, Endpoints.drinks.update, DrinkInput.serializer(), { sent }, { row = it }, mapOf("id" to dto.id), arrived = { throw McasException(Problem.Unreachable) },
+        )
+        assertIs<RowResult.Unknown>(unsure)
+        assertEquals(RowState.Unknown, row.state)
+    }
+
     private fun softwareKey() = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     @Test

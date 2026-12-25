@@ -4,6 +4,7 @@ import android.content.res.Resources
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.EpisodeDto
+import com.mcas.core.api.ErrorCodes
 import com.mcas.core.api.McasJson
 import com.mcas.core.api.ProfileContactDto
 import com.mcas.core.api.ProfileDiagnosisDto
@@ -37,12 +38,15 @@ import io.github.kaleb233.mcas.ui.positionInlineLabel
 import io.github.kaleb233.mcas.ui.preparationLabel
 import io.github.kaleb233.mcas.ui.profileConflictLabel
 import io.github.kaleb233.mcas.ui.severityLabel
+import io.github.kaleb233.mcas.ui.standing.StandingTexts
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
 import io.github.kaleb233.mcas.ui.toleranceLabel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonPrimitive
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -69,6 +73,7 @@ class IssueTexts(
     private val episodes: List<EpisodeDto> = emptyList(),
 ) {
     private val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }
+    private val standing = StandingTexts(res, locale, is24)
 
     private fun t(id: Int, vararg args: Any): String = res.getString(id, *args)
 
@@ -89,6 +94,10 @@ class IssueTexts(
             val start = (fields["timestamp"] ?: fields["startTime"] ?: fields["wakeTime"]) as? Long
             return IssueHead(kind.icon, kind.tone, t(kind.label), title, start?.let(::dateTime) ?: day(fields["date"]))
         }
+        if (name in STANDING) {
+            val time = if (name == "medication_schedules") value(issue.table, "startDate", fields) else "${day(fields["date"])}, ${value(issue.table, "time", fields)}"
+            return IssueHead(TablerIcons.Pill, Tone.Grape, t(R.string.standing_title), medication(fields["medicationDefId"]), time)
+        }
         if (name == "daily_logs") return IssueHead(TablerIcons.Calendar, Tone.Teal, t(R.string.checkin_title), null, day(fields["date"]))
         return IssueHead(TablerIcons.User, Tone.Teal, t(R.string.profile_title), null, null)
     }
@@ -107,7 +116,7 @@ class IssueTexts(
         SyncQuestion.DELETED_ON_SERVER -> t(R.string.settle_deleted_server_text)
         SyncQuestion.DELETED_ON_PHONE -> t(R.string.settle_deleted_phone_text)
         SyncQuestion.IN_USE -> t(R.string.settle_in_use_text)
-        SyncQuestion.REJECTED -> t(R.string.settle_rejected_text)
+        SyncQuestion.REJECTED -> t(if (issue.code == ErrorCodes.SCHEDULE_OVERLAP) R.string.settle_overlap_text else R.string.settle_rejected_text)
         null -> t(R.string.settle_fields_text)
     }
 
@@ -147,9 +156,12 @@ class IssueTexts(
     fun label(table: SyncTable, group: String): String = t(
         when (group) {
             "timestamp", "wakeTime" -> R.string.field_date_time
-            "startTime" -> R.string.field_period
+            "startTime", "startDate" -> R.string.field_period
+            "dose" -> R.string.field_plan
+            "rampUpDays" -> R.string.standing_ramp_up
+            "time" -> R.string.entry_time
             "volumeMl" -> if (table.name == "containers") R.string.field_volume else R.string.drink_volume
-            "medicationDefId" -> R.string.field_medication
+            "medicationDefId" -> if (table.name in STANDING) R.string.kind_medication else R.string.field_medication
             "heartRate" -> R.string.field_measurement
             "suspectedFoodIds" -> R.string.field_suspected_foods
             "suspectedTagIds" -> R.string.field_suspected_tags
@@ -185,6 +197,21 @@ class IssueTexts(
             "day_tags" -> when (group) {
                 "timestamp" -> if (value == null) join(day(fields["date"]), t(R.string.settle_whole_day)) else dateTime(value)
                 "tagId" -> tag(value)
+                else -> null
+            }
+            "medication_schedules" -> when (group) {
+                "medicationDefId" -> medication(value)
+                "startDate" -> phase(fields)
+                "dose" -> standing.plan(value as? Double, times(fields), int(fields["timesPerDay"]), int(fields["everyDays"]) ?: 1, unit(fields["medicationDefId"]))
+                else -> null
+            }
+            "intake_exceptions" -> when (group) {
+                "medicationDefId" -> medication(value)
+                "time" -> (value as? String)?.let(standing::time)
+                "taken" -> when {
+                    value == false -> t(R.string.standing_skipped)
+                    else -> standing.dose(fields["dose"] as? Double, unit(fields["medicationDefId"])) ?: t(R.string.standing_as_planned_one)
+                }
                 else -> null
             }
             "medication_entries" -> if (group == "medicationDefId") {
@@ -285,6 +312,22 @@ class IssueTexts(
         return dateTime(start) + " – " + if (to.toLocalDate() == from.toLocalDate()) formatTime(to.toLocalTime(), is24, locale) else dateTime(end)
     }
 
+    /** The days of a phase, and whether it was switched off. */
+    private fun phase(fields: Row): String {
+        val start = (fields["startDate"] as? String)?.let(::date).orEmpty()
+        val end = (fields["endDate"] as? String)?.let(::date)
+        val off = fields["paused"] == true || (fields["countsUntil"] as? Long).let { it != null && it != 0L }
+        return join(if (end == null) t(R.string.standing_from, start) else "$start – $end", t(R.string.standing_off).takeIf { off })
+    }
+
+    private fun times(fields: Row): List<String> = (fields["times"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+
+    private fun int(value: Any?): Int? = (value as? Number)?.toInt()
+
+    private fun medication(id: Any?): String = catalog?.medications?.firstOrNull { it.id == id }?.name ?: "?"
+
+    private fun unit(id: Any?): String? = catalog?.medications?.firstOrNull { it.id == id }?.unit
+
     private fun symptom(id: Any?): String = symptomName(catalog?.symptoms?.firstOrNull { it.id == id }, res)
 
     private fun tag(id: Any?): String = catalog?.tags?.firstOrNull { it.id == id }?.name ?: "?"
@@ -314,6 +357,9 @@ class IssueTexts(
             EntryKind.Reaction to "grade",
             EntryKind.Vitals to "heartRate",
         )
+
+        /** The regular medication: phases, and what was noted about planned intakes. */
+        val STANDING = setOf("medication_schedules", "intake_exceptions")
 
         /** Not worth a line in an entry's overview. */
         val HIDDEN = setOf("sortOrder", "color", "seedKey", "date")

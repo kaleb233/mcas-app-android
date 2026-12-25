@@ -1,6 +1,7 @@
 package io.github.kaleb233.mcas.ui.sync
 
 import androidx.lifecycle.SavedStateHandle
+import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
@@ -342,12 +343,12 @@ class SyncViewModelsTest {
         val vm = viewModel(sync = true)
         vm.check()
         advanceUntilIdle()
-        assertEquals(3, assertIs<Problem.Incompatible>(vm.state.value.problem).needed)
+        assertEquals(4, assertIs<Problem.Incompatible>(vm.state.value.problem).needed)
         val online = viewModel(sync = false)
         online.check()
         advanceUntilIdle()
         assertNotNull(online.state.value.confirm, "client mode needs less")
-        server.revision = 3
+        server.revision = API_REVISION
         vm.check()
         advanceUntilIdle()
         assertNotNull(vm.state.value.confirm)

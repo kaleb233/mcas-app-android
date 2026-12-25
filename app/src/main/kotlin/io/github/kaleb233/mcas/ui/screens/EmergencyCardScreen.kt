@@ -164,7 +164,9 @@ private fun Card(data: CardData, profile: ProfileDto, zone: ZoneId, actions: Car
                 val med = meds[phase.medicationDefId]
                 val line = listOfNotNull(
                     listOfNotNull(med?.name ?: "?", phase.dose?.let { "${number.format(it)} ${med?.unit.orEmpty()}".trim() }).joinToString(" "),
-                    phase.timesPerDay?.let { stringResource(R.string.card_times_per_day, it) },
+                    phase.timesPerDay?.let {
+                        if (phase.everyDays > 1) stringResource(R.string.card_every_days, it, phase.everyDays) else stringResource(R.string.card_times_per_day, it)
+                    },
                 ).joinToString(", ")
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(line, style = body)

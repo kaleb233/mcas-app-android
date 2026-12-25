@@ -13,6 +13,7 @@ import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.Update
+import io.github.kaleb233.mcas.ui.standing.isRunning
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -92,11 +93,8 @@ class EmergencyCardViewModel(private val graph: AppGraph) : ViewModel() {
         /** Tables whose changes show on the card. */
         val TABLES = setOf("profile", "medication_schedules", "medication_defs")
 
-        /** Phases that run on [date] (as the web app's sheet takes them). */
-        fun runningPhases(phases: List<ScheduleDto>, date: LocalDate): List<ScheduleDto> {
-            val day = date.toString()
-            return phases.filter { it.startDate <= day && (it.endDate == null || it.endDate!! >= day) }
-        }
+        /** Phases that run on [date] and are not switched off (as the web app's sheet takes them). */
+        fun runningPhases(phases: List<ScheduleDto>, date: LocalDate): List<ScheduleDto> = phases.filter { it.isRunning(date) }
 
         private val KIND_ORDER = mapOf("DRUG" to 0, "EXCIPIENT" to 0, "OTHER" to 1, "FOOD" to 2)
 

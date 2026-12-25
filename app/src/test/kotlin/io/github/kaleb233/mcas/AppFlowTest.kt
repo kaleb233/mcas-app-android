@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,17 +13,28 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.mcas.core.Ids
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.api.TagInput
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
@@ -80,6 +92,12 @@ class AppFlowTest {
 
     /** The reminder's notification was tapped beside its scale. */
     private var openToday by mutableStateOf(false)
+
+    /** Written outside the app: once other tests have run in this JVM, nobody else passes it on. */
+    private fun tapReminder() {
+        openToday = true
+        Snapshot.sendApplyNotifications()
+    }
 
     /** The sample day goes on in real time: the app decides by itself when it syncs. */
     private val started = System.currentTimeMillis()
@@ -271,7 +289,7 @@ class AppFlowTest {
         tap("Ask for the energy")
         until { reminders.alarm.at != null }
         waitFor("21:00")
-        openToday = true
+        tapReminder()
         // On Today the value is settled: the scale is back in the check-in.
         waitFor("250 ml")
         until { !shows("Energy today?") }
@@ -281,9 +299,176 @@ class AppFlowTest {
         // Nothing the person is typing is closed for the reminder.
         tap("Drink")
         waitFor("Container")
-        openToday = true
+        tapReminder()
         until { !openToday }
         assertTrue(shows("Container"))
+    }
+
+    /** What counts of the regular medication today: the time and the dose, null if it was left out. */
+    private fun intakes(api: McasApi) = runBlocking { api.get(Endpoints.day, path = mapOf("date" to today)).standing.map { it.time to it.dose } }
+
+    /** From the first start to Today, everything on the server. */
+    private fun setUpOnline() {
+        tap("Connect to my server")
+        tap("Continue")
+        pair()
+        waitFor("250 ml")
+    }
+
+    /**
+     * The form comes from a suggestion here: Robolectric never settles while a text field is in a window as large as its
+     * content, and the dialog that picks a medication is one.
+     */
+    @Test
+    fun `a suggested medication is set up in the form and counts without an entry`() {
+        val medication = runBlocking { server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id }
+        server.suggestions = listOf(ScheduleSuggestionDto(medication, "2026-08-03", null, 1, 10.0, 104, listOf("22:00")))
+        setUpOnline()
+        tap("More")
+        tap("Regular medication")
+        waitFor("Nothing set up yet.")
+        tap("Adopt")
+        waitFor("Since when")
+        tap("Time")
+        tap("OK")
+        waitFor("08:00")
+        server.suggestions = emptyList()
+        tap("Save")
+        waitFor("10 mg · 08:00, 22:00")
+        until { compose.onAllNodesWithText("Adopt").fetchSemanticsNodes().isEmpty() }
+        // Neither is due yet this morning; both will count.
+        assertEquals(listOf<Pair<String, Double?>>("08:00" to 10.0, "22:00" to 10.0), intakes(server.web))
+
+        // An empty form says what is missing.
+        tap("Set up regular medication")
+        tap("Save")
+        waitFor("Choose a medication.")
+        waitFor("At least one time, so it can count without entries.")
+        tapReminder()
+        until { !openToday }
+        waitFor("Choose a medication.")
+        tap("Cancel")
+        tap("Today")
+        waitFor("Cetirizine 10 mg")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xhdpi")
+    fun `what keeps a long form from being saved comes into sight`() {
+        val medication = runBlocking {
+            server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id.also {
+                server.web.create(Endpoints.schedules, ScheduleInput(it, "2026-11-01", dose = 10.0, times = listOf("22:00"), countsFrom = TestData.NOW))
+            }
+        }
+        server.suggestions = listOf(ScheduleSuggestionDto(medication, "2026-08-03", null, 1, 10.0, 104, listOf("22:00")))
+        setUpOnline()
+        tap("More")
+        tap("Regular medication")
+        fun saveFromTheEnd(expected: String) {
+            waitFor("Since when")
+            // The sheet as a whole carries all its texts; only the text itself can be out of sight.
+            compose.onNodeWithText("Note", useUnmergedTree = true).performScrollTo()
+            compose.onNodeWithText("Since when", useUnmergedTree = true).assertIsNotDisplayed()
+            compose.onNodeWithText("Save").performClick()
+            until { runCatching { compose.onNodeWithText(expected, useUnmergedTree = true).assertIsDisplayed() }.isSuccess }
+            tap("Cancel")
+        }
+        // A field without a value, and what the server says to the whole.
+        tap("Set up regular medication")
+        saveFromTheEnd("Choose a medication.")
+        tap("Adopt")
+        saveFromTheEnd("Overlaps another phase of this medication.")
+    }
+
+    @Test
+    fun `a regular medication is left out once, paused, taken again and deleted`() {
+        runBlocking {
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
+            server.web.create(
+                Endpoints.schedules,
+                ScheduleInput(medication, "2026-11-01", dose = 10.0, times = listOf("08:00", "22:00"), countsFrom = TestData.NOW - 3_600_000, id = Ids.newId()),
+            )
+        }
+        setUpWithSync()
+        tap("Cetirizine 10 mg")
+        waitFor("What it says here counts. Only change what was different.")
+        tap("left out")
+        tap("Save")
+        waitFor("08:00 · left out")
+        until { intakes(server.web) == listOf("08:00" to null, "22:00" to 10.0) }
+
+        tap("All")
+        tap("Cetirizine")
+        tap("Pause …")
+        tap("until further notice")
+        tap("Pause")
+        until { intakes(server.web).isEmpty() }
+        val switch = compose.onNodeWithContentDescription("Taking Cetirizine")
+        until { runCatching { switch.assertIsOff() }.isSuccess }
+        switch.performScrollTo().performClick()
+        until { runCatching { switch.assertIsOn() }.isSuccess }
+        until { intakes(server.web) == listOf("08:00" to null, "22:00" to 10.0) }
+
+        // Set up by mistake: the phase goes, and with it what was noted.
+        compose.onAllNodesWithText("10 mg · 08:00, 22:00").onLast().performScrollTo().performClick()
+        tap("Delete")
+        waitFor("Only for what was set up by mistake")
+        tap("Really delete?")
+        waitFor("This medication is no longer set up.")
+        until { intakes(server.web).isEmpty() }
+    }
+
+    @Test
+    fun `everything that deletes asks exactly once`() {
+        runBlocking { server.web.create(Endpoints.tags, TagInput("Walk", id = Ids.newId())) }
+        setUpOnline()
+        tap("06:30")
+        tap("Delete")
+        tap("Really delete?")
+        until { volumes(server.web).isEmpty() }
+
+        tap("More")
+        tap("Tags")
+        tap("Walk")
+        tap("Delete")
+        tap("Really delete?")
+        until { runBlocking { server.web.get(Endpoints.catalog) }.tags.none { it.name == "Walk" } }
+
+        // The message about it lies over the end of the page for a while.
+        until { compose.onAllNodesWithText("Deleted").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("Disconnect")
+        tap("Really disconnect?")
+        waitFor("How should the app work?")
+        assertEquals(1, network.callsTo(Endpoints.unpair))
+    }
+
+    @Test
+    fun `two plans for the same days are settled in the history of the medication`() {
+        val medication = runBlocking { server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id }
+        fun plan(dose: Double) = ScheduleInput(medication, "2026-11-01", dose = dose, times = listOf("22:00"), countsFrom = TestData.NOW - 86_400_000, id = Ids.newId())
+        setUpWithSync()
+        network.down = Problem.Unreachable
+        runBlocking {
+            graph.session.connection!!.api.create(Endpoints.schedules, plan(5.0))
+            server.web.create(Endpoints.schedules, plan(10.0))
+        }
+        network.down = null
+        tap("More")
+        tap("Sync")
+        tap("Sync now")
+        tap("Settle 1 entry")
+        tap("Regular medication · Cetirizine")
+        waitFor("Overlaps another phase of this medication.")
+        tap("Edit")
+        // Both are there; the one of this phone was never true.
+        waitFor("10 mg · 22:00")
+        tap("5 mg · 22:00")
+        tap("Delete")
+        tap("Really delete?")
+        until { compose.onAllNodesWithText("5 mg · 22:00").fetchSemanticsNodes().isEmpty() }
+        until { graph.sync!!.engine.state.value.let { it.issues.isEmpty() && it.pending == 0 } }
+        for (api in listOf(server.web, graph.session.connection!!.api)) assertEquals(listOf<Pair<String, Double?>>("22:00" to 10.0), intakes(api))
     }
 
     private fun waitFor(text: String, substring: Boolean) =

@@ -109,6 +109,12 @@ class TodayViewModelTest {
         api.events.emit(LiveEvent.Change(12, listOf("meal_entries"), listOf("web")))
         advanceTimeBy(400)
         assertEquals(2, api.callsTo(Endpoints.day).size, "two changes, one reload")
+        // What counts without an entry belongs to the day, too.
+        for ((i, table) in listOf("medication_schedules", "intake_exceptions").withIndex()) {
+            api.events.emit(LiveEvent.Change(13L + i, listOf(table), listOf("web")))
+            advanceTimeBy(400)
+            assertEquals(3 + i, api.callsTo(Endpoints.day).size, table)
+        }
         assertNull(vm.state.value.problem)
         connection.server.live.stop()
     }

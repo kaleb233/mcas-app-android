@@ -19,6 +19,7 @@ import com.mcas.core.api.MedicationDefDto
 import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.MedicationEntryInput
 import com.mcas.core.api.NightEntryInput
+import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomEntryInput
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TagInput
@@ -72,6 +73,10 @@ data class EntryUiState(
     val suspects: List<SuspectOption> = emptyList(),
     /** Reactions of the day, for "part of reaction" on a symptom. */
     val episodes: List<EpisodeDto> = emptyList(),
+    /** The regular medication of the day, for a new medication entry: what counts by itself need not be entered. */
+    val standing: List<StandingIntakeDto> = emptyList(),
+    /** When the sheet was opened. */
+    val now: Long = 0,
     val confirmingDelete: Boolean = false,
     val done: Boolean = false,
 ) {
@@ -109,6 +114,7 @@ class EntryViewModel(
                 draft = saved,
                 unknown = book.unknown,
                 savedKeys = book.doneKeys,
+                now = openedAt,
             )
         }
         viewModelScope.launch { graph.session.connection?.catalog?.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
@@ -130,6 +136,17 @@ class EntryViewModel(
         }
         if (saved == null) setDraft(draft)
         if (draft is ReactionDraft) loadSuspects(draft)
+        if (draft is MedicationDraft && entryId == null) loadStanding()
+    }
+
+    /** Extra: the sheet does not wait for it, and without it there is only no hint. */
+    private suspend fun loadStanding() {
+        val day = try {
+            api?.get(Endpoints.day, path = mapOf("date" to date.toString())) ?: return
+        } catch (e: McasException) {
+            return
+        }
+        _state.update { it.copy(standing = day.standing) }
     }
 
     private suspend fun loadDay(): DayDetailDto? {

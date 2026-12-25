@@ -49,6 +49,7 @@ import io.github.kaleb233.mcas.ui.reactions.ReactionData
 import io.github.kaleb233.mcas.ui.reactions.hoursText
 import io.github.kaleb233.mcas.ui.reactions.Suspects
 import io.github.kaleb233.mcas.ui.reactions.reactionHistory
+import io.github.kaleb233.mcas.ui.standing.standingTexts
 import io.github.kaleb233.mcas.ui.reactions.reactionOverview
 import io.github.kaleb233.mcas.ui.timeText
 import java.time.ZoneId
@@ -169,6 +170,16 @@ private fun History(data: ReactionData, zone: ZoneId, actions: ReactionActions) 
         if (timeline == null) {
             Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@McasCard
+        }
+        if (timeline.standing.isNotEmpty()) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(stringResource(R.string.standing_title)) }
+                    append(": ")
+                    append(standingTexts().summary(timeline.standing, data.catalog))
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         val entries = reactionHistory(timeline, data.catalog, episode.startTime, zone, res, locale)
         if (entries.isEmpty()) {

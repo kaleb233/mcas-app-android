@@ -75,7 +75,11 @@ class IssueTextsTest {
             "timestamp" to TestData.NOW, "date" to "2026-11-20", "timeApprox" to true, "symptomDefId" to flush, "severity" to 3L, "durationMin" to 30L,
             "episodeId" to "episode", "comment" to "Face",
         ),
-        "medication_schedules" to emptyMap(),
+        "medication_schedules" to mapOf(
+            "medicationDefId" to "cet", "startDate" to "2026-11-01", "endDate" to "2026-11-18", "countsFrom" to TestData.NOW, "countsUntil" to TestData.NOW, "paused" to true,
+            "dose" to 10.0, "times" to Json.parseToJsonElement("""["08:00","22:00"]"""), "timesPerDay" to 2L, "everyDays" to 2L, "rampUpDays" to 14L, "comment" to "Trial",
+        ),
+        "intake_exceptions" to mapOf("medicationDefId" to "cet", "date" to "2026-11-20", "time" to "22:00", "taken" to true, "dose" to 5.0),
         "vital_entries" to mapOf(
             "timestamp" to TestData.NOW, "date" to "2026-11-20", "heartRate" to 88L, "systolic" to 120L, "diastolic" to 80L, "spo2" to 98L, "position" to "SITTING", "comment" to "Rested",
         ),
@@ -103,7 +107,7 @@ class IssueTextsTest {
     fun `every field has a label and a value in words`() {
         val order = res.getString(R.string.field_order)
         val empty = res.getString(R.string.settle_empty_value)
-        for (table in SyncTables.all.filter { !it.serverOnly }) {
+        for (table in SyncTables.all) {
             val row = filled.getValue(table.name)
             assertEquals(table.fields.toSet(), row.keys, "${table.name}: a new field needs a text here")
             for (group in table.groups.keys) {
@@ -142,6 +146,12 @@ class IssueTextsTest {
         assertEquals("Ibuprofen · Severe · Hives", value("profile", "intolerances"))
         assertEquals("Lie down\nby Dr Example\n1 Oct 2026", value("profile", "emergencyPlan"))
         assertEquals("empty", value("drink_entries", "comment", "comment" to null))
+        assertEquals("1 Nov 2026 – 18 Nov 2026 · switched off", value("medication_schedules", "startDate"))
+        assertEquals("from 1 Nov 2026", value("medication_schedules", "startDate", "endDate" to null, "paused" to false, "countsUntil" to 0L))
+        assertEquals("10 mg · 08:00, 22:00 · every 2 days", value("medication_schedules", "dose"))
+        assertEquals("5 mg", value("intake_exceptions", "taken"))
+        assertEquals("left out", value("intake_exceptions", "taken", "taken" to false, "dose" to null))
+        assertEquals("as planned", value("intake_exceptions", "taken", "dose" to null))
     }
 
     @Test
@@ -152,6 +162,19 @@ class IssueTextsTest {
         assertEquals(listOf("Foods", "Rice", null), head(issue("food_items")))
         assertEquals(listOf("Check-in", null, "Fri 20 Nov"), head(issue("daily_logs")))
         assertEquals(listOf("Profile", null, null), head(issue("profile")))
+        assertEquals(listOf("Regular medication", "Cetirizine", "1 Nov 2026 – 18 Nov 2026 · switched off"), head(issue("medication_schedules")))
+        assertEquals(listOf("Regular medication", "Cetirizine", "Fri 20 Nov, 22:00"), head(issue("intake_exceptions")))
+    }
+
+    @Test
+    fun `two plans for the same days say what to do`() {
+        fun refused(code: String) = SyncIssue(
+            table("medication_schedules"), "id", SyncQuestion.REJECTED, emptySet(), code, "overlaps the phase from 2026-11-01",
+            SyncContent(filled.getValue("medication_schedules"), false), TestData.NOW, null, null, null,
+        )
+        assertEquals("Overlaps another phase of this medication.", texts.reason(refused("schedule_overlap")))
+        assertTrue("change where one of them begins or ends" in texts.explanation(refused("schedule_overlap")))
+        assertEquals(res.getString(R.string.settle_rejected_text), texts.explanation(refused("validation")))
     }
 
     @Test

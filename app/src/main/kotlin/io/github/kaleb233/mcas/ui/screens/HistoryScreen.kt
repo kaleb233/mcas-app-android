@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.DaySummaryDto
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
@@ -107,7 +108,7 @@ fun HistoryScreen(data: HistoryData, modifier: Modifier = Modifier, scroll: Scro
             McasCard {
                 CardTitle(formatDayHeader(data.selected, data.today, locale))
                 when {
-                    loaded -> DaySummary(data.days[data.selected])
+                    loaded -> DaySummary(data.days[data.selected], data.catalog)
                     data.problem != null -> {
                         val text = problemText(data.problem, res, offline = !data.online)
                         Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
@@ -121,7 +122,7 @@ fun HistoryScreen(data: HistoryData, modifier: Modifier = Modifier, scroll: Scro
 }
 
 @Composable
-private fun DaySummary(day: DaySummaryDto?) {
+private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
     val locale = currentLocale
     if (day == null) {
         Text(stringResource(R.string.timeline_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -129,7 +130,8 @@ private fun DaySummary(day: DaySummaryDto?) {
     }
     val energy = day.dailyLog?.energyLevel
     val symptomFree = day.dailyLog?.symptomFree == true
-    if (energy != null || symptomFree || day.reactionCount > 0) {
+    val skipped = day.skippedMedicationIds.distinct()
+    if (energy != null || symptomFree || day.reactionCount > 0 || skipped.isNotEmpty()) {
         ChipGroup {
             energy?.let {
                 val tone = when {
@@ -142,6 +144,10 @@ private fun DaySummary(day: DaySummaryDto?) {
             if (symptomFree) StatusBadge(stringResource(R.string.history_symptom_free), Tone.Green, icon = TablerIcons.CircleCheck)
             if (day.reactionCount > 0) {
                 StatusBadge(pluralStringResource(R.plurals.history_reaction_count, day.reactionCount, day.reactionCount), Tone.Red, icon = TablerIcons.AlertTriangle)
+            }
+            for (id in skipped) {
+                val name = catalog?.medications?.firstOrNull { it.id == id }?.name ?: "?"
+                StatusBadge(stringResource(R.string.standing_skipped_name, name), Tone.Orange, icon = TablerIcons.X)
             }
         }
     }

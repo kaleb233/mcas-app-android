@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +31,11 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.mcas.core.NightTime
 import com.mcas.core.Rules
 import com.mcas.core.api.DailyLogDto
@@ -38,6 +43,7 @@ import com.mcas.core.api.Protocol.DailyLogFields
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.data.reminder.Filled
+import io.github.kaleb233.mcas.designsystem.component.BadgeStyle
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
 import io.github.kaleb233.mcas.designsystem.component.ChipGroup
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
@@ -54,11 +60,13 @@ import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.SgPicker
 import io.github.kaleb233.mcas.designsystem.component.StatTile
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
+import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.component.TimelineRow
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.designsystem.theme.wholeWords
 import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.LocalClock24
 import io.github.kaleb233.mcas.ui.components.DatePickerDialog
@@ -71,6 +79,11 @@ import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.problemText
+import io.github.kaleb233.mcas.ui.standing.IntakeMark
+import io.github.kaleb233.mcas.ui.standing.IntakeState
+import io.github.kaleb233.mcas.ui.standing.StandingLine
+import io.github.kaleb233.mcas.ui.standing.standingLines
+import io.github.kaleb233.mcas.ui.standing.standingTexts
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.timeText
 import io.github.kaleb233.mcas.ui.today.EnergyDay
@@ -103,6 +116,9 @@ data class TodayActions(
     val fillEnergy: (LocalDate, Int?) -> Unit = { _, _ -> },
     val retry: () -> Unit = {},
     val openCard: () -> Unit = {},
+    /** The planned intakes of a medication on this day, to say what was different. */
+    val openIntakes: (medicationId: String) -> Unit = {},
+    val openStanding: () -> Unit = {},
     /** Standalone mode: the page with the backups. */
     val openBackups: () -> Unit = {},
     val openSync: () -> Unit = {},
@@ -116,6 +132,7 @@ fun TodayScreen(
     modifier: Modifier = Modifier,
     scroll: ScrollState = rememberScrollState(),
     zone: ZoneId = ZoneId.systemDefault(),
+    now: Long = System.currentTimeMillis(),
     actions: TodayActions = TodayActions(),
 ) {
     val locale = currentLocale
@@ -187,6 +204,7 @@ fun TodayScreen(
                 StatTile(stringResource(R.string.day_meals), formatInt(stats.meals, locale), Modifier.weight(1f).fillMaxHeight())
                 StatTile(stringResource(R.string.day_wakes), "${stats.wakes}×", Modifier.weight(1f).fillMaxHeight())
             }
+            if (day.standing.isNotEmpty()) StandingCard(standingLines(day.standing, data.catalog, now, standingTexts()), actions)
             McasCard {
                 CardTitle(stringResource(R.string.timeline_title)) {
                     if (data.live == LiveState.Live) StatusBadge(stringResource(R.string.live_badge), Tone.Green, icon = TablerIcons.CircleCheck)
@@ -213,6 +231,45 @@ fun TodayScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * The regular medication of the day (ADR 0023): it counts by itself, so this only shows what counts and is the way to say
+ * what was different. One line per medication, all of it one button: times are too small to be hit one by one.
+ */
+@Composable
+private fun StandingCard(lines: List<StandingLine>, actions: TodayActions) {
+    McasCard {
+        CardTitle(stringResource(R.string.standing_title)) { SubtleButton(stringResource(R.string.standing_all), actions.openStanding) }
+        for (line in lines) {
+            Column(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.openIntakes(line.medicationId) }.padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(listOfNotNull(line.name, line.dose).joinToString(" "), style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.SemiBold)
+                ChipGroup { for (intake in line.intakes) IntakeBadge(intake) }
+            }
+        }
+        Text(stringResource(R.string.standing_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A planned intake: counted, still to come, left out, or with another dose – always with its own icon. */
+@Composable
+private fun IntakeBadge(intake: IntakeMark) {
+    val spoken = when (intake.state) {
+        IntakeState.Taken -> stringResource(R.string.standing_state_taken)
+        IntakeState.Later -> stringResource(R.string.standing_state_later)
+        IntakeState.Skipped -> stringResource(R.string.standing_skipped)
+        IntakeState.Other -> stringResource(R.string.standing_other_dose)
+    }
+    val said = Modifier.semantics { contentDescription = listOfNotNull(intake.time, spoken, intake.dose).joinToString(", ") }
+    when (intake.state) {
+        IntakeState.Taken -> StatusBadge(intake.time, Tone.Grape, said, icon = TablerIcons.Check, caps = false)
+        IntakeState.Later -> StatusBadge(intake.time, Tone.Gray, said, BadgeStyle.Outline, TablerIcons.Clock, caps = false)
+        IntakeState.Skipped -> StatusBadge("${intake.time} · $spoken", Tone.Orange, said, BadgeStyle.Filled, TablerIcons.X, caps = false)
+        IntakeState.Other -> StatusBadge(listOfNotNull(intake.time, intake.dose ?: spoken).joinToString(" · "), Tone.Orange, said, icon = TablerIcons.ArrowsExchange, caps = false)
     }
 }
 

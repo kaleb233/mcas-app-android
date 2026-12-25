@@ -71,6 +71,9 @@ object TablerIcons {
     val DeviceFloppy: ImageVector by lazy { icon("device-floppy", "M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2", "M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M14 4l0 4l-6 0l0 -4") }
     val Folder: ImageVector by lazy { icon("folder", "M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2") }
     val History: ImageVector by lazy { icon("history", "M12 8l0 4l2 2", "M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5") }
+    val ArrowsExchange: ImageVector by lazy { icon("arrows-exchange", "M7 10h14l-4 -4", "M17 14h-14l4 4") }
+    val CalendarPause: ImageVector by lazy { icon("calendar-pause", "M13 21h-7a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v6", "M16 3v4", "M8 3v4", "M4 11h16", "M17 17v5", "M21 17v5") }
+    val PlayerStop: ImageVector by lazy { icon("player-stop", "M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10") }
 
     private fun icon(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(

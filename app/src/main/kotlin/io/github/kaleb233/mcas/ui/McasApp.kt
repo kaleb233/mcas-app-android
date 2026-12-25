@@ -74,6 +74,8 @@ import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsActions
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import com.mcas.core.PairingLink
+import com.mcas.core.api.McasJson
+import com.mcas.core.api.ScheduleSuggestionDto
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.R
@@ -117,12 +119,26 @@ import io.github.kaleb233.mcas.ui.screens.SettleItemActions
 import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
 import io.github.kaleb233.mcas.ui.screens.SettleScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
+import io.github.kaleb233.mcas.ui.screens.StandingActions
+import io.github.kaleb233.mcas.ui.screens.StandingItemScreen
+import io.github.kaleb233.mcas.ui.screens.StandingScreen
 import io.github.kaleb233.mcas.ui.screens.SyncActions
 import io.github.kaleb233.mcas.ui.screens.SyncScreen
 import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayActions
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
 import io.github.kaleb233.mcas.ui.setup.PairViewModel
+import io.github.kaleb233.mcas.ui.standing.IntakeActions
+import io.github.kaleb233.mcas.ui.standing.IntakeSheet
+import io.github.kaleb233.mcas.ui.standing.IntakeViewModel
+import io.github.kaleb233.mcas.ui.standing.PauseActions
+import io.github.kaleb233.mcas.ui.standing.PauseSheet
+import io.github.kaleb233.mcas.ui.standing.PauseViewModel
+import io.github.kaleb233.mcas.ui.standing.PhaseActions
+import io.github.kaleb233.mcas.ui.standing.PhaseMode
+import io.github.kaleb233.mcas.ui.standing.PhaseSheet
+import io.github.kaleb233.mcas.ui.standing.PhaseViewModel
+import io.github.kaleb233.mcas.ui.standing.StandingViewModel
 import io.github.kaleb233.mcas.ui.sync.LoadViewModel
 import io.github.kaleb233.mcas.ui.sync.SettleItemViewModel
 import io.github.kaleb233.mcas.ui.sync.SettleViewModel
@@ -202,6 +218,25 @@ object EmergencyCardRoute
 /** The profile behind the card: a page over the tabs (a long form, saved or discarded as a whole). */
 @Serializable
 object ProfileRoute
+
+/** The regular medication: all of it, and one medication with its phases. */
+@Serializable
+object StandingRoute
+
+@Serializable
+data class StandingItemRoute(val medicationId: String)
+
+/** What was different about the planned intakes of a medication on [date]. */
+@Serializable
+data class IntakeRoute(val medicationId: String, val date: String)
+
+/** Pausing a medication or ending it; [open]: until further notice, asked because planned phases go with it. */
+@Serializable
+data class PauseRoute(val medicationId: String, val end: Boolean = false, val open: Boolean = false)
+
+/** The form of a phase in one of its modes; [suggestion] as JSON, [count] as in [PhaseViewModel]. */
+@Serializable
+data class PhaseRoute(val mode: String, val phaseId: String? = null, val suggestion: String? = null, val count: Boolean = false)
 
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
@@ -425,6 +460,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                         TodayScreen(
                             data,
                             zone = graph.zone(),
+                            now = graph.clock(),
                             actions = TodayActions(
                                 previousDay = vm::previousDay,
                                 nextDay = vm::nextDay,
@@ -435,6 +471,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 fillEnergy = vm::fillEnergy,
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
+                                openIntakes = { id -> nav.navigate(IntakeRoute(id, data.date.toString())) },
+                                openStanding = { nav.navigate(StandingRoute) },
                                 openBackups = { nav.navigate(DataRoute) },
                                 openSync = { nav.navigate(SyncRoute) },
                                 openSettle = { nav.navigate(SettleRoute) },
@@ -514,6 +552,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             actions = MoreActions(
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openProfile = { nav.navigate(ProfileRoute) },
+                                openStanding = { nav.navigate(StandingRoute) },
                                 openCatalog = { type -> nav.navigate(CatalogRoute(type.name)) },
                                 setTheme = vm::setTheme,
                                 setLanguage = platform.setLanguage,
@@ -647,6 +686,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             ),
                         )
                     }
+                    composable<StandingRoute> { StandingPage(graph, nav, medicationId = null) }
+                    composable<StandingItemRoute> { entry -> StandingPage(graph, nav, entry.toRoute<StandingItemRoute>().medicationId) }
                     composable<EmergencyCardRoute> {
                         val vm: EmergencyCardViewModel = viewModel { EmergencyCardViewModel(graph) }
                         val data by vm.state.collectAsStateWithLifecycle()
@@ -686,7 +727,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                         }
                     }
                     composable<LicensesRoute> { LicensesScreen(onBack = { nav.popBackStack() }) }
-                    dialog<EntryRoute>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { entry ->
+                    dialog<EntryRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<EntryRoute>()
                         val vm: EntryViewModel = viewModel {
                             EntryViewModel(graph, createSavedStateHandle(), EntryKind.valueOf(route.kind), LocalDate.parse(route.date), route.id)
@@ -710,7 +751,41 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             )
                         }
                     }
-                    dialog<CatalogItemRoute>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { entry ->
+                    dialog<IntakeRoute>(dialogProperties = SHEET) { entry ->
+                        val route = entry.toRoute<IntakeRoute>()
+                        val vm: IntakeViewModel = viewModel { IntakeViewModel(graph, createSavedStateHandle(), route.medicationId, LocalDate.parse(route.date)) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
+                        EntryDialog { IntakeSheet(state, IntakeActions(edit = vm::edit, save = vm::save, close = vm::close)) }
+                    }
+                    dialog<PauseRoute>(dialogProperties = SHEET) { entry ->
+                        val route = entry.toRoute<PauseRoute>()
+                        val vm: PauseViewModel = viewModel { PauseViewModel(graph, createSavedStateHandle(), route.medicationId, route.end, route.open) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
+                        EntryDialog { PauseSheet(state, PauseActions(setOpen = vm::setOpen, setDay = vm::setDay, save = vm::save, close = vm::close)) }
+                    }
+                    dialog<PhaseRoute>(dialogProperties = SHEET) { entry ->
+                        val route = entry.toRoute<PhaseRoute>()
+                        val vm: PhaseViewModel = viewModel {
+                            PhaseViewModel(
+                                graph, createSavedStateHandle(), PhaseMode.valueOf(route.mode), route.phaseId,
+                                route.suggestion?.let { McasJson.decodeFromString(ScheduleSuggestionDto.serializer(), it) }, route.count,
+                            )
+                        }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
+                        EntryDialog {
+                            PhaseSheet(
+                                state,
+                                PhaseActions(
+                                    edit = vm::edit, pickMedication = vm::pickMedication, createMedication = vm::createMedication,
+                                    save = vm::save, delete = vm::delete, close = vm::close,
+                                ),
+                            )
+                        }
+                    }
+                    dialog<CatalogItemRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<CatalogItemRoute>()
                         val vm: CatalogItemViewModel = viewModel { CatalogItemViewModel(graph, createSavedStateHandle(), CatalogType.valueOf(route.type), route.id) }
                         val state by vm.state.collectAsStateWithLifecycle()
@@ -729,6 +804,28 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             McasSnackbar(data.visuals.message)
         }
     }
+}
+
+/** The regular medication, or one medication of it with its phases ([medicationId]). */
+@Composable
+private fun StandingPage(graph: AppGraph, nav: NavHostController, medicationId: String?) {
+    val vm: StandingViewModel = viewModel { StandingViewModel(graph, createSavedStateHandle()) }
+    val data by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.shown() }
+    val actions = StandingActions(
+        back = { nav.popBackStack() },
+        add = { nav.navigate(PhaseRoute(PhaseMode.New.name)) },
+        adopt = { nav.navigate(PhaseRoute(PhaseMode.New.name, suggestion = McasJson.encodeToString(ScheduleSuggestionDto.serializer(), it))) },
+        open = { nav.navigate(StandingItemRoute(it)) },
+        switch = vm::switch,
+        sendAgain = vm::sendAgain,
+        pause = { id, open -> nav.navigate(PauseRoute(id, open = open)) },
+        end = { nav.navigate(PauseRoute(it, end = true)) },
+        change = { nav.navigate(PhaseRoute(PhaseMode.Change.name, it.id)) },
+        edit = { phase, count -> nav.navigate(PhaseRoute(PhaseMode.Edit.name, phase.id, count = count)) },
+        retry = vm::refresh,
+    )
+    if (medicationId == null) StandingScreen(data, actions = actions) else StandingItemScreen(data, medicationId, actions = actions)
 }
 
 /** The data on this phone cannot be opened: the person decides what happens (never deleted by itself). */
@@ -785,9 +882,13 @@ private fun tabOf(destination: NavDestination): Destination? = when {
     else -> null
 }
 
+/** Sheets draw their own window, up to the edges of the screen. */
+private val SHEET = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+
 /** Sheets and pages with fields that would be lost with them. */
 private fun isForm(destination: NavDestination): Boolean =
-    destination.hasRoute<EntryRoute>() || destination.hasRoute<CatalogItemRoute>() || destination.hasRoute<ProfileRoute>()
+    destination.hasRoute<EntryRoute>() || destination.hasRoute<CatalogItemRoute>() || destination.hasRoute<ProfileRoute>() ||
+        destination.hasRoute<PhaseRoute>() || destination.hasRoute<PauseRoute>() || destination.hasRoute<IntakeRoute>()
 
 /** The sheet over a dimmed screen, above the keyboard; a tap outside does not close it (typed data would be lost). */
 @Composable
@@ -821,9 +922,11 @@ private fun navigateTo(nav: NavHostController, destination: Destination) {
     }
 }
 
-/** The sheet or page of the entry behind a question; null for a check-in, which is edited on its day. */
+/** The sheet or page of the entry behind a question; null for a check-in or a planned intake, which is edited on its day. */
 private fun sheetOf(issue: SyncIssue): Any? {
     val table = issue.table.name
+    // All its phases: one of them has to make room for the other.
+    if (table == "medication_schedules") return StandingItemRoute(issue.phone.fields.getValue("medicationDefId") as String)
     CatalogType.entries.firstOrNull { it.table == table }?.let { return CatalogItemRoute(it.name, issue.id) }
     if (table == "profile") return ProfileRoute
     val kind = EntryKind.entries.firstOrNull { it.table == table } ?: return null
