@@ -302,6 +302,9 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   bildschirmgroße Dialoge und nicht betroffen.
 - Setzt ein Test in `AppFlowTest` selbst einen Compose-Zustand (`openToday`), danach `Snapshot.sendApplyNotifications()`: Liefen
   in derselben JVM schon andere Tests, merkt es sonst niemand.
+- Endet ein Test in `AppFlowTest`, räumt Android die offenen Ansichten in wechselnder Reihenfolge ab, und eine Seite lädt dabei
+  vielleicht noch einmal nach. `InProcessServer` ist deshalb nach `close()` nicht erreichbar, statt irgendwie zu scheitern. Ein
+  Test, der nur manchmal scheitert, fällt mit acht Kopien von sich selbst in einem Lauf auf.
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
   (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 

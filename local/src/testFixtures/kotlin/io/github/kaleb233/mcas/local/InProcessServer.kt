@@ -74,7 +74,13 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
         epoch++
     }
 
-    override fun close() = database.close()
+    private var closed = false
+
+    /** From now on the phones cannot reach it: what an app still asks while a test ends must not fail in another way. */
+    override fun close() {
+        closed = true
+        database.close()
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun <I, O> answer(context: WriteContext, endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>): O {
@@ -127,6 +133,7 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
 
         override suspend fun <I, O> call(endpoint: Endpoint<I, O>, input: I, path: Map<String, String>, query: Map<String, String?>, editedAt: Long?): Answer<O> {
             calls += endpoint
+            if (closed) throw McasException(Problem.Unreachable)
             down?.let { throw McasException(it) }
             before(endpoint)
             val answer = answer(WriteContext(source, merge = editedAt != null), endpoint, input, path, query)
