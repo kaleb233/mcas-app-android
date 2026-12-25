@@ -4,7 +4,8 @@
 
 Native Android-App zum MCAS Tracker Server (`kaleb233/mcas-backend`, Phase 3 der dortigen Roadmap). Drei Modi:
 **Client** (nur API), **Standalone** (eigene SQLite), **Standalone + Sync**; Wahl bei der Einrichtung, Wechsel in beide
-Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Modus → 3d Standalone → 3e Sync → 3f ff.
+Richtungen. Reihenfolge: 3b Gerüst + Gestaltung (dieses Repo) → 3c Client-Modus → 3d Standalone → 3e Sync → 3f Einfacher
+erfassen → 3g ff.
 Plan, Entscheidungen und Spezifikation des nächsten Schritts stehen im Server-Repo: `docs/roadmap.md` (Phase 3),
 ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0019 (Gestaltung), 0020 (Versionen),
 0021 (Standalone-Kern), 0022 (Abgleich).
@@ -40,8 +41,9 @@ ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0
   `noBackupFilesDir/standalone/mcas.db`, Journal DELETE, eine Verbindung hinter einer Sperre. Backups über das Storage
   Access Framework (Datei von Hand, Ordner für die täglichen), täglich mit WorkManager 2.12 (startet nur bei Bedarf).
 - Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79. Die eigene
-  Datenbank läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf einmal
-  auf einem Emulator mit Android 10 (`app/src/androidTest`: `StandaloneDeviceTest`, `SyncDeviceTest`). Abgleich: `core`s
+  Datenbank läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf auf
+  Emulatoren mit Android 10 und 16 (`app/src/androidTest`: `StandaloneDeviceTest`, `SyncDeviceTest`, `ReminderDeviceTest` –
+  der tippt mit UI Automator auf die Benachrichtigung; Bilder davon als Artefakt `shade-android-…`). Abgleich: `core`s
   `SyncContract` auf diesem SQLite, `SyncEngineTest` mit `InProcessServer`, `:local:integrationTest` gegen den echten
   Server. `:app:appFlowTest` (`AppFlowTest`) bedient die ganze App: Navigation, Ansichten, ViewModels, SQLite. Update-Test
   (`scripts/update_test.py`, Emulator mit Android 16): vorige Version einrichten und etwas erfassen, diese darüber
@@ -50,8 +52,8 @@ ADR 0016 (mobiler Client), 0017 (Geräte koppeln), 0018 (Writes für Clients), 0
   Release-Schlüssel). Schlüssel über `MCAS_KEYSTORE_FILE`/`_PASSWORD`, `MCAS_KEY_ALIAS`/`_PASSWORD` (nur CI).
 - CI `.github/workflows/ci.yml`: `lint testDebugUnitTest :app:appFlowTest verifyRoborazziDebug :client:test :local:test
   :client:integrationTest :local:integrationTest assemblePreview`, danach `scripts/check_apk.py` (Migrationen, SQLite je
-  ABI, 16-KB-Seiten), Vorschau-APK als Artefakt; Job `device` (Emulator API 29, x86_64) führt `connectedDebugAndroidTest`
-  aus; Job `update` (Emulator API 36) baut die vorige Version (letztes Release, sonst `HEAD^1`) und diese und führt den
+  ABI, 16-KB-Seiten), Vorschau-APK als Artefakt; Job `device` (Emulatoren API 29 und 36, x86_64) führt
+  `connectedDebugAndroidTest` aus; Job `update` (Emulator API 36) baut die vorige Version (letztes Release, sonst `HEAD^1`) und diese und führt den
   Update-Test aus; Job `server-image` prüft beide `integrationTest` gegen `ghcr.io/kaleb233/mcas-backend:latest`; auf
   `main` signiertes Release `v0.1.N` (Tag + GitHub Release mit APK und SHA-256), nur nach `check`, `device` und `update`
   und nur mit dem Schlüssel des letzten Releases.
@@ -83,6 +85,9 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           bereit, Daten werden geladen, nicht lesbar; alle Wechsel des Modus) + Connection
 │                           (RemoteConnection, LocalConnection mit optionalem Sync), ServerLink (API, Live, Status und
 │                           Trennen des gekoppelten Servers), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
+├── data/reminder/          DailyEnergy (Energie eintragen, ohne Fremdes zu überschreiben; wartende Antworten), Reminder (wann
+│                           gefragt wird, ReminderTimes), ReminderNotification (Skala, EnergyTap), ReminderStore,
+│                           ReminderAndroid (AlarmManager, Empfänger, WorkManager-Wiederholung)
 ├── data/backup/            BackupService (von Hand mit SHA-256-Prüfung, täglich mit .partial und Aufbewahrung,
 │                           Prüfen vor dem Einspielen), BackupState (DataStore), BackupWork (WorkManager),
 │                           Documents (SAF)
@@ -93,7 +98,8 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/Format.kt            Datum über ICU-Skeletons, Zahlen, Uhrzeit nach 12/24-h-Einstellung (LocalClock24)
 ├── ui/Labels.kt, CatalogLabels.kt, Problems.kt   Namen, Kategorien, Konfliktfelder; Fehlertexte je Problem
 ├── ui/entry/               Drafts (Entwürfe, Regeln aus core.Rules), EntryViewModel, EntrySheets (acht Arten)
-├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs)
+├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs; EnergyDay: die
+│                           Karte oben in „Heute“)
 ├── ui/backup/              Standalone-Einrichtung, „Daten auf diesem Handy“, Daten nicht lesbar (ViewModels)
 ├── ui/sync/                SyncNotice (was zu tun ist), ViewModels (Laden, Abgleich, Klären), IssueTexts (Einträge und
 │                           Fragen in Worten)
@@ -107,11 +113,12 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
                             Mehr, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
                             (Laden, Abgleich, Klären)
-app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes (Ordner, Planer), ScreenshotTest
+app/src/main/res/layout/    nur die Benachrichtigung der Erinnerung (RemoteViews; Farben in values/, values-night/)
+app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ScreenshotTest
                             (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
                             AppFlowTest (die ganze App, eigener Task), StringsTest, LabelsTest, ViewModel-, Entwurfs-,
                             Speicher-, Sitzungs-, Abgleich- und Backup-Tests; androidx/sqlite/SQLiteException (Test-Ersatz)
-app/src/androidTest/kotlin/…  StandaloneDeviceTest, SyncDeviceTest (nur auf dem CI-Emulator, Android 10)
+app/src/androidTest/kotlin/…  StandaloneDeviceTest, SyncDeviceTest, ReminderDeviceTest (nur auf den CI-Emulatoren)
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
 designsystem/…/designsystem/{theme, component, icon, catalog}
 backend/                    Git-Submodul kaleb233/mcas-backend (core)
@@ -174,6 +181,15 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   - Laden und Neuladen immer in `tmp/loading.db`, übernommen erst, wenn alles da ist; ein vorhandener Stand bleibt als
     vorheriger Stand. „Backup einspielen“ gibt es hier nicht, und „Heute“ erinnert nicht an Backups.
   - „Heute“ sagt nur etwas, wenn etwas zu tun ist (`SyncNotice`). Der Abgleich verlangt API-Revision 3, der Client-Modus 2.
+- **Energie jeden Tag** (Plan vom 24.12.2026): der eine Wert, der an jedem Tag da sein soll.
+  - Eintragen über `DailyEnergy.fill(day, level, seen)` – von der Karte in „Heute“ und der Benachrichtigung aus. Füllt nur
+    Leeres oder ersetzt, was die Person sah (`seen`); ein Wert von anderswo bleibt (`Filled.Taken`). Die Antwort liegt zuerst
+    im `ReminderStore` und erst danach geht sie an den Server: Android kann die App jederzeit beenden.
+  - Höchstens eine Benachrichtigung, jede Frage nur einmal (`ReminderState.asked`), egal was die App weckt (Alarm, Neustart,
+    Uhr oder Zeitzone verstellt). Kein genauer Alarm, keine Berechtigung dafür; `POST_NOTIFICATIONS` erst beim Einschalten.
+  - Ausnahme von „im Hintergrund keine Verbindung“: zur Erinnerungszeit eine Abfrage, ob der Wert da ist, und die Antwort
+    selbst. `Session(visible = …)` hält alles andere zurück (Katalog, Status), wenn niemand die App ansieht.
+  - Uhrzeiten vor 12 Uhr meinen den Vortag (`NightTime`), bis 5 Uhr fragt auch „Heute“ nur nach ihm.
 - **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
   401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
   nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
@@ -248,6 +264,14 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Compose beobachtet nur, was die Composition selbst liest – ein Zustand, der nur in `SideEffect { }` gelesen wird,
   löst nichts aus. So blieb der Start im Standalone-Modus leer, sobald die Datenbank nach den Einstellungen geladen
   war (`MainActivity`, seit 3c-1; fiel erst im Update-Test auf, jetzt `MainActivityTest`).
+- Benachrichtigung mit eigenem Inhalt (`RemoteViews`): Android zeichnet sie außerhalb der App. Farben als Ressourcen
+  (`values`, `values-night`; `ReminderAndroidTest` vergleicht sie mit `EnergyColors`), Texte im Code setzen (`@string` im
+  Layout nähme die Sprache des Handys statt der App), zugeklappt nur 48 dp hoch (kleinste Schrift in dp, sonst bei 200 %
+  abgeschnitten). Robolectric rendert Androids echte Vorlage: `Notification.Builder.recoverBuilder(…).createBigContentView()`.
+- Robolectric startet die echte `McasApplication` mit: Ihr Graph läuft nebenher und räumt z. B. Benachrichtigungen weg. Tests
+  mit Androids `NotificationManager` beenden zuerst `app.graph.appScope`. `preferencesDataStore` gibt es je Prozess nur
+  einmal, über alle Testklassen hinweg – Speicher-Tests bekommen eine eigene Datei (`ReminderStoreTest`).
+- Einen Test wirklich wiederholen: `--rerun`, sonst kommt das Ergebnis aus dem Build-Cache.
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
   (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
@@ -261,4 +285,9 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [ ] 3e – Abgleich (Plan freigegeben 24.12.2026; Spezifikation in der Roadmap des Servers):
   - [x] 3e-1 Server und `core` (kaleb233/mcas-backend#18)
   - [x] 3e-2 Abgleich mit Daten vom Server (kaleb233/mcas-app-android#8)
-  - [ ] 3e-3 Standalone-Daten zum Server mitnehmen
+  - [ ] 3e-3 Standalone-Daten zum Server mitnehmen (nach 3f)
+- [ ] 3f – Einfacher erfassen (Plan freigegeben 25.12.2026):
+  - [x] 3f-1 Energie jeden Tag: Karte in „Heute“ und Erinnerung (dieses Repo)
+  - [ ] 3f-2 Dauermedikation in Server, `core` und Web; Energie im Vorher/Nachher (Server-Repo)
+  - [ ] 3f-3 Dauermedikation in der App
+  - [ ] 3f-4 Versuche und übliche Mahlzeiten (eigener Plan)
