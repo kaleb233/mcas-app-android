@@ -107,12 +107,21 @@ jobs:
             ${{ steps.apk.outputs.name }}
             ${{ steps.apk.outputs.name }}.sha256
 
-  # The data on the phone: its database (bundled SQLite, core's migrations, backups and the checks before a restore) and
-  # the sync run once on a real Android – the oldest the app supports – before they reach a phone.
+  # What only a real Android can show, on the oldest one the app supports and on a current one: the data on the phone
+  # (bundled SQLite, core's migrations, backups and the checks before a restore), the sync, and the reminder, whose
+  # notification the system draws – a person taps on it in the shade.
   device:
-    name: Data on the phone on an Android 10 emulator
+    name: Data and reminder on Android ${{ matrix.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: 10
+            api: 29
+          - android: 16
+            api: 36
     steps:
       - uses: actions/checkout@v4
         with:
@@ -151,24 +160,35 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build the app and its device test
+      - name: Build the app and its device tests
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 
-      - name: Device test on Android 10 (x86_64)
+      - name: Device tests on Android ${{ matrix.android }} (x86_64)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 29
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: default
+          profile: pixel_6
+          ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: ./gradlew :app:connectedDebugAndroidTest
+
+      # The reminder as Android shows it, for the review: only the app's sample notification on an empty emulator.
+      - name: Pictures of the notification shade
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shade-android-${{ matrix.android }}
+          path: app/build/outputs/connected_android_test_additional_output
+          if-no-files-found: ignore
 
       - name: Device test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: device-test-report
+          name: device-test-report-android-${{ matrix.android }}
           path: app/build/reports/androidTests
           if-no-files-found: ignore
 
