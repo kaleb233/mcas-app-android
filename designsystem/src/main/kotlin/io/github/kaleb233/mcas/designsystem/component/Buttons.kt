@@ -62,10 +62,11 @@ fun TonalButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 }
 
 @Composable
-fun OutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+fun OutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
     OutlinedButton(
         onClick,
         modifier,
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -75,10 +76,11 @@ fun OutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun SubtleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, tone: Tone? = null) {
+fun SubtleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, tone: Tone? = null, enabled: Boolean = true) {
     TextButton(
         onClick,
         modifier,
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         colors = if (tone == null) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColors(contentColor = McasTheme.tone(tone).text),
     ) {

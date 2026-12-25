@@ -88,7 +88,7 @@ fun energyLabel(level: Int): Int = when (level) {
 }
 
 /** "+1 · okay": a value of the energy scale in words, with a real minus sign. */
-fun energyText(res: Resources, level: Int): String {
-    val number = if (level > 0) "+$level" else "$level".replace('-', '−')
-    return "$number · ${res.getString(energyLabel(level))}"
-}
+fun energyText(res: Resources, level: Int): String = "${energyNumber(level)} · ${res.getString(energyLabel(level))}"
+
+/** "+1", "−2" */
+fun energyNumber(level: Int): String = if (level > 0) "+$level" else "$level".replace('-', '−')

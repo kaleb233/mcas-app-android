@@ -1,4 +1,5 @@
 package io.github.kaleb233.mcas.data.reminder
+import com.mcas.core.Ids
 
 import android.app.AlarmManager
 import android.app.Notification
@@ -22,10 +23,14 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
-import com.mcas.core.Ids
-import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
+import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EveningDto
+import com.mcas.core.api.EveningInput
+import com.mcas.core.api.MealDto
+import com.mcas.core.api.SeenUsualMealInput
+import com.mcas.core.api.UsualMealDto
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.FakeApi
 import io.github.kaleb233.mcas.FakeSettings
@@ -93,9 +98,9 @@ class ReminderAndroidTest {
         val settings = FakeSettings()
         val base = testGraph(api, scope, clock = { now }, settings = settings, reminders = fakes)
         val reminder = Reminder(
-            base.session, base.energy, settings, fakes.store, AndroidReminderAlarm(app), AndroidReminderNotifier(app, { now }, { TestData.ZONE }), { now }, { TestData.ZONE },
+            base.session, base.energy, base.evening, settings, fakes.store, AndroidReminderAlarm(app), AndroidReminderNotifier(app, { now }, { TestData.ZONE }), { now }, { TestData.ZONE },
         )
-        val graph = AppGraph(settings, base.session, base.connectivity, base.pairing, base.backups, base.energy, reminder, scope, { now }, { TestData.ZONE }, "test")
+        val graph = AppGraph(settings, base.session, base.connectivity, base.pairing, base.backups, base.energy, base.evening, reminder, scope, { now }, { TestData.ZONE }, "test")
         app.graph = graph
         scope.launch { graph.session.load() }
         idle()
@@ -110,8 +115,7 @@ class ReminderAndroidTest {
             )
         }
         on(Endpoints.patchDailyLog) { call ->
-            val date = call.path.getValue("date")
-            DailyLogDto(Ids.dailyLogId(date), date, null, null, 1, null, null, null, null, null, null, 1, 0, 0)
+            TestData.dailyLog(call.path.getValue("date"), energy = 1)
         }
     }
 
@@ -184,7 +188,7 @@ class ReminderAndroidTest {
         notification.contentIntent.send()
         val opened = shadowOf(app).nextStartedActivity
         assertEquals(MainActivity::class.java.name, opened.component?.className)
-        assertEquals(MainActivity.OPEN_TODAY, opened.action)
+        assertEquals(OpenToday(), OpenToday.of(opened))
     }
 
     @Test
@@ -200,13 +204,91 @@ class ReminderAndroidTest {
 
     @Test
     fun `the texts name the day and what became of the answer`() {
-        fun title(note: EnergyNote, today: LocalDate = day) = ReminderNotification.build(app, day, today, note, 1_000).extras.getCharSequence(Notification.EXTRA_TITLE)
+        fun title(note: DayNote, today: LocalDate = day) = ReminderNotification.build(app, day, today, note, 1_000).extras.getCharSequence(Notification.EXTRA_TITLE)
         assertEquals("Energy today?", title(EnergyNote.Open))
         assertEquals("Energy yesterday?", title(EnergyNote.Open, today = day.plusDays(1)))
         assertEquals("Saving +1 · okay …", title(EnergyNote.Sending(1)))
         assertEquals("Already entered: 0 · neutral", title(EnergyNote.Taken(0)))
         assertEquals("Will be sent later: −1 · poor", title(EnergyNote.Waiting(-1)))
         assertEquals("Not saved – please open the app", title(EnergyNote.Failed))
+    }
+
+    private val breakfast = UsualMealDto("m1", "Porridge", "08:00", listOf("f1"), "LARGE", null, 1, 0, 0)
+
+    @Test
+    fun `energy, then everything else as usual, both without opening the app`() {
+        val api = server()
+        var energy: Int? = null
+        api.on(Endpoints.day) { call ->
+            DayDetailDto(
+                call.path.getValue("date"), energy?.let { TestData.dailyLog(call.path.getValue("date"), it) }, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
+                emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), usualMeals = listOf(DayUsualMealDto(breakfast, null)),
+            )
+        }
+        api.on(Endpoints.patchDailyLog) { call -> TestData.dailyLog(call.path.getValue("date"), energy = 1).also { energy = 1 } }
+        api.on(Endpoints.evening) { call ->
+            val entry = MealDto(Ids.usualMealEntryId("m1", call.path.getValue("date")), call.path.getValue("date"), 0, "LARGE", null, null, listOf("f1"), 3, 0, 0)
+            EveningDto(TestData.dailyLog(call.path.getValue("date"), 1, Ratings(0, 0, 0), rev = 2), listOf(entry))
+        }
+        val graph = install(api)
+        scope.launch {
+            graph.evening.serverIs(5)
+            graph.reminder.set(ReminderSetting(on = true))
+        }
+        idle()
+        now = shadowOf(alarms).scheduledAlarms.first().triggerAtMs
+        shadowOf(alarms).scheduledAlarms.first().operation!!.send()
+        idle()
+        view(assertNotNull(shown()), big = false).findViewById<View>(R.id.energy_p1).performClick()
+        idle()
+
+        val question = assertNotNull(shown())
+        val large = view(question, big = true)
+        assertEquals("Saved: +1 · okay\nEverything else as usual?", large.findViewById<TextView>(R.id.reminder_title).text)
+        assertEquals("Yes enters: Porridge", large.findViewById<TextView>(R.id.reminder_enters).text)
+        val small = view(question, big = false)
+        assertEquals("Everything else as usual?", small.findViewById<TextView>(R.id.reminder_title).text)
+        small.findViewById<View>(R.id.evening_yes).performClick()
+        idle()
+        assertEquals(EveningInput(0, 0, 0, listOf(SeenUsualMealInput("m1", 1)), baseRev = 1), api.callsTo(Endpoints.evening).single().input)
+        val answer = assertNotNull(shown())
+        assertEquals("Saved: everything as usual", answer.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals("Porridge is in the journal.", answer.extras.getCharSequence(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `folded up it still says that the tapped energy was not saved, or not yet`() {
+        fun small(energy: EnergyNote?, today: LocalDate = day) =
+            view(ReminderNotification.build(app, day, today, EveningNote.Ask(energy, emptyList()), 1_000), big = false).findViewById<TextView>(R.id.reminder_title).text.toString()
+        assertEquals("Already entered: −1. Everything else as usual?", small(EnergyNote.Taken(-1)))
+        assertEquals("Will be sent later: +2. Yesterday everything else as usual?", small(EnergyNote.Waiting(2), today = day.plusDays(1)))
+        assertEquals("Everything else as usual?", small(EnergyNote.Saved(1)))
+        assertEquals("Everything else as usual?", small(null))
+    }
+
+    @Test
+    fun `no opens the app to say what was different on that day`() {
+        val note = EveningNote.Ask(EnergyNote.Saved(1), emptyList())
+        val notification = ReminderNotification.build(app, day, day.plusDays(1), note, 1_000)
+        val large = view(notification, big = true)
+        assertEquals("Saved: +1 · okay\nYesterday everything else as usual?", large.findViewById<TextView>(R.id.reminder_title).text)
+        assertEquals(View.GONE, large.findViewById<View>(R.id.reminder_enters).visibility)
+        for (view in listOf(large, view(notification, big = false))) {
+            view.findViewById<View>(R.id.evening_no).performClick()
+            val opened = shadowOf(app).nextStartedActivity
+            assertEquals(MainActivity::class.java.name, opened.component?.className)
+            assertEquals(OpenToday(different = day), OpenToday.of(opened))
+        }
+    }
+
+    @Test
+    fun `yes carries its day and the meals it named`() {
+        for (yes in listOf(EveningYes(day, emptyList()), EveningYes(day, listOf(KnownMeal.of(breakfast), KnownMeal("m2", "Tea & toast", "18:30", 9))))) {
+            assertEquals(yes, EveningYes.of(yes.putInto(Intent(app, ReminderReceiver::class.java))))
+        }
+        assertNull(EveningYes.of(Intent().setData(EnergyTap(day, 1, null).toUri())))
+        assertNull(EnergyTap.of(EveningYes(day, emptyList()).putInto(Intent()).data))
+        assertNull(OpenToday.of(Intent(Intent.ACTION_MAIN)))
     }
 
     @Test

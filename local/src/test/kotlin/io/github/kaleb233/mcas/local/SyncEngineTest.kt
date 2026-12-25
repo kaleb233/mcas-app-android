@@ -4,11 +4,10 @@ import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EveningInput
 import com.mcas.core.api.FoodInput
-import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MealInput
-import com.mcas.core.api.MedicationDefInput
-import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.UsualMealInput
 import com.mcas.core.store.Migrations
 import com.mcas.core.store.Sql
 import com.mcas.core.store.exec
@@ -339,11 +338,11 @@ class SyncEngineTest {
         // An older server version was installed again, or the app was updated first: the reason is the server's version, not
         // a missing page or a table it does not know.
         phone.network.down = null
-        for (revision in listOf(2, 3)) {
+        for (revision in 2..4) {
             phone.server.revision = revision
             phone.engine.start()
             advanceUntilIdle()
-            assertEquals(Problem.Incompatible(1, revision, "0.0.0", needed = 4), phone.state.problem)
+            assertEquals(Problem.Incompatible(1, revision, "0.0.0", needed = 5), phone.state.problem)
         }
         phone.server.revision = API_REVISION
         phone.engine.start()
@@ -427,44 +426,52 @@ class SyncEngineTest {
     }
 
     /**
-     * Turns the database in [file] into the one the app before the regular medication (schema 8) would have left: no table for
-     * the notes, no times of a phase – not even in the changes and the notes about the sync.
+     * Turns the database in [file] into the one the app before the evening answer (schema 9) would have left: no usual meals and
+     * no columns for the answer. Of the server's rows it had noted everything, also what it had no column for.
      */
     private fun makeOlder(file: File) = raw(file) { sql ->
-        val added = listOf("times", "everyDays", "countsFrom", "countsUntil", "paused")
-        sql.exec("DROP TABLE intake_exceptions")
-        for (column in added) sql.exec("ALTER TABLE medication_schedules DROP COLUMN $column")
-        for (table in listOf("change_log", "sync_rows")) sql.exec("DELETE FROM $table WHERE tbl = 'intake_exceptions'")
-        val paths = added.joinToString { "'$.$it'" }
-        sql.exec("UPDATE change_log SET snapshot = json_remove(snapshot, $paths) WHERE tbl = 'medication_schedules'")
-        sql.exec("UPDATE sync_state SET value = ? WHERE key = 'loaded'", "8:" + SyncTables.all.map { it.name }.filter { it != "intake_exceptions" }.joinToString(","))
-        sql.exec("PRAGMA user_version = 8")
+        val added = listOf("thirst", "nightRating", "complaints")
+        sql.exec("DROP TABLE usual_meals")
+        for (column in added) sql.exec("ALTER TABLE daily_logs DROP COLUMN $column")
+        for (table in listOf("change_log", "sync_rows")) sql.exec("DELETE FROM $table WHERE tbl = 'usual_meals'")
+        sql.exec("UPDATE change_log SET snapshot = json_remove(snapshot, ${added.joinToString { "'$.$it'" }}) WHERE tbl = 'daily_logs'")
+        sql.exec("UPDATE sync_state SET value = ? WHERE key = 'loaded'", "9:" + SyncTables.all.map { it.name }.filter { it != "usual_meals" }.joinToString(","))
+        sql.exec("PRAGMA user_version = 9")
         fun schema(db: Sql) = db.query("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name") { it.string(1) to it.string(2) }.toMap()
-        val before = raw(File(folder.newFolder(), "schema8.db")) { Migrations.migrate(it, 8); schema(it) }
+        val before = raw(File(folder.newFolder(), "schema9.db")) { Migrations.migrate(it, 9); schema(it) }
         assertEquals(before, schema(sql), "this is what the old app had")
+        assertTrue(sql.query("SELECT base FROM sync_rows WHERE tbl = 'daily_logs'") { it.string(1) }.all { "\"complaints\":1" in it }, "and noted")
     }
 
     @Test
     fun `an app that keeps more than the one before it loads that once, and what waited goes out`() = runTest {
         InProcessServer(folder.newFolder("server"), driver, { now() }, berlin).use { server ->
-            suspend fun McasApi.intakes() = get(Endpoints.day, path = mapOf("date" to day)).standing.map { it.time to it.dose }
-            // Set up in the web app while the phone still had the old app.
-            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine")).id
-            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", dose = 10.0, times = listOf("08:00", "22:00"), countsFrom = START - 10 * 86_400_000L))
-            server.web.call(Endpoints.saveIntakeException, IntakeExceptionInput(medication, day, "08:00", taken = false, baseRev = 0))
+            suspend fun McasApi.log() = get(Endpoints.day, path = mapOf("date" to day)).dailyLog!!.let { listOf(it.energyLevel, it.thirst, it.nightRating, it.complaints) }
+            // Answered in the web app while the phone still had the old app.
+            val oats = server.web.create(Endpoints.foods, FoodInput("Oats")).id
+            val breakfast = server.web.create(Endpoints.usualMeals, UsualMealInput("Breakfast", "08:00", listOf(oats)))
+            server.web.call(Endpoints.evening, EveningInput(0, -1, 1), mapOf("date" to day))
             val store = LocalStore(folder.newFolder("phone"), driver) { now() }
             store.adopt(ServerLoad(store, server.api(), { now() }, Dispatchers.Unconfined).load()).use {
                 LocalApi(it, { now() }, { berlin }, Dispatchers.Unconfined).create(Endpoints.drinks, drink(day, 200))
             }
             makeOlder(store.file)
+            // The last thing the old app did, without the server.
+            raw(store.file) { sql ->
+                sql.exec("INSERT INTO change_log (tbl, rowId, op, snapshot, source, at) SELECT 'daily_logs', id, 'upsert', '{}', 'local', ? FROM daily_logs", now())
+                sql.exec("UPDATE daily_logs SET energyLevel = 2, rev = (SELECT MAX(rev) FROM change_log)")
+            }
 
             val phone = Phone(this, server, store.open())
             try {
                 assertTrue(store.isSynced(phone.database))
-                assertEquals(emptyList(), phone.api.intakes(), "the old app knew nothing of it")
+                assertEquals(listOf(2, null, null, null), phone.api.log(), "the old app knew nothing of it")
                 phone.engine.start()
                 advanceUntilIdle()
-                for (api in listOf(phone.api, server.web)) assertEquals(listOf("08:00" to null, "22:00" to 10.0), api.intakes())
+                for (api in listOf(phone.api, server.web)) {
+                    assertEquals(listOf(2, 0, -1, 1), api.log(), "what the old app did not know is not what the person cleared")
+                    assertEquals(listOf(breakfast.id), api.get(Endpoints.catalog).usualMeals.map { it.id })
+                }
                 assertEquals(listOf(200), server.web.drinks().map { it.volumeMl })
                 assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
                 assertTrue(phone.engine.phone.begin().since > 0, "from the beginning only once")

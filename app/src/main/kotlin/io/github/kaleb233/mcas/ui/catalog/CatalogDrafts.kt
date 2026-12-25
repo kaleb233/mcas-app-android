@@ -14,6 +14,8 @@ import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomDefInput
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TagInput
+import com.mcas.core.api.UsualMealDto
+import com.mcas.core.api.UsualMealInput
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Tone
@@ -22,13 +24,14 @@ import io.github.kaleb233.mcas.ui.entry.plainNumber
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The catalogues the app maintains (lab tests stay in the web app). */
+/** The catalogues the app maintains (lab tests stay in the web app), and the usual meals, which have a page of their own. */
 enum class CatalogType(@StringRes val title: Int, val icon: ImageVector, val tone: Tone, val table: String) {
     Foods(R.string.catalog_foods, TablerIcons.Apple, Tone.Orange, "food_items"),
     Medications(R.string.catalog_medications, TablerIcons.Pill, Tone.Grape, "medication_defs"),
     Tags(R.string.catalog_tags, TablerIcons.Tag, Tone.Teal, "tags"),
     Containers(R.string.catalog_containers, TablerIcons.Cup, Tone.Blue, "containers"),
-    Symptoms(R.string.catalog_symptoms, TablerIcons.Stethoscope, Tone.Pink, "symptom_defs");
+    Symptoms(R.string.catalog_symptoms, TablerIcons.Stethoscope, Tone.Pink, "symptom_defs"),
+    UsualMeals(R.string.usual_meals_title, TablerIcons.ToolsKitchen2, Tone.Orange, "usual_meals");
 
     /** How many entries the catalogue has (archived ones included, as the web app counts them). */
     fun count(catalog: CatalogDto): Int = when (this) {
@@ -37,10 +40,16 @@ enum class CatalogType(@StringRes val title: Int, val icon: ImageVector, val ton
         Tags -> catalog.tags.size
         Containers -> catalog.containers.size
         Symptoms -> catalog.symptoms.size
+        UsualMeals -> catalog.usualMeals.size
+    }
+
+    companion object {
+        /** Those listed under More: names to pick from. */
+        val catalogs: List<CatalogType> = entries - UsualMeals
     }
 }
 
-enum class ItemIssue { NameMissing, NameTooLong, VolumeRange, DoseInvalid, UnitMissing, TextTooLong }
+enum class ItemIssue { NameMissing, NameTooLong, VolumeRange, DoseInvalid, UnitMissing, TextTooLong, TimeMissing, FoodsMissing, FoodsTooMany }
 
 class InvalidItem(val issues: Set<ItemIssue>) : Exception(issues.joinToString())
 
@@ -132,12 +141,29 @@ data class SymptomItemDraft(
     override fun withActive(active: Boolean) = copy(active = active)
 }
 
+/** A usual meal (ADR 0024). It cannot be archived: deleting it leaves its entries alone. */
+@Serializable
+@SerialName("usualMeal")
+data class UsualMealItemDraft(
+    override val name: String = "",
+    /** `HH:mm`; null until the person picks it. */
+    val time: String? = null,
+    val foodIds: List<String> = emptyList(),
+    val size: String = "LARGE",
+    val preparation: String? = null,
+) : ItemDraft {
+    override val active: Boolean get() = true
+
+    override fun withActive(active: Boolean) = this
+}
+
 fun newDraft(type: CatalogType): ItemDraft = when (type) {
     CatalogType.Foods -> FoodItemDraft()
     CatalogType.Medications -> MedicationItemDraft()
     CatalogType.Tags -> TagItemDraft()
     CatalogType.Containers -> ContainerItemDraft()
     CatalogType.Symptoms -> SymptomItemDraft()
+    CatalogType.UsualMeals -> UsualMealItemDraft()
 }
 
 fun FoodDto.toDraft() = FoodItemDraft(
@@ -153,6 +179,8 @@ fun TagDto.toDraft() = TagItemDraft(name, category, symptomDefId, isActive, sort
 fun ContainerDto.toDraft() = ContainerItemDraft(name, "$volumeMl", isActive, sortOrder)
 
 fun SymptomDefDto.toDraft() = SymptomItemDraft(name.orEmpty(), organSystem, isActive, sortOrder, seedKey)
+
+fun UsualMealDto.toDraft() = UsualMealItemDraft(name, time, foodIds, size, preparation)
 
 private fun textIssue(text: String, max: Int = Rules.COMMENT_MAX) = if (text.trim().length > max) setOf(ItemIssue.TextTooLong) else emptySet()
 
@@ -182,6 +210,13 @@ fun ItemDraft.validate(): Unit = when (this) {
     is TagItemDraft -> check(nameIssues(name))
     is ContainerItemDraft -> check(nameIssues(name) + setOfNotNull(ItemIssue.VolumeRange.takeIf { volume.trim().toLongOrNull()?.let { it in Rules.CONTAINER_VOLUME_ML } != true }))
     is SymptomItemDraft -> check(nameIssues(name, required = seedKey == null))
+    is UsualMealItemDraft -> check(
+        nameIssues(name) + setOfNotNull(
+            ItemIssue.TimeMissing.takeIf { time == null },
+            ItemIssue.FoodsMissing.takeIf { foodIds.isEmpty() },
+            ItemIssue.FoodsTooMany.takeIf { foodIds.size > Rules.MAX_MEAL_FOODS },
+        ),
+    )
 }
 
 fun FoodItemDraft.input(identity: ItemIdentity): FoodInput {
@@ -260,4 +295,9 @@ fun SymptomItemDraft.input(identity: ItemIdentity): SymptomDefInput {
         id = identity.id,
         createdAt = identity.createdAt,
     )
+}
+
+fun UsualMealItemDraft.input(identity: ItemIdentity): UsualMealInput {
+    validate()
+    return UsualMealInput(name.trim(), time!!, foodIds, size, preparation, identity.baseRev, identity.id, identity.createdAt)
 }

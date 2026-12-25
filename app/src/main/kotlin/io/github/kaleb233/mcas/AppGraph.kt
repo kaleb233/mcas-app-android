@@ -31,6 +31,7 @@ import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderAlarm
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderNotifier
 import io.github.kaleb233.mcas.data.reminder.DailyEnergy
+import io.github.kaleb233.mcas.data.reminder.DailyEvening
 import io.github.kaleb233.mcas.data.reminder.DataStoreReminderStore
 import io.github.kaleb233.mcas.data.reminder.Reminder
 import io.github.kaleb233.mcas.data.reminder.WorkManagerEnergyRetry
@@ -62,6 +63,9 @@ sealed interface Notice {
     /** The profile was saved; the emergency card loads it again. */
     data class ProfileSaved(val conflicts: List<String> = emptyList()) : Notice
 
+    /** A usual meal was entered with one tap; from here the person can change the entry [id]. */
+    data class MealEntered(val name: String, val id: String, val date: LocalDate) : Notice
+
     /** The entry was deleted elsewhere while it was being edited. */
     data object GoneMeanwhile : Notice
 
@@ -82,8 +86,9 @@ class AppGraph(
     val pairing: Pairing,
     /** Standalone mode's backups (by hand, daily, restore). */
     val backups: BackupService,
-    /** The value every day should have, and the notification that asks for it. */
+    /** The value every day should have, how the rest of the day was, and the notification that asks for both. */
     val energy: DailyEnergy,
+    val evening: DailyEvening,
     val reminder: Reminder,
     /** Saves continue here when their sheet is closed (ADR 0018: a save is never cut off by navigation). */
     val appScope: CoroutineScope,
@@ -153,7 +158,7 @@ class AppGraph(
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 session.connection?.start()
-                appScope.launch { energy.deliver() }
+                appScope.launch { deliver() }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -167,20 +172,24 @@ class AppGraph(
         }
     }
 
-    /** An energy value that waits is saved as soon as there is data to save it in, and forgotten when there is none any more. */
+    /** Saves the answers of the person that wait; false as long as one still has to. */
+    suspend fun deliver(): Boolean {
+        val energy = energy.deliver()
+        return evening.deliver() && energy
+    }
+
+    /** Answers that wait are saved as soon as there is data to save them in, and forgotten when there is none any more. */
     internal fun followMode() {
         appScope.launch {
             session.state.collect { state ->
                 when (state) {
-                    is SessionState.Ready -> energy.deliver()
-                    SessionState.NotSetUp -> {
-                        energy.forget()
-                        reminder.forget()
-                    }
+                    is SessionState.Ready -> deliver()
+                    SessionState.NotSetUp -> reminder.forget()
                     else -> Unit
                 }
             }
         }
+        appScope.launch { fromServer(null) { it.status }.collect { status -> status?.let { evening.serverIs(it.info.apiRevision) } } }
     }
 
     companion object {
@@ -198,9 +207,11 @@ class AppGraph(
             val backups = BackupService(session, DataStoreBackupStore(context), AndroidDocuments(context), WorkManagerScheduler(context))
             val settings = DataStoreSettings(context)
             val reminders = DataStoreReminderStore(context)
-            val energy = DailyEnergy(session, reminders, WorkManagerEnergyRetry(context))
-            val reminder = Reminder(session, energy, settings, reminders, AndroidReminderAlarm(context), AndroidReminderNotifier(context))
-            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, reminder, scope)
+            val retry = WorkManagerEnergyRetry(context)
+            val energy = DailyEnergy(session, reminders, retry)
+            val evening = DailyEvening(session, reminders, retry)
+            val reminder = Reminder(session, energy, evening, settings, reminders, AndroidReminderAlarm(context), AndroidReminderNotifier(context))
+            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, evening, reminder, scope)
             scope.launch {
                 session.load()
                 backups.ensureScheduled()

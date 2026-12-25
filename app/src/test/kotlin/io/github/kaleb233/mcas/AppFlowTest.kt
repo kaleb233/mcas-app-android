@@ -32,10 +32,15 @@ import com.mcas.core.Ids
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.MealInput
 import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.ScheduleInput
 import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.api.UsualMealInput
 import com.mcas.core.api.TagInput
+import io.github.kaleb233.mcas.data.reminder.OpenToday
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
@@ -65,8 +70,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -92,11 +99,11 @@ class AppFlowTest {
     private val reminders = ReminderFakes()
 
     /** The reminder's notification was tapped beside its scale. */
-    private var openToday by mutableStateOf(false)
+    private var openToday by mutableStateOf<OpenToday?>(null)
 
-    /** Written outside the app: once other tests have run in this JVM, nobody else passes it on. */
-    private fun tapReminder() {
-        openToday = true
+    /** With [different], "no" was tapped. Written outside the app: once other tests have run in this JVM, nobody else passes it on. */
+    private fun tapReminder(different: LocalDate? = null) {
+        openToday = OpenToday(different)
         Snapshot.sendApplyNotifications()
     }
 
@@ -119,7 +126,7 @@ class AppFlowTest {
         scope.launch { graph.session.load() }
         val platform = Platform(openCamera = { true }, deviceName = "Pixel 9", language = { LanguageChoice.System }, setLanguage = null)
         compose.setContent {
-            McasTheme { McasApp(graph, link = null, onLinkUsed = {}, platform = platform, openToday = openToday, onTodayOpened = { openToday = false }) }
+            McasTheme { McasApp(graph, link = null, onLinkUsed = {}, platform = platform, openToday = openToday, onTodayOpened = { openToday = null }) }
         }
     }
 
@@ -298,14 +305,120 @@ class AppFlowTest {
         waitFor("250 ml")
         until { !shows("Energy today?") }
         assertTrue(shows("Energy"))
-        assertFalse(openToday)
+        assertNull(openToday)
 
         // Nothing the person is typing is closed for the reminder.
         tap("Drink")
         waitFor("Container")
         tapReminder()
-        until { !openToday }
+        until { openToday == null }
         assertTrue(shows("Container"))
+    }
+
+    // ---- Everything as usual (ADR 0024) -----------------------------------------------------
+
+    private suspend fun McasApi.today() = get(Endpoints.day, path = mapOf("date" to today))
+
+    @Test
+    fun `usual meals go in with one tap, and in the evening only what was different is said`() {
+        runBlocking {
+            val oats = server.web.create(Endpoints.foods, FoodInput("Oats")).id
+            for ((name, time) in listOf("Breakfast" to "08:00", "Dinner" to "18:30")) server.web.create(Endpoints.usualMeals, UsualMealInput(name, time, listOf(oats)))
+        }
+        setUpWithSync()
+        tap("Breakfast")
+        waitFor("Breakfast entered")
+        until { runBlocking { server.web.today() }.meals.size == 1 }
+        tap("Change")
+        waitFor("Meal · Edit entry")
+        tap("Cancel")
+
+        // Half past eight in the evening.
+        later = 13 * 3_600_000L
+        tap("History")
+        tap("Today")
+        waitFor("Everything else as usual?")
+        waitFor("Yes enters: Dinner")
+        tap("No")
+        waitFor("What was different?")
+        tap("more")
+        tap("Save")
+        waitFor("More thirst\u00a0· the rest as usual")
+        until { runBlocking { server.web.today() }.let { it.meals.size == 2 && Ratings.of(it.dailyLog) == Ratings(1, 0, 0) } }
+
+        // The next morning the reminder asks about yesterday: "no" goes straight to that day.
+        later += 12 * 3_600_000L
+        tapReminder(different = LocalDate.parse(today))
+        waitFor("Night before")
+        tap("worse")
+        tap("Save")
+        until { runBlocking { server.web.today() }.let { Ratings.of(it.dailyLog) == Ratings(1, 1, 0) } }
+    }
+
+    @Test
+    fun `no in the reminder opens the form over any page, and a symptom from there belongs to the day of the form`() {
+        runBlocking {
+            val oats = server.web.create(Endpoints.foods, FoodInput("Oats")).id
+            server.web.create(Endpoints.usualMeals, UsualMealInput("Breakfast", "08:00", listOf(oats)))
+        }
+        val yesterday = LocalDate.parse(today).minusDays(1)
+        fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        setUpWithSync()
+        waitFor("Breakfast")
+        // A page of Today is open.
+        tap("All")
+        waitFor("Save a meal")
+        tapReminder(different = yesterday)
+        waitFor("Night before")
+        // The last of the three questions.
+        compose.onAllNodesWithText("more")[1].performScrollTo().performClick()
+        tap("Log a symptom")
+        until { compose.onAllNodes(hasText("Symptom · Thu 19 Nov", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // The first one is that of the form below the sheet.
+        compose.onAllNodesWithText("Cancel").onLast().performClick()
+        until { compose.onAllNodes(hasText("Symptom · Thu 19 Nov", substring = true)).fetchSemanticsNodes().isEmpty() }
+        // A tap beside the buttons leaves what was filled in.
+        waitFor("What was different?")
+        tapReminder()
+        until { openToday == null }
+        assertTrue(shows("What was different?") && shows("Log a symptom"))
+        tap("Save")
+        until { runBlocking { server.web.get(Endpoints.day, path = mapOf("date" to "$yesterday")) }.let { Ratings.of(it.dailyLog) == Ratings(0, 0, 1) && it.meals.size == 1 } }
+        // The same from another tab, where a page of Today was left open.
+        tap("All")
+        waitFor("Save a meal")
+        tap("History")
+        tapReminder(different = LocalDate.parse(today))
+        waitFor("What was different?")
+    }
+
+    @Test
+    fun `a meal of the journal becomes a usual one, which can be changed and deleted`() {
+        runBlocking {
+            val oats = server.web.create(Endpoints.foods, FoodInput("Oats")).id
+            server.web.create(Endpoints.meals, MealInput(today, TestData.NOW - 3_600_000, foodIds = listOf(oats)))
+        }
+        fun usual() = runBlocking { server.web.get(Endpoints.catalog) }.usualMeals.map { it.name to it.time }
+        setUpWithSync()
+        tap("Oats")
+        tap("Save as a usual meal")
+        waitFor("Usual time")
+        compose.onNode(hasSetTextAction() and hasText("e.g. breakfast")).performTextInput("Porridge")
+        compose.onAllNodesWithText("Save").onLast().performClick()
+        until { usual().map { it.first } == listOf("Porridge") }
+        // The meal below is still open, and not saved with it.
+        until { compose.onAllNodesWithText("Save as a usual meal").fetchSemanticsNodes().isEmpty() }
+        waitFor("Meal · Edit entry")
+        tap("Cancel")
+        tap("More")
+        tap("Usual meals")
+        val (name, time) = usual().single()
+        tap("$name · $time")
+        tap("Delete")
+        tap("Really delete?")
+        waitFor("Nothing saved yet.")
+        until { usual().isEmpty() }
+        assertEquals(1, runBlocking { server.web.today() }.meals.size)
     }
 
     /** What counts of the regular medication today: the time and the dose, null if it was left out. */
@@ -349,7 +462,7 @@ class AppFlowTest {
         waitFor("Choose a medication.")
         waitFor("At least one time, so it can count without entries.")
         tapReminder()
-        until { !openToday }
+        until { openToday == null }
         waitFor("Choose a medication.")
         tap("Cancel")
         tap("Today")

@@ -2,9 +2,10 @@ package io.github.kaleb233.mcas
 
 import io.github.kaleb233.mcas.data.Session
 import io.github.kaleb233.mcas.data.SettingsStore
+import io.github.kaleb233.mcas.data.reminder.AnswerRetry
 import io.github.kaleb233.mcas.data.reminder.DailyEnergy
-import io.github.kaleb233.mcas.data.reminder.EnergyNote
-import io.github.kaleb233.mcas.data.reminder.EnergyRetry
+import io.github.kaleb233.mcas.data.reminder.DailyEvening
+import io.github.kaleb233.mcas.data.reminder.DayNote
 import io.github.kaleb233.mcas.data.reminder.Reminder
 import io.github.kaleb233.mcas.data.reminder.ReminderAlarm
 import io.github.kaleb233.mcas.data.reminder.ReminderNotifier
@@ -42,11 +43,11 @@ class FakeAlarm : ReminderAlarm {
 /** What the notifications say, one per day, and every one that was shown. */
 class FakeNotifier : ReminderNotifier {
     override var allowed = true
-    val shown = linkedMapOf<LocalDate, EnergyNote>()
-    val history = mutableListOf<Pair<LocalDate, EnergyNote>>()
+    val shown = linkedMapOf<LocalDate, DayNote>()
+    val history = mutableListOf<Pair<LocalDate, DayNote>>()
     var until: Long? = null
 
-    override fun show(day: LocalDate, note: EnergyNote, until: Long) {
+    override fun show(day: LocalDate, note: DayNote, until: Long) {
         shown[day] = note
         history += day to note
         this.until = until
@@ -59,7 +60,7 @@ class FakeNotifier : ReminderNotifier {
     override fun removeAll() = shown.clear()
 }
 
-class FakeEnergyRetry : EnergyRetry {
+class FakeRetry : AnswerRetry {
     var scheduled = 0
 
     override fun schedule() {
@@ -67,15 +68,17 @@ class FakeEnergyRetry : EnergyRetry {
     }
 }
 
-/** Everything the daily energy and its reminder need from Android, replaced. */
+/** Everything the daily answers and their reminder need from Android, replaced. */
 class ReminderFakes(
     val store: MemoryReminderStore = MemoryReminderStore(),
     val alarm: FakeAlarm = FakeAlarm(),
     val notifier: FakeNotifier = FakeNotifier(),
-    val retry: FakeEnergyRetry = FakeEnergyRetry(),
+    val retry: FakeRetry = FakeRetry(),
 ) {
     fun energy(session: Session, clock: () -> Long) = DailyEnergy(session, store, retry, clock)
 
-    fun reminder(session: Session, energy: DailyEnergy, settings: SettingsStore, clock: () -> Long) =
-        Reminder(session, energy, settings, store, alarm, notifier, clock, { TestData.ZONE })
+    fun evening(session: Session, clock: () -> Long) = DailyEvening(session, store, retry, clock, { TestData.ZONE })
+
+    fun reminder(session: Session, energy: DailyEnergy, evening: DailyEvening, settings: SettingsStore, clock: () -> Long) =
+        Reminder(session, energy, evening, settings, store, alarm, notifier, clock, { TestData.ZONE })
 }

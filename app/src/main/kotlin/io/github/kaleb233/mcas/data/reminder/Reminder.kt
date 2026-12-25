@@ -27,7 +27,7 @@ interface ReminderNotifier {
     val allowed: Boolean
 
     /** The notification about [day], in place of what it said before; gone by itself [until] then (epoch ms). */
-    fun show(day: LocalDate, note: EnergyNote, until: Long)
+    fun show(day: LocalDate, note: DayNote, until: Long)
 
     fun remove(day: LocalDate)
 
@@ -35,13 +35,14 @@ interface ReminderNotifier {
 }
 
 /**
- * Asks for the energy of the day where it is missing: in the evening, and once more the next morning ([ReminderTimes]).
- * The answer is a tap on the scale in the notification. One notification at a time; nothing is asked twice, whatever
- * wakes the app up.
+ * Asks for the energy of the day where it is missing, and then whether everything else was as usual (ADR 0024): in the
+ * evening, and once more the next morning ([ReminderTimes]). Both answers are a tap in the notification. One
+ * notification at a time; nothing is asked twice, whatever wakes the app up.
  */
 class Reminder(
     private val session: Session,
     private val energy: DailyEnergy,
+    private val evening: DailyEvening,
     private val settings: SettingsStore,
     private val store: ReminderStore,
     private val alarm: ReminderAlarm,
@@ -83,39 +84,84 @@ class Reminder(
         val asked = store.state.first().asked
         if (asked == due) return
         // Later than what is due: the clock was set back. Then the order goes on from here.
-        if ((asked == null || asked < due) && energy.missing(due.day)) {
-            // Not only changed but new, so that the phone draws attention to it – and only one at a time.
-            notifier.removeAll()
-            notifier.show(due.day, EnergyNote.Open, ReminderTimes.expires(due.day, now, zone()))
+        if (asked == null || asked < due) {
+            question(due.day)?.let { note ->
+                // Not only changed but new, so that the phone draws attention to it – and only one at a time.
+                notifier.removeAll()
+                notifier.show(due.day, note, ReminderTimes.expires(due.day, now, zone()))
+            }
         }
         store.update { it.copy(asked = due) }
     }
 
-    /** The person tapped a value in the notification; it then says what became of it. */
-    suspend fun answer(tap: EnergyTap, at: Long = clock()): Unit = coroutineScope {
-        val slow = launch {
-            delay(SLOW_MS)
-            notifier.show(tap.day, EnergyNote.Sending(tap.level), at + NOTE_MS)
-        }
-        val filled = energy.fill(tap.day, tap.level, tap.seen, at)
-        slow.cancel()
+    /** What the person has not said about [day] yet; null when there is nothing left to ask. */
+    private suspend fun question(day: LocalDate): DayNote? {
+        val look = session.look(day)
+        return if (energy.missing(day, look)) EnergyNote.Open else evening.question(day, look)?.let { EveningNote.Ask(null, it.meals) }
+    }
+
+    /** The person tapped a value in the notification; it then says what became of it and asks for the rest of the day. */
+    suspend fun answer(tap: EnergyTap, at: Long = clock()) {
+        val filled = saying(tap.day, EnergyNote.Sending(tap.level)) { energy.fill(tap.day, tap.level, tap.seen, at) }
         val note = when (filled) {
             Filled.Saved -> EnergyNote.Saved(tap.level)
-            is Filled.Taken -> EnergyNote.Taken(filled.level)
+            is Filled.Taken -> EnergyNote.Taken(filled.value)
             Filled.Waiting -> EnergyNote.Waiting(tap.level)
             is Filled.Failed -> EnergyNote.Failed
         }
+        val next = when (filled) {
+            is Filled.Failed -> null
+            // No use in asking a server that has just not answered.
+            Filled.Waiting -> evening.question(tap.day, Look.Unreachable)
+            else -> saying(tap.day, note) { evening.question(tap.day, energy.justRead(tap.day) ?: session.look(tap.day)) }
+        }
+        show(tap.day, next?.let { EveningNote.Ask(note, it.meals) } ?: note)
+        send()
+    }
+
+    /** The person said that everything else was as usual, which enters the usual meals named in the question. */
+    suspend fun answer(yes: EveningYes, at: Long = clock()) {
+        val filled = saying(yes.day, EveningNote.Sending) { evening.answer(yes.day, Ratings().elseAsUsual(), yes.meals.map { it.seen }, seen = Ratings(), at) }
+        val note = when (filled) {
+            Filled.Saved -> EveningNote.Saved(evening.entered(yes.day, yes.meals))
+            is Filled.Taken -> EveningNote.Taken
+            Filled.Waiting -> EveningNote.Waiting(yes.meals)
+            is Filled.Failed -> EveningNote.Failed
+        }
+        show(yes.day, note)
+        send()
+    }
+
+    /** Says [meanwhile] in the notification if [work] takes longer than a moment. */
+    private suspend fun <T> saying(day: LocalDate, meanwhile: DayNote, work: suspend () -> T): T = coroutineScope {
+        val slow = launch {
+            delay(SLOW_MS)
+            notifier.show(day, meanwhile, clock() + NOTE_MS)
+        }
+        work().also { slow.cancel() }
+    }
+
+    /** A question, and what went wrong, stay as long as they matter; anything else is read in a moment. */
+    private fun show(day: LocalDate, note: DayNote) {
         val now = clock()
-        notifier.show(tap.day, note, if (note == EnergyNote.Failed) ReminderTimes.expires(tap.day, now, zone()) else now + NOTE_MS)
-        // With sync it goes to the server right away; otherwise it would wait until the app is opened (ADR 0022).
+        notifier.show(day, note, if (note.stays) ReminderTimes.expires(day, now, zone()) else now + NOTE_MS)
+    }
+
+    /** With sync it goes to the server right away; otherwise it would wait until the app is opened (ADR 0022). */
+    private suspend fun send() {
         (session.connection as? LocalConnection)?.sync?.engine?.now()?.join()
     }
 
-    /** The day has a value, or the person looks at it in the app: nothing to ask any more. */
+    /** The person has answered for the day in the app, or looks at it there: nothing to ask any more. */
     fun settled(day: LocalDate) = notifier.remove(day)
 
-    /** Nothing is set up any more. */
-    fun forget() = notifier.removeAll()
+    /** Nothing is set up any more: what waited has nowhere to go, and whose days these were is over. */
+    suspend fun forget() {
+        notifier.removeAll()
+        val state = store.state.first()
+        val kept = ReminderState(asked = state.asked)
+        if (state != kept) store.update { kept }
+    }
 
     private fun plan(setting: ReminderSetting) = alarm.set(ReminderTimes.next(clock(), setting.time, zone()))
 

@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,8 @@ import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
 import io.github.kaleb233.mcas.ui.catalog.CatalogSheetActions
 import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.catalog.CatalogViewModel
+import io.github.kaleb233.mcas.ui.catalog.ItemDraft
+import io.github.kaleb233.mcas.ui.catalog.UsualMealItemDraft
 import io.github.kaleb233.mcas.ui.history.HistoryViewModel
 import io.github.kaleb233.mcas.ui.reactions.ReactionViewModel
 import io.github.kaleb233.mcas.ui.reactions.ReactionsViewModel
@@ -65,6 +69,7 @@ import io.github.kaleb233.mcas.ui.screens.CardActions
 import io.github.kaleb233.mcas.ui.screens.CatalogActions
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
+import io.github.kaleb233.mcas.ui.screens.EveningActions
 import io.github.kaleb233.mcas.ui.screens.ProfileActions
 import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.profile.ProfileViewModel
@@ -86,6 +91,7 @@ import io.github.kaleb233.mcas.data.Fetch
 import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.ui.backup.DataViewModel
 import io.github.kaleb233.mcas.ui.backup.StandaloneSetupViewModel
 import io.github.kaleb233.mcas.ui.backup.StandaloneStep
@@ -96,6 +102,8 @@ import io.github.kaleb233.mcas.ui.screens.StandaloneSetupActions
 import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableActions
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
+import io.github.kaleb233.mcas.ui.screens.UsualMealsActions
+import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
 import io.github.kaleb233.mcas.designsystem.component.McasSnackbar
 import io.github.kaleb233.mcas.designsystem.component.Notice as NoticeView
 import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
@@ -209,9 +217,13 @@ data class ReactionRoute(val id: String, val date: String)
 @Serializable
 data class CatalogRoute(val type: String)
 
-/** One catalogue entry: a new one of [type], or the entry [id] to edit. */
+/** One catalogue entry: a new one of [type] that starts with [preset] (a draft as JSON), or the entry [id] to edit. */
 @Serializable
-data class CatalogItemRoute(val type: String, val id: String? = null)
+data class CatalogItemRoute(val type: String, val id: String? = null, val preset: String? = null)
+
+/** What the person eats much the same most days. */
+@Serializable
+object UsualMealsRoute
 
 @Serializable
 object EmergencyCardRoute
@@ -257,7 +269,7 @@ class Platform(
 
 /**
  * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the pages for data
- * that is being loaded onto this phone or cannot be opened. [openToday]: the reminder was tapped.
+ * that is being loaded onto this phone or cannot be opened. [openToday]: the reminder was tapped, and where.
  */
 @Composable
 fun McasApp(
@@ -265,7 +277,7 @@ fun McasApp(
     link: PairingLink?,
     onLinkUsed: () -> Unit,
     platform: Platform,
-    openToday: Boolean = false,
+    openToday: OpenToday? = null,
     onTodayOpened: () -> Unit = {},
 ) {
     val session by graph.session.state.collectAsStateWithLifecycle()
@@ -384,7 +396,7 @@ private fun LoadFlow(graph: AppGraph, fetch: Fetch, onLinkUsed: () -> Unit) {
 }
 
 @Composable
-private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform, openToday: Boolean, onTodayOpened: () -> Unit) {
+private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform, openToday: OpenToday?, onTodayOpened: () -> Unit) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val res = LocalResources.current
@@ -398,13 +410,16 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                 is Notice.Saved -> conflictText(res, R.string.notice_saved, notice.conflicts, synced)
                 is Notice.Deleted -> conflictText(res, R.string.notice_deleted, notice.conflicts, synced)
                 is Notice.ProfileSaved -> conflictText(res, R.string.profile_saved, notice.conflicts, synced, ::profileConflictLabel)
+                is Notice.MealEntered -> res.getString(R.string.usual_meal_saved, notice.name)
                 Notice.GoneMeanwhile -> res.getString(R.string.error_deleted)
                 is Notice.Failed -> problemText(notice.problem, res).title.let { why ->
                     if (notice.problem.outcomeUnknown) res.getString(R.string.save_unknown_title) + ": " + why else res.getString(R.string.notice_not_saved, why)
                 }
                 Notice.Look -> return@collect
             }
-            snackbar.showSnackbar(text)
+            val action = if (notice is Notice.MealEntered) res.getString(R.string.evening_change) else null
+            val answer = snackbar.showSnackbar(text, action, duration = SnackbarDuration.Short)
+            if (notice is Notice.MealEntered && answer == SnackbarResult.ActionPerformed) nav.navigate(EntryRoute(EntryKind.Meal.name, notice.date.toString(), notice.id))
         }
     }
     LaunchedEffect(link) {
@@ -419,14 +434,18 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             }
         }
     }
-    var toToday by remember { mutableStateOf(false) }
+    var toToday by remember { mutableStateOf<OpenToday?>(null) }
     LaunchedEffect(openToday) {
-        if (!openToday) return@LaunchedEffect
+        if (openToday == null) return@LaunchedEffect
         onTodayOpened()
         // Not away from something the person is typing.
         if (nav.currentDestination?.let(::isForm) == true) return@LaunchedEffect
-        toToday = true
-        if (nav.currentDestination?.hasRoute<TodayRoute>() != true) navigateTo(nav, Destination.Today)
+        toToday = openToday
+        if (nav.currentDestination?.hasRoute<TodayRoute>() != true) {
+            navigateTo(nav, Destination.Today)
+            // A page of Today that is open, now or when the person was there last, would cover it.
+            nav.popBackStack(TodayRoute, inclusive = false)
+        }
     }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
     var tab by rememberSaveable { mutableStateOf(Destination.Today) }
@@ -458,8 +477,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             onStopOrDispose {}
                         }
                         LaunchedEffect(toToday) {
-                            if (toToday) vm.setDate(graph.today())
-                            toToday = false
+                            toToday?.let { open -> vm.remindedOf(open.different) }
+                            toToday = null
                         }
                         TodayScreen(
                             data,
@@ -469,10 +488,20 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 previousDay = vm::previousDay,
                                 nextDay = vm::nextDay,
                                 pickDate = vm::setDate,
-                                add = { kind -> nav.navigate(EntryRoute(kind.name, data.date.toString())) },
+                                add = { kind, date -> nav.navigate(EntryRoute(kind.name, date.toString())) },
                                 open = { kind, id -> nav.navigate(EntryRoute(kind.name, data.date.toString(), id)) },
                                 checkIn = vm::setCheckIn,
                                 fillEnergy = vm::fillEnergy,
+                                evening = EveningActions(
+                                    asUsual = vm::answerAsUsual,
+                                    open = vm::openEvening,
+                                    edit = vm::editEvening,
+                                    save = vm::saveEvening,
+                                    clear = vm::clearEvening,
+                                    close = vm::closeEvening,
+                                ),
+                                enterMeal = vm::enterMeal,
+                                openUsualMeals = { nav.navigate(UsualMealsRoute) },
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openIntakes = { id -> nav.navigate(IntakeRoute(id, data.date.toString())) },
@@ -558,6 +587,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 openProfile = { nav.navigate(ProfileRoute) },
                                 openStanding = { nav.navigate(StandingRoute) },
                                 openCatalog = { type -> nav.navigate(CatalogRoute(type.name)) },
+                                openUsualMeals = { nav.navigate(UsualMealsRoute) },
                                 setTheme = vm::setTheme,
                                 setLanguage = platform.setLanguage,
                                 disconnect = vm::disconnect,
@@ -690,6 +720,21 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             ),
                         )
                     }
+                    composable<UsualMealsRoute> {
+                        val vm: CatalogViewModel = viewModel { CatalogViewModel(graph, createSavedStateHandle(), CatalogType.UsualMeals) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        val possible by graph.evening.possible.collectAsStateWithLifecycle(initialValue = true)
+                        UsualMealsScreen(
+                            state,
+                            possible = possible,
+                            actions = UsualMealsActions(
+                                back = { nav.popBackStack() },
+                                add = { nav.navigate(CatalogItemRoute(CatalogType.UsualMeals.name)) },
+                                open = { id -> nav.navigate(CatalogItemRoute(CatalogType.UsualMeals.name, id)) },
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
                     composable<StandingRoute> { StandingPage(graph, nav, medicationId = null) }
                     composable<StandingItemRoute> { entry -> StandingPage(graph, nav, entry.toRoute<StandingItemRoute>().medicationId) }
                     composable<EmergencyCardRoute> {
@@ -750,6 +795,10 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                     createFood = vm::createFood,
                                     createTag = vm::createTag,
                                     createMedication = vm::createMedication,
+                                    remember = { meal ->
+                                        val preset: ItemDraft = UsualMealItemDraft("", meal.time.time, meal.foodIds, meal.size, meal.preparation)
+                                        nav.navigate(CatalogItemRoute(CatalogType.UsualMeals.name, preset = McasJson.encodeToString(ItemDraft.serializer(), preset)))
+                                    },
                                 ),
                                 zone = graph.zone(),
                             )
@@ -791,13 +840,18 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                     }
                     dialog<CatalogItemRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<CatalogItemRoute>()
-                        val vm: CatalogItemViewModel = viewModel { CatalogItemViewModel(graph, createSavedStateHandle(), CatalogType.valueOf(route.type), route.id) }
+                        val vm: CatalogItemViewModel = viewModel {
+                            val preset = route.preset?.let { McasJson.decodeFromString(ItemDraft.serializer(), it) }
+                            CatalogItemViewModel(graph, createSavedStateHandle(), CatalogType.valueOf(route.type), route.id, preset)
+                        }
                         val state by vm.state.collectAsStateWithLifecycle()
                         LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
                         EntryDialog {
                             CatalogSheet(
                                 state,
-                                CatalogSheetActions(edit = vm::edit, save = vm::save, delete = vm::delete, archive = vm::archive, close = vm::close),
+                                CatalogSheetActions(
+                                    edit = vm::edit, save = vm::save, delete = vm::delete, archive = vm::archive, close = vm::close, createFood = vm::createFood,
+                                ),
                             )
                         }
                     }
@@ -805,7 +859,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp, start = Spacing.md, end = Spacing.md)) { data ->
-            McasSnackbar(data.visuals.message)
+            McasSnackbar(data.visuals.message, action = data.visuals.actionLabel, onAction = data::performAction)
         }
     }
 }

@@ -46,6 +46,25 @@ class WritesAndStoreTest {
     }
 
     @Test
+    fun `whether a row arrived only the server can say`() = runTest {
+        val api = FakeApi()
+        var row = RowSave("main", input.id!!, TestData.NOW)
+        suspend fun send(problem: Problem): RowResult<DrinkDto> {
+            api.on(Endpoints.drinks.create) { McasException(problem) }
+            return sendRow(api, row, Endpoints.drinks.create, DrinkInput.serializer(), { input }, { row = it })
+        }
+        assertIs<RowResult.Failed>(send(Problem.Unreachable), "it did not leave the phone")
+        assertEquals(RowState.Pending, row.state)
+        assertIs<RowResult.Unknown>(send(Problem.ConnectionLost))
+        for (problem in listOf(Problem.Unreachable, Problem.HostNotFound, Problem.NotMcas(404))) {
+            assertIs<RowResult.Unknown>(send(problem), "nothing new about the attempt before")
+            assertEquals(RowState.Unknown, row.state)
+        }
+        assertIs<RowResult.Failed>(send(Problem.Server(400, "validation")))
+        assertEquals(RowState.Pending, row.state)
+    }
+
+    @Test
     fun `a clear refusal frees the row, a row deleted meanwhile is done`() = runTest {
         val api = FakeApi()
         api.on(Endpoints.drinks.create) { McasException(Problem.Server(400, "validation", "volumeMl")) }

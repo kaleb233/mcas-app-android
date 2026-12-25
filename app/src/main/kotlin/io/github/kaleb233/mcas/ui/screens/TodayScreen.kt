@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -39,13 +41,18 @@ import androidx.compose.ui.unit.dp
 import com.mcas.core.NightTime
 import com.mcas.core.Rules
 import com.mcas.core.api.DailyLogDto
+import com.mcas.core.api.DayDetailDto
+import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.Protocol.DailyLogFields
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.data.reminder.Filled
+import io.github.kaleb233.mcas.data.reminder.Ratings
+import io.github.kaleb233.mcas.designsystem.component.ActionChip
 import io.github.kaleb233.mcas.designsystem.component.BadgeStyle
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
 import io.github.kaleb233.mcas.designsystem.component.ChipGroup
+import io.github.kaleb233.mcas.designsystem.component.ChoiceChip
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.DateSwitcher
 import io.github.kaleb233.mcas.designsystem.component.EmptyState
@@ -55,14 +62,16 @@ import io.github.kaleb233.mcas.designsystem.component.LabeledField
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.Notice
 import io.github.kaleb233.mcas.designsystem.component.OutlineButton
+import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
 import io.github.kaleb233.mcas.designsystem.component.QuickAddTile
 import io.github.kaleb233.mcas.designsystem.component.SectionLabel
+import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.SgPicker
 import io.github.kaleb233.mcas.designsystem.component.StatTile
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.SubtleButton
-import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.component.TimelineRow
+import io.github.kaleb233.mcas.designsystem.component.TonalButton
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
@@ -87,8 +96,13 @@ import io.github.kaleb233.mcas.ui.standing.standingTexts
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.timeText
 import io.github.kaleb233.mcas.ui.today.EnergyDay
+import io.github.kaleb233.mcas.ui.today.EveningDay
+import io.github.kaleb233.mcas.ui.today.EveningForm
+import io.github.kaleb233.mcas.ui.today.Evenings
+import io.github.kaleb233.mcas.ui.today.Rating
 import io.github.kaleb233.mcas.ui.today.TodayData
 import io.github.kaleb233.mcas.ui.today.dayStats
+import io.github.kaleb233.mcas.ui.today.differences
 import io.github.kaleb233.mcas.ui.today.timeline
 import io.github.kaleb233.mcas.ui.today.untimedTags
 import kotlinx.serialization.json.JsonElement
@@ -108,12 +122,17 @@ data class TodayActions(
     val previousDay: () -> Unit = {},
     val nextDay: () -> Unit = {},
     val pickDate: (LocalDate) -> Unit = {},
-    val add: (EntryKind) -> Unit = {},
+    /** A new entry for a day: that of the screen, or the one a form on top is about. */
+    val add: (EntryKind, LocalDate) -> Unit = { _, _ -> },
     val open: (EntryKind, String) -> Unit = { _, _ -> },
     /** Saves a check-in field; the last one is the rev of the check-in the person saw (0: none yet). */
     val checkIn: (String, JsonElement, Long) -> Unit = { _, _, _ -> },
     /** The energy of a day the card on top asks about; null takes the value back. */
     val fillEnergy: (LocalDate, Int?) -> Unit = { _, _ -> },
+    val evening: EveningActions = EveningActions(),
+    /** Enters a usual meal on this day. */
+    val enterMeal: (DayUsualMealDto) -> Unit = {},
+    val openUsualMeals: () -> Unit = {},
     val retry: () -> Unit = {},
     val openCard: () -> Unit = {},
     /** The planned intakes of a medication on this day, to say what was different. */
@@ -123,6 +142,17 @@ data class TodayActions(
     val openBackups: () -> Unit = {},
     val openSync: () -> Unit = {},
     val openSettle: () -> Unit = {},
+)
+
+/** The evening question (ADR 0024): "yes" for a day, "no" and later changes open the form. */
+data class EveningActions(
+    val asUsual: (LocalDate) -> Unit = {},
+    /** The form for a day; true: in the check-in instead of on top. */
+    val open: (LocalDate, Boolean) -> Unit = { _, _ -> },
+    val edit: ((EveningForm) -> EveningForm) -> Unit = {},
+    val save: () -> Unit = {},
+    val clear: () -> Unit = {},
+    val close: () -> Unit = {},
 )
 
 /** The journal of one day: switch the day, log, check in, see the timeline (web: Tagebuch). */
@@ -180,8 +210,11 @@ fun TodayScreen(
                 OutlineButton(stringResource(R.string.action_open_backups), actions.openBackups, icon = TablerIcons.Database)
             }
             data.syncNotice?.let { SyncNoticeView(it, zone, actions) }
-            if (data.energyDays.isNotEmpty()) EnergyCard(data.energyDays, data.today, actions.fillEnergy)
-            QuickAddGrid(actions.add)
+            val form = data.eveningForm
+            if (form != null && !form.inCheckIn) McasCard { EveningFields(form, data.today, actions) }
+            val open = openDays(data.energyDays, data.evenings.filter { it.date != form?.date })
+            if (open.isNotEmpty()) OpenDaysCard(open, data.today, data.canOpenEvening, actions)
+            QuickAddGrid { kind -> actions.add(kind, data.date) }
             val day = data.day
             if (day == null) {
                 if (data.problem != null) {
@@ -192,7 +225,8 @@ fun TodayScreen(
                 }
                 return@Column
             }
-            CheckInCard(data, zone, actions.checkIn)
+            if (day.usualMeals.isNotEmpty()) UsualMealsCard(day, data.enteringMeals, zone, actions)
+            CheckInCard(data, zone, actions)
             val stats = dayStats(day)
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 StatTile(
@@ -299,24 +333,169 @@ private fun SyncNoticeView(notice: SyncNotice, zone: ZoneId, actions: TodayActio
     }
 }
 
+/** A day with something left to say: its energy, how the rest of it was, or both. */
+private data class OpenDay(val date: LocalDate, val energy: EnergyDay?, val evening: EveningDay?)
+
+private fun openDays(energy: List<EnergyDay>, evenings: List<EveningDay>): List<OpenDay> =
+    (energy.map { it.date } + evenings.map { it.date }).distinct().sortedDescending()
+        .map { date -> OpenDay(date, energy.firstOrNull { it.date == date }, evenings.firstOrNull { it.date == date }) }
+
 /**
- * The energy of today and of the last days, as long as it is missing: the one value worth entering every day. A day keeps
- * its place while the person is here, also with a value, and choosing one moves nothing under their finger.
+ * What is worth saying every day, as long as it is missing for today and the last days: the energy, and whether everything
+ * else was as usual. A day keeps its place while the person is here, also when it is answered, and nothing moves under
+ * their finger.
  */
 @Composable
-private fun EnergyCard(days: List<EnergyDay>, today: LocalDate, fill: (LocalDate, Int?) -> Unit) {
+private fun OpenDaysCard(days: List<OpenDay>, today: LocalDate, canOpen: Boolean, actions: TodayActions) {
     val (now, open) = days.partition { it.date == today }
+    // What it is about is said once.
+    val explained = days.firstOrNull { it.evening?.answer == null && it.evening != null }
     McasCard {
-        CardTitle(stringResource(if (now.isEmpty()) R.string.energy_open_title else R.string.energy_today)) { now.forEach { EnergyWord(it) } }
-        for (day in now) EnergyScale(day, fill, legend = true)
+        for (day in now) {
+            day.energy?.let { energy ->
+                CardTitle(stringResource(R.string.energy_today)) { EnergyWord(energy) }
+                EnergyScale(energy, actions.fillEnergy, legend = true)
+            }
+            day.evening?.let { evening -> EveningQuestion(evening, actions.evening, canOpen, title = day.energy == null, hint = day == explained) }
+        }
+        if (now.isEmpty()) CardTitle(stringResource(if (open.all { it.evening == null }) R.string.energy_open_title else R.string.energy_open))
         if (now.isNotEmpty() && open.isNotEmpty()) SectionLabel(stringResource(R.string.energy_open))
         for (day in open) {
             val date = formatDateShort(day.date, currentLocale)
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 FieldLabel(if (day.date == today.minusDays(1)) "${stringResource(R.string.label_yesterday)} · $date" else date, Modifier.weight(1f))
-                EnergyWord(day)
+                day.energy?.let { EnergyWord(it) }
             }
-            EnergyScale(day, fill, legend = day == days.first())
+            day.energy?.let { EnergyScale(it, actions.fillEnergy, legend = day == days.first { other -> other.energy != null }) }
+            day.evening?.let { EveningQuestion(it, actions.evening, canOpen, title = false, hint = day == explained) }
+        }
+    }
+}
+
+/**
+ * "Everything else as usual?" with what "yes" enters; once answered, what was said and the way to change it. No other form
+ * opens ([canOpen]) while the person has changed something in one that is not saved.
+ */
+@Composable
+private fun EveningQuestion(day: EveningDay, actions: EveningActions, canOpen: Boolean, title: Boolean, hint: Boolean) {
+    val answer = day.answer
+    if (answer != null) {
+        EveningAnswer(answer, canOpen) { if (!day.saving) actions.open(day.date, false) }
+    } else {
+        if (title) CardTitle(stringResource(R.string.evening_question)) else FieldLabel(stringResource(R.string.evening_question))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            PrimaryButton(stringResource(R.string.evening_yes), { actions.asUsual(day.date) }, Modifier.weight(1f))
+            OutlineButton(stringResource(R.string.evening_no), { actions.open(day.date, false) }, Modifier.weight(1f), enabled = canOpen)
+        }
+        val lines = listOfNotNull(
+            stringResource(R.string.evening_hint).takeIf { hint },
+            if (day.meals.isEmpty()) null else stringResource(R.string.evening_enters, day.meals.joinToString(", ") { it.name }),
+        )
+        if (lines.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (line in lines) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    EveningNotice(day)
+}
+
+/** What became of the answer, if the person should know. */
+@Composable
+private fun EveningNotice(day: EveningDay) = when (val filled = day.filled) {
+    null, Filled.Saved -> Unit
+    Filled.Waiting -> Notice(stringResource(R.string.energy_waiting), Tone.Yellow, TablerIcons.Clock)
+    is Filled.Taken -> Notice(stringResource(R.string.evening_taken), Tone.Blue, TablerIcons.InfoCircle)
+    is Filled.Failed -> FailedNotice(filled)
+}
+
+/** An answer in words: only what was different, or that nothing was. */
+@Composable
+private fun EveningAnswer(ratings: Ratings, canChange: Boolean, change: () -> Unit) {
+    val res = LocalResources.current
+    val different = ratings.differences().map { res.getString(it) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Icon(TablerIcons.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            // No line begins with the dot.
+            if (different.isEmpty()) stringResource(R.string.evening_as_usual) else (different + stringResource(R.string.evening_rest_as_usual)).joinToString("\u00a0· "),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        SubtleButton(stringResource(R.string.evening_change), change, enabled = canChange)
+    }
+}
+
+/** "What was different?": three questions with "as usual" set, and the usual meals the day does not have yet. */
+@Composable
+private fun EveningFields(form: EveningForm, today: LocalDate, actions: TodayActions) {
+    val evening = actions.evening
+    val enabled = !form.saving
+    val date = if (form.date == today) null else formatDateShort(form.date, currentLocale)
+    CardTitle(stringResource(R.string.evening_form_title)) {
+        if (date != null) Text(date, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Text(stringResource(R.string.evening_form_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (rating in Rating.entries) {
+        // Seen on another day, "last night" would be the wrong one.
+        FieldLabel(stringResource(if (rating == Rating.Night && date != null) R.string.evening_night_before else rating.label), icon = rating.icon, tone = rating.tone)
+        SegmentedPicker(
+            rating.values.map { (value, label) -> value to stringResource(label) }, rating.of(form.ratings),
+            { value -> evening.edit { it.copy(ratings = rating.with(it.ratings, value)) } }, enabled = enabled, quiet = { it == Ratings.AS_USUAL },
+        )
+    }
+    if (form.ratings.complaints == 1) {
+        Text(stringResource(R.string.evening_complaints_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TonalButton(stringResource(R.string.evening_add_symptom), { actions.add(EntryKind.Symptom, form.date) }, icon = TablerIcons.Stethoscope)
+    }
+    if (form.meals.isNotEmpty()) {
+        FieldLabel(stringResource(R.string.evening_eaten), icon = TablerIcons.ToolsKitchen2, tone = Tone.Orange)
+        ChipGroup {
+            for (meal in form.meals) {
+                val eaten = meal.id in form.eaten
+                ChoiceChip(meal.name, eaten, { evening.edit { it.copy(eaten = if (eaten) it.eaten - meal.id else it.eaten + meal.id) } }, tone = Tone.Orange, enabled = enabled)
+            }
+        }
+        Text(stringResource(R.string.evening_eaten_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    form.failed?.let { FailedNotice(it) }
+    // Below each other where a large font needs the room.
+    FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End), verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (form.canClear) SubtleButton(stringResource(R.string.evening_clear), evening.clear, tone = Tone.Red)
+        OutlineButton(stringResource(R.string.action_cancel), evening.close)
+        PrimaryButton(stringResource(if (form.saving) R.string.action_saving else R.string.action_save), evening.save, enabled = enabled)
+    }
+}
+
+@Composable
+private fun FailedNotice(failed: Filled.Failed) {
+    val text = failed.problem?.let { problemText(it, LocalResources.current) }
+    Notice(text?.title ?: stringResource(R.string.reminder_failed), Tone.Red, TablerIcons.AlertCircle, text = text?.text)
+}
+
+/** The usual meals of the day: a tap enters one, or opens the entry that stands for it. */
+@Composable
+private fun UsualMealsCard(day: DayDetailDto, entering: Set<String>, zone: ZoneId, actions: TodayActions) {
+    val entries = Evenings.entries(day)
+    McasCard {
+        CardTitle(stringResource(R.string.usual_meals_title)) { SubtleButton(stringResource(R.string.standing_all), actions.openUsualMeals) }
+        ChipGroup {
+            for (usual in day.usualMeals) {
+                val name = usual.meal.name
+                val at = entries[usual.meal.id]?.let { timeText(Instant.ofEpochMilli(it).atZone(zone).toLocalTime()) }
+                val spoken = if (at == null) stringResource(R.string.usual_meal_enter, name) else stringResource(R.string.usual_meal_entered, name, at)
+                ActionChip(
+                    if (at == null) name else "$name $at",
+                    if (at == null) TablerIcons.Plus else TablerIcons.Check,
+                    { usual.mealEntryId?.takeIf { at != null }?.let { actions.open(EntryKind.Meal, it) } ?: actions.enterMeal(usual) },
+                    Modifier.semantics { contentDescription = spoken },
+                    tone = Tone.Orange.takeIf { at != null },
+                    enabled = usual.meal.id !in entering,
+                )
+            }
         }
     }
 }
@@ -343,10 +522,7 @@ private fun EnergyScale(day: EnergyDay, fill: (LocalDate, Int?) -> Unit, legend:
         null, Filled.Saved -> Unit
         Filled.Waiting -> Notice(stringResource(R.string.energy_waiting), Tone.Yellow, TablerIcons.Clock)
         is Filled.Taken -> Notice(stringResource(R.string.energy_taken), Tone.Blue, TablerIcons.InfoCircle)
-        is Filled.Failed -> {
-            val text = filled.problem?.let { problemText(it, LocalResources.current) }
-            Notice(text?.title ?: stringResource(R.string.reminder_failed), Tone.Red, TablerIcons.AlertCircle, text = text?.text)
-        }
+        is Filled.Failed -> FailedNotice(filled)
     }
 }
 
@@ -371,11 +547,11 @@ private fun QuickAddGrid(onQuickAdd: (EntryKind) -> Unit) {
  * saw, so a change that arrived meanwhile is not lost unseen.
  */
 @Composable
-private fun CheckInCard(data: TodayData, zone: ZoneId, checkIn: (String, JsonElement, Long) -> Unit) {
+private fun CheckInCard(data: TodayData, zone: ZoneId, actions: TodayActions) {
     val locale = currentLocale
     val log: DailyLogDto? = data.day?.dailyLog
     val rev = log?.rev ?: 0
-    fun save(field: String, value: JsonElement, seen: Long = rev) = checkIn(field, value, seen)
+    fun save(field: String, value: JsonElement, seen: Long = rev) = actions.checkIn(field, value, seen)
     val pending = data.pendingCheckIn
     fun shown(field: String): JsonElement? = pending[field]
     val energy = shown(DailyLogFields.ENERGY_LEVEL)?.let { (it as? JsonPrimitive)?.intOrNull } ?: if (DailyLogFields.ENERGY_LEVEL in pending) null else log?.energyLevel
@@ -398,13 +574,15 @@ private fun CheckInCard(data: TodayData, zone: ZoneId, checkIn: (String, JsonEle
                 Text(stringResource(energyLabel(it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        SwitchRow(
-            stringResource(R.string.checkin_symptom_free),
-            symptomFree == true,
-            // Off means "not said", not "had symptoms": the field goes back to empty (as in the web app).
-            { checked -> save(DailyLogFields.SYMPTOM_FREE, if (checked) JsonPrimitive(true) else JsonNull) },
-            description = stringResource(R.string.checkin_symptom_free_hint),
-        )
+        // The same for the evening question.
+        if (data.eveningPossible && data.evenings.none { it.date == data.date }) CheckInEvening(data, log, actions)
+        // Said with a switch the evening question has replaced; it still counts.
+        if (symptomFree == true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusBadge(stringResource(R.string.history_symptom_free), Tone.Green, icon = TablerIcons.CircleCheck)
+                IconButton({ save(DailyLogFields.SYMPTOM_FREE, JsonNull) }) { Icon(TablerIcons.X, stringResource(R.string.evening_symptom_free_remove), Modifier.size(18.dp)) }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             CommitField(
                 stringResource(R.string.checkin_weight_morning), log?.weightMorningKg?.let { formatDecimal(it, locale) }.orEmpty(), rev, Modifier.weight(1f), suffix = "kg",
@@ -431,6 +609,30 @@ private fun CheckInCard(data: TodayData, zone: ZoneId, checkIn: (String, JsonEle
         CommitField(
             stringResource(R.string.checkin_day_note), (shown(DailyLogFields.COMMENT) as? JsonPrimitive)?.contentOrNull ?: log?.comment.orEmpty(), rev, singleLine = false,
         ) { text, seen -> save(DailyLogFields.COMMENT, text.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull, seen) }
+    }
+}
+
+/** The evening answer of the day on the screen, or the way to give one. */
+@Composable
+private fun CheckInEvening(data: TodayData, log: DailyLogDto?, actions: TodayActions) {
+    val form = data.eveningForm
+    val given = data.checkInEvening
+    val ratings = given?.answer ?: Ratings.of(log)
+    when {
+        form != null && form.inCheckIn -> Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) { EveningFields(form, data.today, actions) }
+        form != null && form.date == data.date -> Unit
+        ratings.answered -> {
+            FieldLabel(stringResource(R.string.evening_label))
+            EveningAnswer(ratings, data.canOpenEvening) { actions.evening.open(data.date, true) }
+            given?.let { EveningNotice(it) }
+        }
+        else -> {
+            SubtleButton(stringResource(R.string.evening_later), { actions.evening.open(data.date, true) }, icon = TablerIcons.Pencil, enabled = data.canOpenEvening)
+            given?.let { EveningNotice(it) }
+        }
     }
 }
 

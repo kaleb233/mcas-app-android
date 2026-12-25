@@ -18,6 +18,8 @@ import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomDefInput
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TagInput
+import com.mcas.core.api.UsualMealDto
+import com.mcas.core.api.UsualMealInput
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.client.McasApi
@@ -68,6 +70,8 @@ class CatalogItemViewModel(
     private val handle: SavedStateHandle,
     val type: CatalogType,
     private val itemId: String?,
+    /** What a new entry starts with; empty by default. */
+    private val preset: ItemDraft? = null,
 ) : ViewModel() {
     private val book = RowBook(handle, ROWS)
     private val openedAt: Long = handle[OPENED_AT] ?: graph.clock().also { handle[OPENED_AT] = it }
@@ -82,7 +86,7 @@ class CatalogItemViewModel(
         viewModelScope.launch { graph.session.connection?.catalog?.collect { catalog -> _state.update { it.copy(catalog = catalog) } } }
         if (saved == null) {
             if (itemId == null) {
-                setDraft(newDraft(type))
+                setDraft(preset ?: newDraft(type))
             } else {
                 viewModelScope.launch {
                     val catalog = graph.session.connection?.catalog?.filterNotNull()?.first() ?: return@launch
@@ -111,6 +115,8 @@ class CatalogItemViewModel(
         if (_state.value.saving) return
         // "Send again" after a delete without an answer repeats the delete, never a change.
         if (book.rows[DELETE]?.state == RowState.Unknown) return sendDelete()
+        // After a new food without an answer it is about that food; the person saves the usual meal when it is there.
+        book.rows.values.find { it.state == RowState.Unknown && it.key.startsWith(FOOD) }?.let { return sendFood(it, it.key.removePrefix(FOOD)) }
         val draft = _state.value.draft ?: return
         if (!_state.value.unknown) {
             try {
@@ -132,6 +138,7 @@ class CatalogItemViewModel(
                 is TagItemDraft -> send(api, row, Endpoints.tags, TagInput.serializer(), path) { draft.input(identity) }
                 is ContainerItemDraft -> send(api, row, Endpoints.containers, ContainerInput.serializer(), path) { draft.input(identity) }
                 is SymptomItemDraft -> send(api, row, Endpoints.symptoms, SymptomDefInput.serializer(), path) { draft.input(identity) }
+                is UsualMealItemDraft -> send(api, row, Endpoints.usualMeals, UsualMealInput.serializer(), path) { draft.input(identity) }
             }
             when (result) {
                 is RowResult.Saved -> {
@@ -141,6 +148,30 @@ class CatalogItemViewModel(
                 RowResult.Gone -> finish(Notice.GoneMeanwhile)
                 is RowResult.Unknown -> stopped(result.problem)
                 is RowResult.Failed -> stopped(result.problem)
+            }
+        }
+    }
+
+    /** A food that is missing in the catalogue, right from the usual meal (its details can come later). */
+    fun createFood(name: String) {
+        if (name.isBlank() || _state.value.locked) return
+        sendFood(book.row("$FOOD${name.trim().lowercase()}", openedAt, graph.clock(), null), name)
+    }
+
+    private fun sendFood(row: RowSave, name: String) {
+        val api = graph.session.connection?.api ?: return
+        _state.update { it.copy(saving = true, problem = null) }
+        viewModelScope.launch {
+            val result = sendRow(api, row, Endpoints.foods.create, FoodInput.serializer(), { FoodInput(name.trim(), id = row.id, createdAt = row.createdAt) }, ::persist)
+            _state.update { it.copy(saving = false) }
+            when (result) {
+                is RowResult.Saved -> {
+                    remember(result.answer.value)
+                    edit { draft -> if (draft is UsualMealItemDraft) draft.copy(foodIds = draft.foodIds + result.answer.value.id) else draft }
+                }
+                RowResult.Gone -> Unit
+                is RowResult.Unknown -> _state.update { it.copy(problem = result.problem) }
+                is RowResult.Failed -> _state.update { it.copy(problem = result.problem) }
             }
         }
     }
@@ -224,6 +255,7 @@ class CatalogItemViewModel(
                 is TagDto -> catalog.copy(tags = catalog.tags.upsert(saved) { it.id })
                 is ContainerDto -> catalog.copy(containers = catalog.containers.upsert(saved) { it.id })
                 is SymptomDefDto -> catalog.copy(symptoms = catalog.symptoms.upsert(saved) { it.id })
+                is UsualMealDto -> catalog.copy(usualMeals = catalog.usualMeals.upsert(saved) { it.id }.sortedWith(compareBy({ it.time }, { it.name.lowercase() })))
                 else -> catalog
             }
         }
@@ -256,6 +288,7 @@ class CatalogItemViewModel(
         CatalogType.Tags -> Endpoints.tags
         CatalogType.Containers -> Endpoints.containers
         CatalogType.Symptoms -> Endpoints.symptoms
+        CatalogType.UsualMeals -> Endpoints.usualMeals
     }
 
     private fun find(catalog: CatalogDto, id: String): Pair<ItemDraft, Long>? = when (type) {
@@ -264,6 +297,7 @@ class CatalogItemViewModel(
         CatalogType.Tags -> catalog.tags.firstOrNull { it.id == id }?.let { it.toDraft() to it.rev }
         CatalogType.Containers -> catalog.containers.firstOrNull { it.id == id }?.let { it.toDraft() to it.rev }
         CatalogType.Symptoms -> catalog.symptoms.firstOrNull { it.id == id }?.let { it.toDraft() to it.rev }
+        CatalogType.UsualMeals -> catalog.usualMeals.firstOrNull { it.id == id }?.let { it.toDraft() to it.rev }
     }
 
     companion object {
@@ -273,6 +307,7 @@ class CatalogItemViewModel(
         private const val OPENED_AT = "openedAt"
         private const val MAIN = "main"
         private const val DELETE = "delete"
+        private const val FOOD = "food:"
 
         private fun <T> List<T>.upsert(item: T, id: (T) -> String): List<T> =
             if (any { id(it) == id(item) }) map { if (id(it) == id(item)) item else it } else this + item
@@ -283,6 +318,7 @@ class CatalogItemViewModel(
             CatalogType.Tags -> copy(tags = tags.filterNot { it.id == id })
             CatalogType.Containers -> copy(containers = containers.filterNot { it.id == id })
             CatalogType.Symptoms -> copy(symptoms = symptoms.filterNot { it.id == id })
+            CatalogType.UsualMeals -> copy(usualMeals = usualMeals.filterNot { it.id == id })
         }
     }
 }

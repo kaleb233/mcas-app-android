@@ -26,7 +26,7 @@ class McasApplication : Application(), Configuration.Provider {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
                     when (workerClassName) {
                         BackupWorker::class.java.name -> BackupWorker(appContext, workerParameters, graph.backups::runAutomatic)
-                        EnergyWorker::class.java.name -> EnergyWorker(appContext, workerParameters, graph.energy::deliver)
+                        EnergyWorker::class.java.name -> EnergyWorker(appContext, workerParameters, graph::deliver)
                         else -> null
                     }
             },

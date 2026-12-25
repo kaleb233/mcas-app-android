@@ -7,17 +7,27 @@ import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.FoodDto
+import com.mcas.core.api.FoodInput
+import com.mcas.core.api.MealDto
+import com.mcas.core.api.MedicationDefDto
+import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.NightEntryDto
 import com.mcas.core.api.NightEntryInput
 import com.mcas.core.api.StandingIntakeDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.SymptomEntryInput
+import com.mcas.core.api.TagDto
+import com.mcas.core.api.TagInput
+import com.mcas.core.api.UsualMealDto
 import io.github.kaleb233.mcas.FakeApi
 import io.github.kaleb233.mcas.appScope
 import io.github.kaleb233.mcas.MainDispatcherRule
 import io.github.kaleb233.mcas.Notice
+import io.github.kaleb233.mcas.ReminderFakes
 import io.github.kaleb233.mcas.TestData
 import io.github.kaleb233.mcas.client.Answer
+import io.github.kaleb233.mcas.client.Compatibility
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.testGraph
@@ -32,6 +42,7 @@ import org.junit.Rule
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Safe saving in the sheets (ADR 0018 on the phone): client ids, resending, several rows, edits and deletes. */
@@ -42,13 +53,14 @@ class EntryViewModelTest {
 
     private val day = LocalDate.of(2026, 11, 20)
     private val api = FakeApi()
+    private val reminders = ReminderFakes()
     private val notices = mutableListOf<Notice>()
 
     private fun drinkDto(input: DrinkInput, id: String = input.id!!, rev: Long = 1) =
         DrinkDto(id, input.date, input.timestamp, input.containerId, input.volumeMl, input.isNight, input.comment, rev, TestData.NOW, TestData.NOW)
 
     private suspend fun TestScope.open(kind: EntryKind, id: String? = null, handle: SavedStateHandle = SavedStateHandle()): EntryViewModel {
-        val graph = testGraph(api, appScope())
+        val graph = testGraph(api, appScope(), reminders = reminders)
         graph.session.load()
         graph.appScope.launch { graph.notices.collect { notices += it } }
         return EntryViewModel(graph, handle, kind, day, id).also { advanceUntilIdle() }
@@ -122,6 +134,46 @@ class EntryViewModelTest {
         val (first, second) = api.callsTo(Endpoints.drinks.create).map { it.input as DrinkInput }
         assertEquals(first, second)
         assertTrue(restored.state.value.done)
+    }
+
+    @Test
+    fun `send again after a new catalogue entry without an answer is about that entry`() = runTest {
+        api.on(Endpoints.day) { emptyDay() }
+        val lost = mutableListOf<Any>(Endpoints.foods.create, Endpoints.tags.create, Endpoints.medications.create)
+        fun <T> answer(endpoint: Any, value: () -> T): Any? = if (lost.remove(endpoint)) McasException(Problem.ConnectionLost) else value()
+        api.on(Endpoints.foods.create) { call -> answer(call.endpoint) { (call.input as FoodInput).let { FoodDto(it.id!!, it.name, "OTHER", false, false, true, null, false, false, "UNKNOWN", null, 1, 0, 0) } } }
+        api.on(Endpoints.tags.create) { call -> answer(call.endpoint) { (call.input as TagInput).let { TagDto(it.id!!, it.name, "OTHER", null, 0, true, null, 1, 0, 0) } } }
+        api.on(Endpoints.medications.create) { call ->
+            answer(call.endpoint) { (call.input as MedicationDefInput).let { MedicationDefDto(it.id!!, it.name, "mg", null, 0, true, null, false, null, null, 1, 0, 0) } }
+        }
+        val handle = SavedStateHandle()
+        val meal = open(EntryKind.Meal, handle = handle)
+        meal.edit { (it as MealDraft).copy(foodIds = listOf("f1")) }
+        meal.createFood("Oats")
+        advanceUntilIdle()
+        assertTrue(meal.state.value.unknown)
+        // Also after Android stopped the app.
+        val restored = open(EntryKind.Meal, handle = SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+        restored.save()
+        advanceUntilIdle()
+        val foods = api.callsTo(Endpoints.foods.create).map { it.input as FoodInput }
+        assertEquals("Oats" to 1, foods.first().name to foods.distinct().size)
+        assertEquals(listOf("f1", foods.first().id), (restored.state.value.draft as MealDraft).foodIds)
+        assertFalse(restored.state.value.done || restored.state.value.locked)
+        assertEquals(emptyList(), api.callsTo(Endpoints.meals.create), "the person has not saved the meal yet")
+
+        val tag = open(EntryKind.Tag)
+        tag.createTag("Heat")
+        advanceUntilIdle()
+        tag.save()
+        advanceUntilIdle()
+        assertEquals(listOf((api.callsTo(Endpoints.tags.create).first().input as TagInput).id), (tag.state.value.draft as TagDraft).tagIds)
+        val medication = open(EntryKind.Medication)
+        medication.createMedication("Cetirizin")
+        advanceUntilIdle()
+        medication.save()
+        advanceUntilIdle()
+        assertEquals((api.callsTo(Endpoints.medications.create).first().input as MedicationDefInput).id, (medication.state.value.draft as MedicationDraft).medicationId)
     }
 
     @Test
@@ -203,6 +255,19 @@ class EntryViewModelTest {
         assertEquals(emptyList(), api.callsTo(Endpoints.drinks.update))
         assertTrue(vm.state.value.done)
         assertEquals(listOf<Notice>(Notice.Deleted()), notices)
+    }
+
+    @Test
+    fun `a meal can become a usual one, unless there is one with the same foods or no place for it`() = runTest {
+        val lunch = UsualMealDto("m1", "Lunch", "12:30", listOf("f2", "f1"), "LARGE", null, 1, 0, 0)
+        val meals = listOf("a" to listOf("f1", "f2"), "b" to listOf("f1"), "c" to emptyList())
+        api.on(Endpoints.catalog) { FakeApi.CATALOG.copy(usualMeals = listOf(lunch)) }
+        api.on(Endpoints.day) { emptyDay().copy(meals = meals.map { (id, foods) -> MealDto(id, "$day", TestData.NOW, "LARGE", null, null, foods, 1, 0, 0) }) }
+        reminders.store.update { it.copy(serverRevision = Compatibility.EVENING_REVISION) }
+        assertEquals(listOf(false, true, false), meals.map { (id, _) -> open(EntryKind.Meal, id).state.value.canRemember })
+        assertFalse(open(EntryKind.Meal).state.value.canRemember, "first it is entered")
+        reminders.store.update { it.copy(serverRevision = 4) }
+        assertFalse(open(EntryKind.Meal, "b").state.value.canRemember)
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -49,11 +50,15 @@ import io.github.kaleb233.mcas.designsystem.theme.SgColors
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.designsystem.theme.contrastText
+import io.github.kaleb233.mcas.designsystem.theme.wholeWords
 
-/** Label above the field, as in the web app's forms. */
+/** Label above the field, as in the web app's forms; [icon] where several like it follow each other. */
 @Composable
-fun FieldLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+fun FieldLabel(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, tone: Tone = Tone.Gray) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = McasTheme.tone(tone).outline)
+        Text(text, style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.Medium)
+    }
 }
 
 /**
@@ -228,7 +233,10 @@ fun SgPicker(value: Double?, onChange: (Double?) -> Unit, modifier: Modifier = M
     }
 }
 
-/** A segmented choice like Mantine's SegmentedControl; each option can carry its own tone (e.g. grade colours). */
+/**
+ * A segmented choice like Mantine's SegmentedControl; each option can carry its own tone (e.g. grade colours). [quiet]
+ * options say nothing special: selected, they are only outlined, so that the others catch the eye.
+ */
 @Composable
 fun <T> SegmentedPicker(
     options: List<Pair<T, String>>,
@@ -237,6 +245,7 @@ fun <T> SegmentedPicker(
     modifier: Modifier = Modifier,
     tone: (T) -> Tone = { Tone.Teal },
     enabled: Boolean = true,
+    quiet: (T) -> Boolean = { false },
 ) {
     Row(
         modifier
@@ -248,20 +257,23 @@ fun <T> SegmentedPicker(
     ) {
         for ((value, label) in options) {
             val active = value == selected
+            val filled = active && !quiet(value)
             val colors = McasTheme.tone(tone(value))
+            val shape = RoundedCornerShape(Radii.sm)
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 40.dp)
-                    .background(if (active) colors.filled else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radii.sm))
-                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) },
+                    .background(if (filled) colors.filled else if (active) McasTheme.extra.card else MaterialTheme.colorScheme.surfaceContainer, shape)
+                    .then(if (active && !filled) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape) else Modifier)
+                    .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
                 // With a very large font the label gets smaller instead of breaking in the middle of a word.
                 val style = MaterialTheme.typography.labelLarge
                 BasicText(
                     label,
-                    style = style.copy(color = if (active) colors.onFilled else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
+                    style = style.copy(color = if (filled) colors.onFilled else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center),
                     maxLines = 1,
                     autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = style.fontSize),
                 )

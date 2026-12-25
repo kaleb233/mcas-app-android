@@ -1,5 +1,6 @@
 package io.github.kaleb233.mcas.data.reminder
 
+import com.mcas.core.api.SeenUsualMealInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,9 @@ class ReminderStoreTest {
             Question(day, again = true),
             listOf(EnergyAnswer("2026-11-20", -2, listOf(1, 2), 1_795_000_000_000), EnergyAnswer("2026-11-19", null, emptyList(), 5)),
             day.minusDays(1),
+            listOf(EveningAnswer("2026-11-20", Ratings(0, 1, -1), listOf(SeenUsualMealInput("a", 3), SeenUsualMealInput("b")), listOf(Ratings(), Ratings(0, 0, 0)), 7)),
+            listOf(KnownMeal("a", "Frühstück", "08:00", 3), KnownMeal("b", "Abendessen", "18:30", 12)),
+            serverRevision = 5,
         )
         assertEquals(ReminderState(), process { it.state.first() })
         process { store -> store.update { full } }

@@ -10,6 +10,7 @@ import com.mcas.core.api.badRequest
 import com.mcas.core.service.Clash
 import com.mcas.core.service.DayService
 import com.mcas.core.service.EntryService
+import com.mcas.core.service.EveningService
 import com.mcas.core.service.Operations
 import com.mcas.core.service.Params
 import com.mcas.core.service.ProfileService
@@ -60,7 +61,8 @@ class LocalApi(
         // Files belong to the server's documents; the phone has none.
         val days = DayService(db, store, zone, fileExists = { false })
         return Operations(
-            entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), ScheduleService(db, store, entries, zone), clock, zone,
+            entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), ScheduleService(db, store, entries, zone),
+            EveningService(db, store, entries, zone), clock, zone,
         ).also { cached = zone to it }
     }
 

@@ -9,6 +9,7 @@ import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.DayTagDto
+import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.EpisodeDto
 import com.mcas.core.api.EpisodeSummaryDto
@@ -32,6 +33,7 @@ import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TimelineDto
+import com.mcas.core.api.UsualMealDto
 import com.mcas.core.api.VitalDto
 import com.mcas.core.store.Row
 import com.mcas.core.sync.SyncContent
@@ -51,6 +53,8 @@ import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.data.backup.BackupFailure
 import io.github.kaleb233.mcas.data.backup.BackupState
 import io.github.kaleb233.mcas.data.reminder.Filled
+import io.github.kaleb233.mcas.data.reminder.KnownMeal
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.local.BackupSummary
 import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.Refusal
@@ -109,6 +113,8 @@ import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.sync.SyncPageState
 import io.github.kaleb233.mcas.ui.today.BackupDue
 import io.github.kaleb233.mcas.ui.today.EnergyDay
+import io.github.kaleb233.mcas.ui.today.EveningDay
+import io.github.kaleb233.mcas.ui.today.EveningForm
 import io.github.kaleb233.mcas.ui.today.TodayData
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -169,6 +175,10 @@ class Samples(private val res: Resources) {
             SymptomDefDto(Ids.symptomId(seed.key), seed.key, null, seed.organSystem, seed.sortOrder, true, 1, created, created)
         },
         labTests = emptyList(),
+        usualMeals = listOf(
+            UsualMealDto(id("breakfast"), pick("Frühstück", "Breakfast"), "08:00", listOf(id("oats"), id("blueberries")), "SMALL", "FRESH", 1, created, created),
+            UsualMealDto(id("dinner"), pick("Abendessen", "Dinner"), "18:30", listOf(id("rice"), id("courgette"), id("chicken")), "LARGE", null, 1, created, created),
+        ),
     )
 
     private fun food(
@@ -191,7 +201,7 @@ class Samples(private val res: Resources) {
         return DayDetailDto(
             date = date,
             dailyLog = DailyLogDto(
-                Ids.dailyLogId(date), date, 64.2, null, 1, at("23:15"), null, null, 1.015, null, null, 4, created, created,
+                Ids.dailyLogId(date), date, 64.2, null, 1, at("23:15"), null, null, 1.015, null, null, rev = 4, createdAt = created, updatedAt = created,
             ),
             drinks = listOf(
                 DrinkDto(id("d1"), date, at("10:00"), id("glass"), 250, false, null, 1, created, created),
@@ -214,6 +224,7 @@ class Samples(private val res: Resources) {
                 intake("cromoglicate", "08:00", 200.0), intake("famotidine", "08:00", 20.0, dose = 10.0), intake("cromoglicate", "12:00", 200.0, taken = false),
                 intake("cromoglicate", "18:00", 200.0), intake("cromoglicate", "22:00", 200.0), intake("cetirizine", "22:00", 10.0),
             ),
+            usualMeals = catalog().usualMeals.map { DayUsualMealDto(it, id("m1").takeIf { _ -> it.time == "08:00" }) },
         )
     }
 
@@ -222,7 +233,7 @@ class Samples(private val res: Resources) {
         id(medication), id("phase-$medication"), date.toString(), time, at(time, date), taken, dose.takeIf { taken }, planned, time, rev = if (taken && dose == planned) 0 else 7,
     )
 
-    /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). [energy]: the card on top. */
+    /** [backupDue]: standalone mode without a recent backup ([lastBackup] null: none yet). [energy] and [evening]: the card on top. */
     fun today(
         offline: Boolean = false,
         empty: Boolean = false,
@@ -232,6 +243,7 @@ class Samples(private val res: Resources) {
         lastBackup: Long? = null,
         sync: Sync? = null,
         energy: Energy? = null,
+        evening: Evening? = null,
     ): TodayData = TodayData(
         date = TODAY,
         today = TODAY,
@@ -254,7 +266,27 @@ class Samples(private val res: Resources) {
                 EnergyDay(TODAY.minusDays(3), filled = Filled.Failed(Problem.Server(401, ErrorCodes.DEVICE_REVOKED))),
             )
         },
-    )
+        eveningPossible = true,
+        evenings = when (evening) {
+            null, Evening.CheckIn, Evening.CheckInForm -> emptyList()
+            Evening.Asked -> listOf(EveningDay(TODAY, knownMeals().takeLast(1)), EveningDay(TODAY.minusDays(1), knownMeals()))
+            Evening.Form -> listOf(EveningDay(TODAY), EveningDay(TODAY.minusDays(1), knownMeals()))
+            Evening.Answered -> listOf(
+                EveningDay(TODAY, answer = Ratings(1, 1, 0)),
+                EveningDay(TODAY.minusDays(1), answer = Ratings(0, 0, 0), filled = Filled.Waiting),
+                EveningDay(TODAY.minusDays(2), answer = Ratings(0, -1, 1), filled = Filled.Taken(Ratings(0, -1, 1))),
+                EveningDay(TODAY.minusDays(3), filled = Filled.Failed(Problem.Server(401, ErrorCodes.DEVICE_REVOKED))),
+            )
+        },
+        eveningForm = when (evening) {
+            Evening.Form -> EveningForm(TODAY, Ratings(), Ratings(1, 1, 0), knownMeals(), setOf(id("breakfast")), changed = true)
+            Evening.CheckInForm -> EveningForm(TODAY, Ratings(0, 0, 1), Ratings(0, 0, 1), knownMeals().takeLast(1), emptySet(), inCheckIn = true)
+            else -> null
+        },
+    ).let { data ->
+        // Answered in the check-in without a connection.
+        if (evening == Evening.CheckIn) data.copy(checkInEvening = EveningDay(TODAY, answer = Ratings(1, 0, 1), filled = Filled.Waiting, inCheckIn = true)) else data
+    }
 
     /** The moment the pictures are taken. */
     val now: Long get() = at("14:50")
@@ -307,6 +339,7 @@ class Samples(private val res: Resources) {
             standing = if (kind == EntryKind.Medication) day().standing else emptyList(),
             now = now,
             confirmingDelete = false,
+            usualMeals = true,
         )
     }
 
@@ -337,12 +370,12 @@ class Samples(private val res: Resources) {
 
     // ---- History, reactions, catalogues, emergency card (phase 3c-2) ------------------------------
 
-    private fun summary(date: LocalDate, energy: Int?, reactions: Int, fluids: Int = 1_800, meals: Int = 3, symptomFree: Boolean? = null) = DaySummaryDto(
+    private fun summary(date: LocalDate, energy: Int?, reactions: Int, fluids: Int = 1_800, meals: Int = 3, symptomFree: Boolean? = null, evening: Ratings = Ratings()) = DaySummaryDto(
         date.toString(),
         if (energy == null && symptomFree == null) {
             null
         } else {
-            DailyLogDto(Ids.dailyLogId(date.toString()), date.toString(), null, null, energy, null, null, null, null, null, symptomFree, 1, created, created)
+            DailyLogDto(Ids.dailyLogId(date.toString()), date.toString(), null, null, energy, null, null, null, null, null, symptomFree, evening.thirst, evening.night, evening.complaints, rev = 1, createdAt = created, updatedAt = created)
         },
         fluids - 300, 300, meals, emptyList(), emptyList(), emptyList(), 1, 0, reactions, null, emptyList(),
     )
@@ -353,7 +386,7 @@ class Samples(private val res: Resources) {
         val days = energies.mapIndexed { index, energy ->
             val date = LocalDate.of(2026, 11, index + 1)
             val reactions = if (index + 1 in reactionDays) 1 else 0
-            date to if (date == TODAY) summary(date, energy, reactions, fluids = 900, meals = 2).copy(skippedMedicationIds = listOf(id("cromoglicate"))) else summary(date, energy, reactions, symptomFree = (reactions == 0).takeIf { energy != null })
+            date to if (date == TODAY) summary(date, energy, reactions, fluids = 900, meals = 2, evening = Ratings(1, 0, 1)).copy(skippedMedicationIds = listOf(id("cromoglicate"))) else summary(date, energy, reactions, symptomFree = (reactions == 0).takeIf { energy != null })
         }.toMap()
         return HistoryData(YearMonth.of(2026, 11), TODAY, TODAY, days, loaded = YearMonth.of(2026, 11), loading = false, catalog = catalog())
     }
@@ -417,6 +450,10 @@ class Samples(private val res: Resources) {
 
     fun catalogList(type: CatalogType, showArchived: Boolean = false) = CatalogListState(type, catalog(), showArchived = showArchived)
 
+    fun usualMeals(empty: Boolean = false) = CatalogListState(CatalogType.UsualMeals, catalog().let { if (empty) it.copy(usualMeals = emptyList()) else it })
+
+    fun knownMeals(): List<KnownMeal> = catalog().usualMeals.map(KnownMeal::of)
+
     /** A catalogue sheet: an existing entry (or, for tags, a new symptom tag); [inUse] after a refused delete. */
     fun catalogItem(type: CatalogType, inUse: Boolean = false): CatalogItemState {
         val catalog = catalog()
@@ -426,6 +463,7 @@ class Samples(private val res: Resources) {
             CatalogType.Tags -> TagItemDraft(pick("Juckreiz", "Itch"), "SYMPTOM", Ids.symptomId("itching"))
             CatalogType.Containers -> catalog.containers.first().toDraft()
             CatalogType.Symptoms -> catalog.symptoms.first { it.seedKey == "flush" }.toDraft()
+            CatalogType.UsualMeals -> catalog.usualMeals.first().toDraft()
         }
         return CatalogItemState(type, editing = type != CatalogType.Tags, draft = draft, catalog = catalog, inUse = inUse)
     }
@@ -728,6 +766,9 @@ class Samples(private val res: Resources) {
 
     /** What the card on top of Today asks: today and yesterday, at night only yesterday; or what became of the answers. */
     enum class Energy { Asked, Night, Answered }
+
+    /** The evening question on top: asked, "What was different?", and what became of the answers; or the check-in with an answer, and its form. */
+    enum class Evening { Asked, Form, Answered, CheckIn, CheckInForm }
 
     companion object {
         /** The fixed "today" of all samples (same day as the server's test data). */

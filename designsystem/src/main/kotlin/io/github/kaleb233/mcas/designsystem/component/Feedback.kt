@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -155,6 +157,28 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (selected) Icon(TablerIcons.Check, null, tint = content, modifier = Modifier.size(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = content)
+    }
+}
+
+/** A chip that does something when tapped, with [tone] once it is done; unlike [ChoiceChip] it is a button. */
+@Composable
+fun ActionChip(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone? = null, enabled: Boolean = true) {
+    val colors = tone?.let { McasTheme.tone(it) }
+    val content = colors?.onLight ?: MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            .alpha(if (enabled) 1f else 0.6f)
+            .clip(RoundedCornerShape(50))
+            .background(colors?.light ?: McasTheme.extra.card)
+            .border(1.dp, colors?.outline ?: MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, null, tint = content, modifier = Modifier.size(16.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = content)
     }
 }

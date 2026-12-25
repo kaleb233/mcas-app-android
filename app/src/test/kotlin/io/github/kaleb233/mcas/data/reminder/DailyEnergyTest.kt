@@ -78,7 +78,7 @@ class DailyEnergyTest {
         }
 
         private fun log(date: String) = stored[date]?.let { (energy, rev) ->
-            DailyLogDto(Ids.dailyLogId(date), date, null, null, energy, null, null, null, null, null, null, rev, 0, 0)
+            TestData.dailyLog(date, energy, rev = rev)
         }
 
         private fun detail(date: String) = DayDetailDto(
@@ -165,11 +165,11 @@ class DailyEnergyTest {
         }
         val graph = testGraph(silent, appScope(), reminders = fakes).also { it.session.load() }
         assertEquals(Filled.Waiting, graph.energy.fill(day, 1, seen = null))
-        assertEquals(DailyEnergy.SEND_MS, currentTime)
+        assertEquals(Outbox.SEND_MS, currentTime)
         assertEquals(listOf(1), waiting.map { it.level })
         assertEquals(1, fakes.retry.scheduled)
         assertTrue(graph.energy.missing(day.minusDays(1)), "asked rather than forgotten")
-        assertEquals(DailyEnergy.SEND_MS + DailyEnergy.ASK_MS, currentTime)
+        assertEquals(Outbox.SEND_MS + LOOK_MS, currentTime)
     }
 
     @Test

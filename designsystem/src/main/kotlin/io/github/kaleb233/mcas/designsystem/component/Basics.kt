@@ -163,7 +163,7 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, hint: 
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(Spacing.sm)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodySmall.wholeWords(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Shrinks instead of wrapping when three tiles share a small screen with a large font.
             BasicText(
                 value,

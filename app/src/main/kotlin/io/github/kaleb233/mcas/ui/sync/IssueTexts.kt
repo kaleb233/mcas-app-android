@@ -41,6 +41,7 @@ import io.github.kaleb233.mcas.ui.severityLabel
 import io.github.kaleb233.mcas.ui.standing.StandingTexts
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
+import io.github.kaleb233.mcas.ui.today.Rating
 import io.github.kaleb233.mcas.ui.toleranceLabel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -159,7 +160,7 @@ class IssueTexts(
             "startTime", "startDate" -> R.string.field_period
             "dose" -> R.string.field_plan
             "rampUpDays" -> R.string.standing_ramp_up
-            "time" -> R.string.entry_time
+            "time" -> if (table.name == "usual_meals") R.string.usual_meal_time else R.string.entry_time
             "volumeMl" -> if (table.name == "containers") R.string.field_volume else R.string.drink_volume
             "medicationDefId" -> if (table.name in STANDING) R.string.kind_medication else R.string.field_medication
             "heartRate" -> R.string.field_measurement
@@ -178,6 +179,9 @@ class IssueTexts(
             "urinVolumeMl" -> R.string.checkin_urine_volume
             "urinSG" -> R.string.checkin_urine_sg
             "symptomFree" -> R.string.history_symptom_free
+            "thirst" -> R.string.evening_thirst
+            "nightRating" -> R.string.evening_night_before
+            "complaints" -> R.string.evening_complaints
             "comment" -> if (table.name == "daily_logs") R.string.checkin_day_note else R.string.entry_note
             "date" -> R.string.field_date_time
             "seedKey" -> R.string.catalog_name
@@ -236,6 +240,7 @@ class IssueTexts(
                 else -> null
             }
             "symptom_defs" -> if (group == "name") value as? String ?: (fields["seedKey"] as? String)?.let(SYMPTOM_LABELS::get)?.let { t(it) } else null
+            "usual_meals" -> if (group == "time") (value as? String)?.let(standing::time) else null
             "food_items" -> when (group) {
                 "category" -> (value as? String)?.let { t(foodCategoryLabel(it)) }
                 "histamineLevel" -> if (value == null) t(R.string.food_histamine_unknown) else null
@@ -255,6 +260,9 @@ class IssueTexts(
         "volumeMl", "drinkVolumeMl", "urinVolumeMl" -> ml(value)
         "weightMorningKg", "weightEveningKg" -> (value as? Double)?.let { "${number.format(it)} kg" }.orEmpty()
         "energyLevel" -> (value as? Long)?.let { t(energyLabel(it.toInt())) }.orEmpty()
+        "thirst" -> rating(Rating.Thirst, value)
+        "nightRating" -> rating(Rating.Night, value)
+        "complaints" -> rating(Rating.Complaints, value)
         "size" -> (value as? String)?.let { t(mealSizeLabel(it)) }.orEmpty()
         "preparation" -> (value as? String)?.let { t(preparationLabel(it)) }.orEmpty()
         "foodIds", "suspectedFoodIds" -> names(value) { id -> catalog?.foods?.firstOrNull { it.id == id }?.name }
@@ -270,6 +278,8 @@ class IssueTexts(
             else -> value.toString()
         }
     }
+
+    private fun rating(rating: Rating, value: Any?): String = (value as? Long)?.let { t(rating.answer(it.toInt())) }.orEmpty()
 
     private fun profile(group: String, fields: Row): String? {
         val value = fields[group]
