@@ -1289,4 +1289,59 @@
     </plurals>
     <string name="sync_first_text">Das erste Mal dauert länger. Du kannst die App dabei weiter benutzen; bricht es ab, geht es beim nächsten Öffnen weiter.</string>
     <string name="undo_join_text">Der Stand vor dem Vereinen ist auf dem Handy aufbewahrt. Zurückholen kannst du ihn, sobald der Abgleich beendet ist (Abgleich → Ohne Server weiter).</string>
+
+    <!-- Kurven (3g-1): der Verlauf als Diagramme. Sie zeigen nur, was war. -->
+    <string name="curves_calendar">Kalender</string>
+    <string name="curves_title">Kurven</string>
+    <string name="curves_range_weeks">4 Wochen</string>
+    <string name="curves_range_months">3 Monate</string>
+    <string name="curves_earlier">Früherer Zeitraum</string>
+    <string name="curves_later">Späterer Zeitraum</string>
+    <string name="curves_previous_week">Woche davor</string>
+    <string name="curves_next_week">Woche danach</string>
+    <string name="curves_deselect">Auswahl aufheben</string>
+    <string name="curves_choose">Tag auswählen</string>
+    <string name="curves_choose_week">Woche auswählen</string>
+    <string name="curves_zoom">Vier Wochen ansehen</string>
+    <string name="curves_different">Was anders war</string>
+    <string name="curves_trial">Versuch: %1$s, %2$s</string>
+    <string name="curves_medication">%1$s: %2$s</string>
+    <string name="curves_show_all" tools:ignore="PluralsCandidate">Alle %1$d ansehen</string>
+    <string name="curves_show_less">Weniger ansehen</string>
+    <string name="curves_mean">Ø %1$s</string>
+    <string name="curves_total">insgesamt %1$s</string>
+    <string name="curves_last">zuletzt %1$s</string>
+    <string name="curves_filled" tools:ignore="PluralsCandidate">an %1$d von %2$d Tagen eingetragen</string>
+    <string name="curves_line">Linie: Mittel aus 7 Tagen</string>
+    <string name="curves_weekly">Mittel je Woche, ab 4 Tagen mit Eintrag</string>
+    <string name="curves_evenings">Abends, verglichen mit sonst</string>
+    <string name="curves_evening_count">%1$d× %2$s</string>
+    <string name="curves_evening_legend">Hoch: mehr oder schlechter. Niedrig: weniger oder besser. Grau: wie immer. Leer: keine Antwort.</string>
+    <string name="curves_evening_legend_weeks">Je kräftiger die Farbe, an desto mehr Abenden der Woche mehr oder schlechter. Leer: weniger als 4 Antworten.</string>
+    <string name="curves_reactions_days">Oben: Grad der Reaktion, 1 bis 4. Unten: Symptomlast des Tages.</string>
+    <string name="curves_count_weeks">Anzahl je Woche</string>
+    <string name="curves_wakes">Nachts aufgewacht</string>
+    <string name="curves_wakes_days">Anzahl je Nacht. Sie steht bei dem Tag, an dessen Abend sie beginnt.</string>
+    <string name="curves_weekly_measured">Mittel je Woche</string>
+    <string name="curves_no_curve">Von den Einträgen in diesem Zeitraum lässt sich nichts als Kurve zeigen.</string>
+    <string name="curves_too_few">In dieser Woche gibt es zu wenige Einträge für ein Mittel.</string>
+    <string name="history_burden">Symptomlast</string>
+    <string name="history_more">Es gibt Einträge. Sie stehen im Tag.</string>
+    <string name="curves_fluids_days">Mittel der Tage mit Einträgen</string>
+    <string name="curves_day">tagsüber</string>
+    <string name="curves_night">nachts</string>
+    <string name="curves_weight">Gewicht</string>
+    <string name="curves_kg">%1$s kg</string>
+    <string name="curves_morning">morgens</string>
+    <string name="curves_evening">abends</string>
+    <string name="curves_urine_volume">Urinmenge</string>
+    <string name="curves_pulse">Ruhepuls</string>
+    <string name="curves_pulse_value">%1$s/min</string>
+    <string name="curves_pressure">Blutdruck in Ruhe</string>
+    <string name="curves_pressure_value">%1$s/%2$s mmHg</string>
+    <string name="curves_systolic">systolisch</string>
+    <string name="curves_diastolic">diastolisch</string>
+    <string name="curves_empty">In diesem Zeitraum gibt es keine Einträge.</string>
+    <string name="curves_energy_value">Energie Ø %1$s</string>
+    <string name="curves_wakes_value">%1$d× nachts aufgewacht</string>
 </resources>

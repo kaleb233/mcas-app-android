@@ -23,6 +23,7 @@ import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.formatDateShort
+import io.github.kaleb233.mcas.ui.formatSigned
 import io.github.kaleb233.mcas.ui.formatTime
 import io.github.kaleb233.mcas.ui.standing.StandingTexts
 import java.text.NumberFormat
@@ -357,7 +358,7 @@ class TrialTexts(private val res: Resources, private val locale: Locale, private
                 val mean = days.mean
                 return when {
                     days.days == 0 || mean == null -> "–"
-                    sign == Sign.ENERGY -> mean(mean)
+                    sign == Sign.ENERGY -> formatSigned(mean, locale)
                     else -> t(R.string.trial_of_days, if (more) days.more else days.less, days.days)
                 }
             }
@@ -369,12 +370,6 @@ class TrialTexts(private val res: Resources, private val locale: Locale, private
             }
             TrialRow(t(label), cell(numbers.trial), cell(numbers.around), marked = numbers.sign in clear || numbers.sign in result.leading || numbers.sign == alone)
         }
-    }
-
-    /** "−1,3", "+0,3", "0" */
-    private fun mean(value: Double): String {
-        val text = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }.format(kotlin.math.abs(value))
-        return if (text.none { it in '1'..'9' }) text else if (value > 0) "+$text" else "−$text"
     }
 
     fun others(others: List<TrialOtherDto>, catalog: CatalogDto?): String {

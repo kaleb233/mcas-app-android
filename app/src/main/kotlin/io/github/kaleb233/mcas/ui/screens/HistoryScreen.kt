@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,8 @@ import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.McasTopBar
 import io.github.kaleb233.mcas.designsystem.component.Notice
+import io.github.kaleb233.mcas.designsystem.component.OutlineButton
+import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.TonalButton
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
@@ -61,9 +64,15 @@ import io.github.kaleb233.mcas.ui.currentLocale
 import io.github.kaleb233.mcas.ui.energyLabel
 import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.formatDayHeader
+import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.formatMonth
+import io.github.kaleb233.mcas.ui.gradeLabel
+import io.github.kaleb233.mcas.ui.history.CurvesData
 import io.github.kaleb233.mcas.ui.history.HistoryData
+import io.github.kaleb233.mcas.ui.history.HistoryView
+import io.github.kaleb233.mcas.ui.positionInlineLabel
+import io.github.kaleb233.mcas.ui.today.Rating
 import io.github.kaleb233.mcas.ui.today.differences
 import io.github.kaleb233.mcas.ui.problemText
 import java.time.DayOfWeek
@@ -71,6 +80,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
+import kotlin.math.roundToInt
 
 data class HistoryActions(
     val previousMonth: () -> Unit = {},
@@ -78,53 +88,79 @@ data class HistoryActions(
     val select: (LocalDate) -> Unit = {},
     val openDay: (LocalDate) -> Unit = {},
     val retry: () -> Unit = {},
+    val setView: (HistoryView) -> Unit = {},
+    val curves: CurvesActions = CurvesActions(),
 )
 
-/** A month at a glance: energy of each day as colour, a dot for days with a reaction (web: Tabelle/Trends). */
+/**
+ * Looking back: a month at a glance with the energy of each day as colour and a dot for days with a reaction, or, with [curves], the days
+ * next to each other as charts (web: Trends).
+ */
 @Composable
-fun HistoryScreen(data: HistoryData, modifier: Modifier = Modifier, scroll: ScrollState = rememberScrollState(), actions: HistoryActions = HistoryActions()) {
-    val locale = currentLocale
+fun HistoryScreen(
+    data: HistoryData,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    actions: HistoryActions = HistoryActions(),
+    curves: CurvesData? = null,
+    curvesScroll: ScrollState = rememberScrollState(),
+) {
     val res = LocalResources.current
-    val loaded = data.loaded == data.month
+    val charts = data.view == HistoryView.Curves && curves != null
+    val stale = if (charts) curves.problem.takeIf { curves.curves != null } else data.problem.takeIf { data.loaded == data.month }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         McasTopBar(stringResource(R.string.nav_history))
         when {
             !data.online -> ConnectionBanner(stringResource(R.string.offline_banner), action = stringResource(R.string.action_retry), onAction = actions.retry)
-            data.problem != null && loaded -> ConnectionBanner(problemText(data.problem, res).title, action = stringResource(R.string.action_retry), onAction = actions.retry)
+            stale != null -> ConnectionBanner(problemText(stale, res).title, action = stringResource(R.string.action_retry), onAction = actions.retry)
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            McasCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(actions.previousMonth) { Icon(TablerIcons.ChevronLeft, stringResource(R.string.history_previous_month)) }
-                    Text(formatMonth(data.month.year, data.month.monthValue, locale), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                    IconButton(actions.nextMonth, enabled = data.month < YearMonth.from(data.today)) {
-                        Icon(TablerIcons.ChevronRight, stringResource(R.string.history_next_month))
-                    }
-                }
-                MonthGrid(data, if (loaded) data.days else emptyMap(), actions.select)
-                Legend()
-            }
-            McasCard {
-                CardTitle(formatDayHeader(data.selected, data.today, locale))
-                when {
-                    loaded -> DaySummary(data.days[data.selected], data.catalog)
-                    data.problem != null -> {
-                        val text = problemText(data.problem, res, offline = !data.online)
-                        Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
-                    }
-                    else -> Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TonalButton(stringResource(R.string.history_open_day), { actions.openDay(data.selected) }, icon = TablerIcons.Book2)
-            }
-        }
+        SegmentedPicker(
+            listOf(HistoryView.Calendar to stringResource(R.string.curves_calendar), HistoryView.Curves to stringResource(R.string.curves_title)),
+            data.view, actions.setView, Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        )
+        if (charts) CurvesPage(curves, Modifier.weight(1f), curvesScroll, actions.curves) else CalendarPage(data, scroll, actions)
     }
 }
 
 @Composable
-private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
+private fun ColumnScope.CalendarPage(data: HistoryData, scroll: ScrollState, actions: HistoryActions) {
+    val locale = currentLocale
+    val res = LocalResources.current
+    val loaded = data.loaded == data.month
+    Column(
+        Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        McasCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(actions.previousMonth) { Icon(TablerIcons.ChevronLeft, stringResource(R.string.history_previous_month)) }
+                Text(formatMonth(data.month.year, data.month.monthValue, locale), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                IconButton(actions.nextMonth, enabled = data.month < YearMonth.from(data.today)) {
+                    Icon(TablerIcons.ChevronRight, stringResource(R.string.history_next_month))
+                }
+            }
+            MonthGrid(data, if (loaded) data.days else emptyMap(), actions.select)
+            Legend()
+        }
+        McasCard {
+            CardTitle(formatDayHeader(data.selected, data.today, locale))
+            when {
+                loaded -> DaySummary(data.days[data.selected], data.catalog)
+                data.problem != null -> {
+                    val text = problemText(data.problem, res, offline = !data.online)
+                    Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
+                    if (data.online) OutlineButton(stringResource(R.string.action_retry), actions.retry, icon = TablerIcons.Refresh)
+                }
+                else -> Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TonalButton(stringResource(R.string.history_open_day), { actions.openDay(data.selected) }, icon = TablerIcons.Book2)
+        }
+    }
+}
+
+/** What a day says at a glance, for the calendar and the charts: everything that a chart shows of it, in words. */
+@Composable
+internal fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
     val locale = currentLocale
     if (day == null) {
         Text(stringResource(R.string.timeline_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -134,7 +170,8 @@ private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
     val symptomFree = day.dailyLog?.symptomFree == true
     val evening = Ratings.of(day.dailyLog)
     val skipped = day.skippedMedicationIds.distinct()
-    if (energy != null || symptomFree || evening != Ratings() || day.reactionCount > 0 || skipped.isNotEmpty()) {
+    val badges = energy != null || symptomFree || evening != Ratings() || day.reactionCount > 0 || skipped.isNotEmpty()
+    if (badges) {
         ChipGroup {
             energy?.let {
                 val tone = when {
@@ -144,11 +181,17 @@ private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
                 }
                 StatusBadge("${stringResource(R.string.checkin_energy)}: ${stringResource(energyLabel(it))}", tone)
             }
-            for (difference in evening.differences()) StatusBadge(stringResource(difference), Tone.Gray)
+            for (rating in Rating.entries) {
+                val difference = rating.difference(rating.of(evening)) ?: continue
+                // Looking back it has to be said which night: its waking up stands at the evening on which it began.
+                val text = if (rating == Rating.Night) "${stringResource(R.string.evening_night_before)}: ${stringResource(rating.answer(evening.night ?: 0))}" else stringResource(difference)
+                StatusBadge(text, Tone.Gray)
+            }
             if (evening.answered && evening.differences().isEmpty()) StatusBadge(stringResource(R.string.evening_as_usual), Tone.Gray, icon = TablerIcons.Check)
             if (symptomFree) StatusBadge(stringResource(R.string.history_symptom_free), Tone.Green, icon = TablerIcons.CircleCheck)
             if (day.reactionCount > 0) {
-                StatusBadge(pluralStringResource(R.plurals.history_reaction_count, day.reactionCount, day.reactionCount), Tone.Red, icon = TablerIcons.AlertTriangle)
+                val count = pluralStringResource(R.plurals.history_reaction_count, day.reactionCount, day.reactionCount)
+                StatusBadge(listOfNotNull(count, day.maxEpisodeGrade?.let { stringResource(gradeLabel(it)) }).joinToString(" · "), Tone.Red, icon = TablerIcons.AlertTriangle)
             }
             for (id in skipped) {
                 val name = catalog?.medications?.firstOrNull { it.id == id }?.name ?: "?"
@@ -157,11 +200,32 @@ private fun DaySummary(day: DaySummaryDto?, catalog: CatalogDto?) {
         }
     }
     val parts = buildList {
-        add("${stringResource(R.string.day_fluids)}: ${stringResource(R.string.unit_ml, formatInt(day.fluidDayMl + day.fluidNightMl, locale))}")
-        add("${stringResource(R.string.day_meals)}: ${formatInt(day.mealCount, locale)}")
+        // What was not entered is not zero.
+        (day.fluidDayMl + day.fluidNightMl).takeIf { it > 0 }?.let { add("${stringResource(R.string.day_fluids)}: ${stringResource(R.string.unit_ml, formatInt(it, locale))}") }
+        if (day.mealCount > 0) add("${stringResource(R.string.day_meals)}: ${formatInt(day.mealCount, locale)}")
         if (day.nightWakeCount > 0) add("${stringResource(R.string.day_wakes)}: ${day.nightWakeCount}×")
+        if (day.symptomBurden > 0) add("${stringResource(R.string.history_burden)}: ${formatInt(day.symptomBurden, locale)}")
     }
-    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    val measured = buildList {
+        val log = day.dailyLog
+        log?.weightMorningKg?.let { add("${stringResource(R.string.checkin_weight_morning)}: ${stringResource(R.string.curves_kg, formatDecimal(it, locale))}") }
+        log?.weightEveningKg?.let { add("${stringResource(R.string.checkin_weight_evening)}: ${stringResource(R.string.curves_kg, formatDecimal(it, locale))}") }
+        log?.urinSG?.let { add("${stringResource(R.string.checkin_urine_sg)}: ${formatDecimal(it, locale, 3)}") }
+        log?.urinVolumeMl?.let { add("${stringResource(R.string.curves_urine_volume)}: ${stringResource(R.string.unit_ml, formatInt(it, locale))}") }
+        for (vitals in day.vitals) {
+            val position = stringResource(positionInlineLabel(vitals.position))
+            vitals.heartRate?.let { add("${stringResource(R.string.curves_pulse)} $position: ${stringResource(R.string.curves_pulse_value, formatInt(it.roundToInt(), locale))}") }
+            val (upper, lower) = vitals.systolic to vitals.diastolic
+            if (upper != null && lower != null) {
+                add("${stringResource(R.string.curves_pressure)} $position: ${stringResource(R.string.curves_pressure_value, formatInt(upper.roundToInt(), locale), formatInt(lower.roundToInt(), locale))}")
+            }
+        }
+    }
+    for (line in listOf(parts, measured)) if (line.isNotEmpty()) Text(line.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    // A tag, a medication, a note: the day itself says more.
+    if (!badges && parts.isEmpty() && measured.isEmpty()) {
+        Text(stringResource(R.string.history_more), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable

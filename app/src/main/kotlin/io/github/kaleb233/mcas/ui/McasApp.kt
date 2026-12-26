@@ -90,6 +90,8 @@ import io.github.kaleb233.mcas.ui.catalog.UsualMealItemDraft
 import io.github.kaleb233.mcas.ui.entry.EntryActions
 import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryViewModel
+import io.github.kaleb233.mcas.ui.history.CurvesViewModel
+import io.github.kaleb233.mcas.ui.history.HistoryView
 import io.github.kaleb233.mcas.ui.history.HistoryViewModel
 import io.github.kaleb233.mcas.ui.more.MoreViewModel
 import io.github.kaleb233.mcas.ui.profile.ProfileViewModel
@@ -104,6 +106,7 @@ import io.github.kaleb233.mcas.ui.screens.DataScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.EveningActions
 import io.github.kaleb233.mcas.ui.screens.HistoryActions
+import io.github.kaleb233.mcas.ui.screens.CurvesActions
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.JoinActions
 import io.github.kaleb233.mcas.ui.screens.JoinScreen
@@ -589,18 +592,28 @@ private fun MainFlow(
                         // The Today tab's view model: "open day" switches it to that day.
                         val todayEntry = remember(it) { nav.getBackStackEntry<TodayRoute>() }
                         val today: TodayViewModel = viewModel(todayEntry) { TodayViewModel(graph, createSavedStateHandle()) }
-                        LaunchedEffect(Unit) { vm.shown() }
+                        val curves = if (data.view == HistoryView.Curves) viewModel { CurvesViewModel(graph, createSavedStateHandle()) } else null
+                        // Also when the person comes back to the app, maybe on the next day.
+                        LifecycleStartEffect(curves) {
+                            vm.shown()
+                            curves?.shown()
+                            onStopOrDispose {}
+                        }
+                        val openDay = { date: LocalDate ->
+                            today.setDate(date)
+                            navigateTo(nav, Destination.Today)
+                        }
                         HistoryScreen(
                             data,
+                            curves = curves?.state?.collectAsStateWithLifecycle()?.value,
                             actions = HistoryActions(
                                 previousMonth = vm::previousMonth,
                                 nextMonth = vm::nextMonth,
                                 select = vm::select,
-                                openDay = { date ->
-                                    today.setDate(date)
-                                    navigateTo(nav, Destination.Today)
-                                },
-                                retry = vm::refresh,
+                                openDay = openDay,
+                                retry = { curves?.refresh() ?: vm.refresh() },
+                                setView = vm::setView,
+                                curves = curves?.let { CurvesActions(it::setRange, it::earlier, it::later, it::select, it::zoom, openDay, it::refresh) } ?: CurvesActions(),
                             ),
                         )
                     }

@@ -1289,4 +1289,59 @@
     </plurals>
     <string name="sync_first_text">The first time takes longer. You can keep using the app meanwhile; if it is cut off, it goes on the next time you open the app.</string>
     <string name="undo_join_text">What the phone had before both were joined is kept here. You can bring it back once syncing has ended (Sync → Go on without the server).</string>
+
+    <!-- Curves (3g-1): the history as charts. They only show what was. -->
+    <string name="curves_calendar">Calendar</string>
+    <string name="curves_title">Charts</string>
+    <string name="curves_range_weeks">4 weeks</string>
+    <string name="curves_range_months">3 months</string>
+    <string name="curves_earlier">Earlier period</string>
+    <string name="curves_later">Later period</string>
+    <string name="curves_previous_week">Previous week</string>
+    <string name="curves_next_week">Next week</string>
+    <string name="curves_deselect">Clear selection</string>
+    <string name="curves_choose">Choose a day</string>
+    <string name="curves_choose_week">Choose a week</string>
+    <string name="curves_zoom">Show four weeks</string>
+    <string name="curves_different">What was different</string>
+    <string name="curves_trial">Trial: %1$s, %2$s</string>
+    <string name="curves_medication">%1$s: %2$s</string>
+    <string name="curves_show_all" tools:ignore="PluralsCandidate">Show all %1$d</string>
+    <string name="curves_show_less">Show less</string>
+    <string name="curves_mean">Ø %1$s</string>
+    <string name="curves_total">%1$s in total</string>
+    <string name="curves_last">latest %1$s</string>
+    <string name="curves_filled" tools:ignore="PluralsCandidate">entered on %1$d of %2$d days</string>
+    <string name="curves_line">Line: mean of 7 days</string>
+    <string name="curves_weekly">Weekly mean, from 4 days with an entry</string>
+    <string name="curves_evenings">Evenings, compared with usual days</string>
+    <string name="curves_evening_count">%1$d× %2$s</string>
+    <string name="curves_evening_legend">High: more or worse. Low: less or better. Grey: as usual. Empty: no answer.</string>
+    <string name="curves_evening_legend_weeks">The stronger the colour, the more evenings of the week were more or worse. Empty: fewer than 4 answers.</string>
+    <string name="curves_reactions_days">Above: grade of the reaction, 1 to 4. Below: symptom burden of the day.</string>
+    <string name="curves_count_weeks">Number per week</string>
+    <string name="curves_wakes">Woken at night</string>
+    <string name="curves_wakes_days">Number per night. It stands at the day on whose evening it begins.</string>
+    <string name="curves_weekly_measured">Mean per week</string>
+    <string name="curves_no_curve">None of the entries in this period can be shown as a chart.</string>
+    <string name="curves_too_few">This week has too few entries for a mean.</string>
+    <string name="history_burden">Symptom burden</string>
+    <string name="history_more">There are entries. You find them in the day.</string>
+    <string name="curves_fluids_days">Mean of the days with entries</string>
+    <string name="curves_day">during the day</string>
+    <string name="curves_night">at night</string>
+    <string name="curves_weight">Weight</string>
+    <string name="curves_kg">%1$s kg</string>
+    <string name="curves_morning">morning</string>
+    <string name="curves_evening">evening</string>
+    <string name="curves_urine_volume">Urine volume</string>
+    <string name="curves_pulse">Resting pulse</string>
+    <string name="curves_pulse_value">%1$s/min</string>
+    <string name="curves_pressure">Resting blood pressure</string>
+    <string name="curves_pressure_value">%1$s/%2$s mmHg</string>
+    <string name="curves_systolic">systolic</string>
+    <string name="curves_diastolic">diastolic</string>
+    <string name="curves_empty">There are no entries in this period.</string>
+    <string name="curves_energy_value">energy Ø %1$s</string>
+    <string name="curves_wakes_value">woken %1$d× at night</string>
 </resources>

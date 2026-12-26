@@ -17,11 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
@@ -40,6 +36,8 @@ import com.mcas.core.api.TrialDayValuesDto
 import com.mcas.core.api.TrialDto
 import com.mcas.core.api.TrialPartDto
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.designsystem.component.cell
+import io.github.kaleb233.mcas.designsystem.component.nothingStroke
 import io.github.kaleb233.mcas.designsystem.theme.EnergyColors
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
@@ -123,7 +121,7 @@ private fun Strip(days: List<TrialDayValuesDto>, sign: Sign, pitch: Dp) {
             val alpha = if (day.aside) 0.35f else 1f
             val value = day.of(sign)
             when {
-                value == null -> cell(i, pitch, nothing.copy(alpha = nothing.alpha * alpha), Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))))
+                value == null -> cell(i, pitch, nothing.copy(alpha = nothing.alpha * alpha), nothingStroke())
                 sign == Sign.ENERGY -> cell(i, pitch, EnergyColors.of(value, dark).copy(alpha = alpha))
                 value == 0 -> cell(i, pitch, usual.copy(alpha = alpha))
                 value > 0 -> cell(i, pitch, tone.copy(alpha = alpha))
@@ -134,14 +132,7 @@ private fun Strip(days: List<TrialDayValuesDto>, sign: Sign, pitch: Dp) {
     }
 }
 
-private fun DrawScope.cell(index: Int, pitch: Dp, color: Color, outline: Stroke? = null) {
-    val gap = minOf(2.dp, pitch * 0.25f).toPx()
-    val inset = (outline?.width ?: 0f) / 2
-    val at = Offset(index * pitch.toPx() + gap / 2 + inset, inset)
-    val size = Size(pitch.toPx() - gap - 2 * inset, size.height - 2 * inset)
-    val corner = CornerRadius(minOf(3.dp.toPx(), size.width / 2, size.height / 2))
-    if (outline == null) drawRoundRect(color, at, size, corner) else drawRoundRect(color, at, size, corner, outline)
-}
+private fun DrawScope.cell(index: Int, pitch: Dp, color: Color, outline: Stroke? = null) = cell(index * pitch.toPx(), pitch.toPx(), color, outline)
 
 /** What lies left and right of the trial. Its own name comes first; the others as far as there is room beside it. */
 @Composable
