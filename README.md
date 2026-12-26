@@ -11,12 +11,12 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 
 ## Stand
 
-**Phase 3e – Abgleich.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
+**Phase 3g – Sehen, was war, und festhalten, wann es losgeht.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
 dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblichen Mahlzeiten und Antworten, die noch auf den
 Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
-Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** bringt
-die Energie mit einem Tipp am Tag, die Dauermedikation, die ohne Eintragen zählt, die Abendfrage „Sonst alles wie immer?“ mit
-üblichen Mahlzeiten und Versuche. Plan und Entscheidungen:
+Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. Seit **Phase 3f – Einfacher erfassen** reicht ein
+Tipp am Tag für die Energie, die Dauermedikation zählt ohne Eintragen, und die Abendfrage „Sonst alles wie immer?“ trägt übliche
+Mahlzeiten ein. Phase 3g zeigt, was daraus wird, zuerst als Kurven im Verlauf. Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
 [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone),
 [ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich),
@@ -183,7 +183,10 @@ Verbindung (außer im Client-Modus).
 - **Sicheres Speichern:** Jeder Eintrag bekommt beim Öffnen des Blatts eine eigene ID. Bricht die Verbindung ab,
   bevor die Antwort kommt, schickt „Erneut senden“ genau dieselben Daten noch einmal – doppelt wird nichts
   gespeichert. Gleichzeitige Änderungen im Web werden feldweise zusammengeführt, die App nennt die betroffenen Felder.
-- **Verlauf:** Monatskalender mit Energie je Tag und Reaktions-Punkt; ein Tag öffnet sich in „Heute“.
+- **Verlauf:** Monatskalender mit Energie je Tag und Reaktions-Punkt; ein Tag öffnet sich in „Heute“. Unter **Kurven** stehen die Tage
+  nebeneinander, für 4 Wochen, 3 Monate oder ein Jahr: Energie mit 7-Tage-Mittel, die Antworten vom Abend, Reaktionen mit Grad, Aufwachen,
+  Trinken, Gewicht, Urin, Ruhepuls und Blutdruck, jeweils nur, wenn es eingetragen ist. Darüber steht, was anders war: Versuche und geänderte
+  Medikamente. Ein Tipp auf einen Tag markiert ihn in jeder Kurve. Die Kurven zeigen nur und deuten nichts; Lücken bleiben Lücken.
 - **Reaktionen:** Liste (90 Tage, 1 Jahr, alles) und Detail mit Symptomen, Medikamenten und der Vorgeschichte der
   24/48/72 Stunden davor. Lebensmittel und Tags dort antippen markiert sie als Verdacht – nur der Mensch entscheidet.
   Ab Grad 3 oder bei Atemwegen/Kreislauf steht „Mit Ärztin/Arzt besprechen“, ab Grad 3 das Notfall-Labor, bei Grad 4
