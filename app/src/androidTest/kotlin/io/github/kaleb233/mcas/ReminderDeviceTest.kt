@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -97,9 +98,22 @@ class ReminderDeviceTest {
     /** Waits for something the system shows; what was on the screen instead is kept as a picture. */
     private fun shown(text: String): UiObject2 {
         // The question stands below what became of the answer before, in one text.
-        val found = device.wait(Until.findObject(By.text(Pattern.compile("(.*\\n)?" + Pattern.quote(text)))), TIMEOUT)
+        val wanted = By.text(Pattern.compile("(.*\\n)?" + Pattern.quote(text)))
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT
+        var found = device.findObject(wanted)
+        while (found == null && SystemClock.uptimeMillis() < deadline) {
+            closeMessage()
+            found = device.wait(Until.findObject(wanted), 1_000)
+        }
         picture(if (found == null) "missing-${pictures++}" else "shade-${pictures++}")
         return assertNotNull(found, "“$text” is not on the screen")
+    }
+
+    /** “… isn't responding”: an emulator that has just started says so of its own launcher, on top of the app. Not “Wait”, then it comes back. */
+    private fun closeMessage() {
+        val close = device.findObject(By.res("android", "aerr_close")) ?: return
+        picture("message-${pictures++}")
+        close.click()
     }
 
     private fun picture(name: String) {
