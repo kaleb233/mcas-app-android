@@ -72,7 +72,7 @@ local/src/main/…/local/     LocalStore (Datei anlegen/öffnen/migrieren, Backu
                             von core über androidx.sqlite; `committed` sagt, ob der Abgleich schrieb), LocalApi (Operations
                             von core hinter McasApi), Backups (Namen, Prüfung, Aufbewahrung), LocalErrors, SyncEngine (wann
                             abgeglichen wird, SyncState, Antworten als Decision), ServerLoad (alles vom Server in eine neue
-                            Datei)
+                            Datei), JoinPreview (was auf beiden Seiten ist, bevor eigene Daten mit dem Server vereint werden)
 local/src/test/             echtes SQLite (JVM): Verträge von core, ApiContract, Lebenszyklus, Backups, SyncEngine, ServerLoad
 local/src/integrationTest/  SyncIT: Handys und Web am echten Server, Abbrüche, Wiederherstellung
 local/src/testFixtures/     InProcessServer: Server-Hälfte im selben Prozess (auch für :app und den Emulator)
@@ -102,7 +102,7 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/today/, setup/, more/  ViewModels und Zuordnung (TodayMapping: Zeitleiste mit den Texten des Webs; EnergyDay und EveningDay:
 │                           die Karte oben in „Heute“; Evenings: Abendfrage und übliche Mahlzeiten)
 ├── ui/backup/              Standalone-Einrichtung, „Daten auf diesem Handy“, Daten nicht lesbar (ViewModels)
-├── ui/sync/                SyncNotice (was zu tun ist), ViewModels (Laden, Abgleich, Klären), IssueTexts (Einträge und
+├── ui/sync/                SyncNotice (was zu tun ist), ViewModels (Vereinen, Laden, Abgleich, Klären), IssueTexts (Einträge und
 │                           Fragen in Worten)
 ├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
@@ -119,7 +119,7 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           Datum und Uhrzeiten der Blätter von Dauermedikation und Versuchen)
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf, Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
                             Mehr, Übliche Mahlzeiten, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
-                            (Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments), TrialScreens
+                            (Vereinen, Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments), TrialScreens
 app/src/main/res/layout/    nur die Benachrichtigung der Erinnerung (RemoteViews; Farben in values/, values-night/)
 app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ScreenshotTest
                             (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
@@ -184,6 +184,21 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - **Abgleich (ADR 0022):** Zusammenführen, Fragen und Senden regelt nur `core` (`PhoneSync`); die App entscheidet, wann.
   - *Modus:* Datei mit Vermerk (`LocalStore.isSynced`) = Abgleich, auch ohne Kopplung („Nicht mehr gekoppelt“, nie still
     Standalone). Keine Datei, aber Kopplung mit `sync = true` = die Daten fehlen noch (`SessionState.Fetching`).
+  - *Eigene Daten mitnehmen:* Koppelt ein Handy im Standalone-Modus, wartet die Kopplung (`StoredPairing.waiting`,
+    `SessionState.Ready.joins`): Bis die Person „Jetzt vereinen“ tippt (`Session.join`), wird nichts geladen, verglichen oder gesendet,
+    auch nicht nach einem Neustart. Ob vereint ist, sagt nur der Vermerk in der Datei; die Kopplung zieht nach (`joined`).
+    - `LocalStore.startSync` hebt erst den Stand auf, dann vergisst es bei einem anderen Datenstand, was vom Server bekannt war
+      (`anew`), zuletzt setzt es den Vermerk. Alles Weitere ist ein gewöhnlicher Abgleich, der nach einem Abbruch weitermacht.
+    - Fallen die eigenen Daten weg (alles gelöscht, Datei nicht mehr da), fällt auch die wartende Kopplung weg. Sie lädt nie von
+      selbst die Daten des Servers.
+    - Wie alt etwas ist, das wartet, zählt ab dem Vereinen (`StoredPairing.since`), sonst mahnte „Heute“ sofort.
+    - Ein zurückgeholter Stand (Backup, „Vorherigen Stand zurückholen“) kennt keinen Server mehr (`LocalStore.build`, `core`:
+      `PhoneSync.forget`). Sonst machte der nächste Abgleich still rückgängig, was die Person gerade zurückgeholt hat. Hat der Server
+      dieselben Einträge (`JoinPreview.same`), warnt die Seite nicht vor Doppeltem.
+    - Die Seite sagt nur etwas über den Server, der gerade wartet, und `Session.join` nennt ihn. Fehler der eigenen Datenbank dort
+      immer abfangen: Während sie nachsieht, kann die Datei schon geschlossen sein.
+  - *Frühere Stände:* Ein heiler wird nie für eine kaputte Datei weggeworfen (`LocalStore.putAside`). Der Modus kann wechseln, während eine
+    Sicherung noch schreibt; deren Kopie bleibt (`inUse`).
   - *Nur solange die App sichtbar ist* (`AppGraph.runWhileVisible`): Öffnen, 1 s nach dem Speichern, Live-Ereignis, Netz
     zurück, Verlassen, „Jetzt abgleichen“. Wo nur der Mensch weiterhilft (`SyncEngine.needsPerson`), kein Wiederholen.
   - *Nichts still entscheiden:* keine Vorauswahl; eine Antwort gilt nur für das, was die Person sah
@@ -269,7 +284,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   - Nach einer schweren Reaktion lädt nichts zum Wiederholen ein: kein „Noch einmal“, kein „Zwei kurze Versuche zeigen mehr“.
 - **Kopplung:** Token nur an die gekoppelte Adresse (ein HTTP-Client je Adresse, nie Weiterleitungen folgen); ein
   401 (`device_revoked`/`unauthorized`) zeigt „Kopplung ungültig“ – nie still löschen. Links (`mcas://pair`) füllen
-  nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten.
+  nur das Formular; immer Bestätigungsseite, nie automatisch koppeln oder die Zertifikatsprüfung abschalten. Ein Link wartet, solange ein
+  Formular offen ist (`isForm`, auch über ein Drehen des Handys hinweg), und ersetzt die Koppeln-Seite, von der aus die Kamera geöffnet wurde.
 - Protokoll-Konstanten nur aus `core` (`Protocol`, `McasJson`, `PairingLink`, `NightTime`), nie eigene.
 
 ## Arbeiten in der Cloud-Session
@@ -336,8 +352,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   allein stören nicht, umbenannte Schlüssel schon. `uiautomator dump` liefert auch Texte, die nie gezeichnet wurden:
   Ob die App lebt, zeigt erst eine Reaktion auf einen Tipp. Ein frisch gestarteter Emulator verschluckt Tipps (Meldung
   „… isn't responding“ über seinen Startbildschirm, Neustart der App für neue Systemfarben): Jeder Tipp geht über
-  `tap(…, worked)`, das ihn wiederholt, bis der Bildschirm die Wirkung zeigt. Meldungen mit „Close app“ schließen – nach
-  „Wait“ kommen sie alle fünf Sekunden wieder.
+  `tap(…, worked)`, das ihn wiederholt, bis der Bildschirm die Wirkung zeigt. Meldungen mit „Close app“ schließen (auch in
+  `ReminderDeviceTest`) – nach „Wait“ kommen sie alle fünf Sekunden wieder.
 - Compose beobachtet nur, was die Composition selbst liest – ein Zustand, der nur in `SideEffect { }` gelesen wird,
   löst nichts aus. So blieb der Start im Standalone-Modus leer, sobald die Datenbank nach den Einstellungen geladen
   war (`MainActivity`, seit 3c-1; fiel erst im Update-Test auf, jetzt `MainActivityTest`).
@@ -345,6 +361,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
   (`values`, `values-night`; `ReminderAndroidTest` vergleicht sie mit `EnergyColors`), Texte im Code setzen (`@string` im
   Layout nähme die Sprache des Handys statt der App), zugeklappt nur 48 dp hoch (kleinste Schrift in dp, sonst bei 200 %
   abgeschnitten). Robolectric rendert Androids echte Vorlage: `Notification.Builder.recoverBuilder(…).createBigContentView()`.
+- Baut ein Test selbst Activities mit Compose, lässt er am Ende den Haupt-Looper leerlaufen: Compose hat einen Dispatcher für die ganze JVM, und
+  was dort hängen bleibt, hält ihn für alle folgenden Tests an (`MainActivityTest`).
 - Robolectric startet die echte `McasApplication` mit: Ihr Graph läuft nebenher und räumt z. B. Benachrichtigungen weg. Tests
   mit Androids `NotificationManager` beenden zuerst `app.graph.appScope`. `preferencesDataStore` gibt es je Prozess nur
   einmal, über alle Testklassen hinweg – Speicher-Tests bekommen eine eigene Datei (`ReminderStoreTest`).
@@ -357,8 +375,8 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - Endet ein Test in `AppFlowTest`, räumt Android die offenen Ansichten in wechselnder Reihenfolge ab, und eine Seite lädt dabei
   vielleicht noch einmal nach. `InProcessServer` ist deshalb nach `close()` nicht erreichbar, statt irgendwie zu scheitern. Ein
   Test, der nur manchmal scheitert, fällt mit acht Kopien von sich selbst in einem Lauf auf.
-- `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab folgt der Startseite des Tabs
-  (`tabOf`), Unterseiten behalten ihn. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
+- `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab ist der, dessen Startseite im Stapel liegt
+  (`tabOf`, über `getBackStackEntry`). Ihn sich beim Wechsel zu merken reicht nicht: Von zwei Sprüngen in einem Bild sieht man nur den letzten. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 
 ## Status
 
@@ -367,10 +385,10 @@ LICENSES/                   Figtree (OFL 1.1), Tabler Icons (MIT)
 - [x] 3c-2 – Verlauf, Reaktionen, Kataloge, Notfallausweis (kaleb233/mcas-app-android#3)
 - [x] 3d – Standalone: 3d-1 Profil in der App (kaleb233/mcas-app-android#4), 3d-3 Standalone mit Backups
   (kaleb233/mcas-app-android#5; Server-Kern 3d-2: kaleb233/mcas-backend#16)
-- [ ] 3e – Abgleich (Plan freigegeben 24.12.2026; Spezifikation in der Roadmap des Servers):
+- [x] 3e – Abgleich (Plan freigegeben 24.12.2026; Spezifikation in der Roadmap des Servers):
   - [x] 3e-1 Server und `core` (kaleb233/mcas-backend#18)
   - [x] 3e-2 Abgleich mit Daten vom Server (kaleb233/mcas-app-android#8)
-  - [ ] 3e-3 Standalone-Daten zum Server mitnehmen (nach 3f)
+  - [x] 3e-3 Standalone-Daten zum Server mitnehmen (dieses Repo)
 - [ ] 3f – Einfacher erfassen (Plan freigegeben 25.12.2026):
   - [x] 3f-1 Energie jeden Tag: Karte in „Heute“ und Erinnerung (kaleb233/mcas-app-android#9)
   - [x] 3f-2 Dauermedikation in Server, `core` und Web; Energie im Vorher/Nachher (kaleb233/mcas-backend#19)
