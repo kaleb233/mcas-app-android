@@ -136,6 +136,10 @@ import io.github.kaleb233.mcas.ui.screens.SyncScreen
 import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayActions
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
+import io.github.kaleb233.mcas.ui.screens.TrialActions
+import io.github.kaleb233.mcas.ui.screens.TrialScreen
+import io.github.kaleb233.mcas.ui.screens.TrialsActions
+import io.github.kaleb233.mcas.ui.screens.TrialsScreen
 import io.github.kaleb233.mcas.ui.setup.PairViewModel
 import io.github.kaleb233.mcas.ui.standing.IntakeActions
 import io.github.kaleb233.mcas.ui.standing.IntakeSheet
@@ -154,6 +158,15 @@ import io.github.kaleb233.mcas.ui.sync.SettleViewModel
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import io.github.kaleb233.mcas.ui.sync.SyncViewModel
 import io.github.kaleb233.mcas.ui.today.TodayViewModel
+import io.github.kaleb233.mcas.ui.trials.TrialEditActions
+import io.github.kaleb233.mcas.ui.trials.TrialEditSheet
+import io.github.kaleb233.mcas.ui.trials.TrialEditViewModel
+import io.github.kaleb233.mcas.ui.trials.TrialEndSheet
+import io.github.kaleb233.mcas.ui.trials.TrialStartActions
+import io.github.kaleb233.mcas.ui.trials.TrialStartSheet
+import io.github.kaleb233.mcas.ui.trials.TrialStartViewModel
+import io.github.kaleb233.mcas.ui.trials.TrialViewModel
+import io.github.kaleb233.mcas.ui.trials.TrialsViewModel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
@@ -250,6 +263,21 @@ data class PauseRoute(val medicationId: String, val end: Boolean = false, val op
 /** The form of a phase in one of its modes; [suggestion] as JSON, [count] as in [PhaseViewModel]. */
 @Serializable
 data class PhaseRoute(val mode: String, val phaseId: String? = null, val suggestion: String? = null, val count: Boolean = false)
+
+/** Trials: all of them, and one thing that is tried with every trial of it. */
+@Serializable
+object TrialsRoute
+
+@Serializable
+data class TrialRoute(val trialId: String)
+
+/** Starting a trial: of something new, or the trial [again] once more. */
+@Serializable
+data class TrialStartRoute(val again: String? = null)
+
+/** Correcting a trial, or ending it. */
+@Serializable
+data class TrialEditRoute(val trialId: String, val ending: Boolean = false)
 
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
@@ -506,6 +534,9 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openIntakes = { id -> nav.navigate(IntakeRoute(id, data.date.toString())) },
                                 openStanding = { nav.navigate(StandingRoute) },
+                                openTrial = { id -> nav.navigate(TrialRoute(id)) },
+                                setTrialDay = vm::setTrialDay,
+                                endTrial = { id -> nav.navigate(TrialEditRoute(id, ending = true)) },
                                 openBackups = { nav.navigate(DataRoute) },
                                 openSync = { nav.navigate(SyncRoute) },
                                 openSettle = { nav.navigate(SettleRoute) },
@@ -586,6 +617,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openProfile = { nav.navigate(ProfileRoute) },
                                 openStanding = { nav.navigate(StandingRoute) },
+                                openTrials = { nav.navigate(TrialsRoute) },
                                 openCatalog = { type -> nav.navigate(CatalogRoute(type.name)) },
                                 openUsualMeals = { nav.navigate(UsualMealsRoute) },
                                 setTheme = vm::setTheme,
@@ -737,9 +769,61 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                     }
                     composable<StandingRoute> { StandingPage(graph, nav, medicationId = null) }
                     composable<StandingItemRoute> { entry -> StandingPage(graph, nav, entry.toRoute<StandingItemRoute>().medicationId) }
+                    composable<TrialsRoute> {
+                        val vm: TrialsViewModel = viewModel { TrialsViewModel(graph) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        // Also after the page of a trial, and the next morning: another day has passed then.
+                        LifecycleResumeEffect(Unit) {
+                            vm.shown()
+                            onPauseOrDispose {}
+                        }
+                        TrialsScreen(
+                            data,
+                            actions = TrialsActions(
+                                back = { nav.popBackStack() },
+                                start = { nav.navigate(TrialStartRoute()) },
+                                open = { id -> nav.navigate(TrialRoute(id)) },
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
+                    composable<TrialRoute> { entry ->
+                        val route = entry.toRoute<TrialRoute>()
+                        val vm: TrialViewModel = viewModel { TrialViewModel(graph, createSavedStateHandle(), route.trialId) }
+                        val data by vm.state.collectAsStateWithLifecycle()
+                        LifecycleResumeEffect(Unit) {
+                            vm.shown()
+                            onPauseOrDispose {}
+                        }
+                        // Deleted here or elsewhere: back to where the person came from, with what may lie over this page. Below another page it waits.
+                        LaunchedEffect(data.gone) {
+                            if (data.gone) {
+                                vm.closing()
+                                nav.popBackStack<TrialRoute>(inclusive = true)
+                            }
+                        }
+                        TrialScreen(
+                            data,
+                            actions = TrialActions(
+                                back = { nav.popBackStack() },
+                                setDay = vm::setDay,
+                                end = { nav.navigate(TrialEditRoute(it.id, ending = true)) },
+                                drop = vm::drop,
+                                setVerdict = vm::setVerdict,
+                                apply = vm::apply,
+                                again = { nav.navigate(TrialStartRoute(again = it.id)) },
+                                edit = { nav.navigate(TrialEditRoute(it.id)) },
+                                retry = vm::refresh,
+                            ),
+                        )
+                    }
                     composable<EmergencyCardRoute> {
                         val vm: EmergencyCardViewModel = viewModel { EmergencyCardViewModel(graph) }
                         val data by vm.state.collectAsStateWithLifecycle()
+                        LifecycleResumeEffect(Unit) {
+                            vm.shown()
+                            onPauseOrDispose {}
+                        }
                         EmergencyCardScreen(
                             data,
                             zone = graph.zone(),
@@ -838,6 +922,42 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                             )
                         }
                     }
+                    dialog<TrialStartRoute>(dialogProperties = SHEET) { entry ->
+                        val route = entry.toRoute<TrialStartRoute>()
+                        val portion = stringResource(R.string.trial_portion)
+                        val vm: TrialStartViewModel = viewModel { TrialStartViewModel(graph, createSavedStateHandle(), portion, route.again) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LifecycleResumeEffect(Unit) {
+                            vm.shown()
+                            onPauseOrDispose {}
+                        }
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack<TrialStartRoute>(inclusive = true) }
+                        EntryDialog {
+                            TrialStartSheet(
+                                state,
+                                TrialStartActions(
+                                    choose = vm::choose, otherKind = vm::otherKind, edit = vm::edit, create = vm::create,
+                                    openStanding = { nav.navigate(StandingRoute) }, openMedication = { id -> nav.navigate(CatalogItemRoute(CatalogType.Medications.name, id)) },
+                                    retry = vm::retry, save = vm::save, close = vm::close,
+                                ),
+                            )
+                        }
+                    }
+                    dialog<TrialEditRoute>(dialogProperties = SHEET) { entry ->
+                        val route = entry.toRoute<TrialEditRoute>()
+                        val vm: TrialEditViewModel = viewModel { TrialEditViewModel(graph, createSavedStateHandle(), route.trialId) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LifecycleResumeEffect(Unit) {
+                            vm.shown()
+                            onPauseOrDispose {}
+                        }
+                        // The page below may be gone with it already.
+                        LaunchedEffect(state.done) { if (state.done) nav.popBackStack<TrialEditRoute>(inclusive = true) }
+                        val actions = TrialEditActions(
+                            edit = vm::edit, begin = vm::begin, end = vm::end, save = vm::save, sendAgain = vm::sendAgain, delete = vm::delete, retry = vm::retry, close = vm::close,
+                        )
+                        EntryDialog { if (route.ending) TrialEndSheet(state, actions) else TrialEditSheet(state, actions) }
+                    }
                     dialog<CatalogItemRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<CatalogItemRoute>()
                         val vm: CatalogItemViewModel = viewModel {
@@ -875,6 +995,7 @@ private fun StandingPage(graph: AppGraph, nav: NavHostController, medicationId: 
         onPauseOrDispose {}
     }
     val actions = StandingActions(
+        openTrial = { id -> nav.navigate(TrialRoute(id)) },
         back = { nav.popBackStack() },
         add = { nav.navigate(PhaseRoute(PhaseMode.New.name)) },
         adopt = { nav.navigate(PhaseRoute(PhaseMode.New.name, suggestion = McasJson.encodeToString(ScheduleSuggestionDto.serializer(), it))) },
@@ -950,7 +1071,8 @@ private val SHEET = DialogProperties(usePlatformDefaultWidth = false, decorFitsS
 /** Sheets and pages with fields that would be lost with them. */
 private fun isForm(destination: NavDestination): Boolean =
     destination.hasRoute<EntryRoute>() || destination.hasRoute<CatalogItemRoute>() || destination.hasRoute<ProfileRoute>() ||
-        destination.hasRoute<PhaseRoute>() || destination.hasRoute<PauseRoute>() || destination.hasRoute<IntakeRoute>()
+        destination.hasRoute<PhaseRoute>() || destination.hasRoute<PauseRoute>() || destination.hasRoute<IntakeRoute>() ||
+        destination.hasRoute<TrialStartRoute>() || destination.hasRoute<TrialEditRoute>()
 
 /** The sheet over a dimmed screen, above the keyboard; a tap outside does not close it (typed data would be lost). */
 @Composable
@@ -989,6 +1111,7 @@ private fun sheetOf(issue: SyncIssue): Any? {
     val table = issue.table.name
     // All its phases: one of them has to make room for the other.
     if (table == "medication_schedules") return StandingItemRoute(issue.phone.fields.getValue("medicationDefId") as String)
+    if (table == "trials") return TrialRoute(issue.id)
     CatalogType.entries.firstOrNull { it.table == table }?.let { return CatalogItemRoute(it.name, issue.id) }
     if (table == "profile") return ProfileRoute
     val kind = EntryKind.entries.firstOrNull { it.table == table } ?: return null

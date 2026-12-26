@@ -104,9 +104,9 @@ data class HistoryEntry(
 )
 
 /**
- * The history with the web app's rows and texts, newest first: meals (foods as suspects), timed tags (suspects,
- * except tags of category symptom), medication, planned intakes that went differently, symptoms, wake-ups, vital signs
- * and drinks with a note.
+ * The history with the web app's rows and texts, newest first: meals (foods as suspects), foods that were being tried,
+ * timed tags (suspects, except tags of category symptom), medication, planned intakes that went differently, symptoms,
+ * wake-ups, vital signs and drinks with a note.
  */
 fun reactionHistory(timeline: TimelineDto, catalog: CatalogDto?, startTime: Long, zone: ZoneId, res: Resources, locale: Locale): List<HistoryEntry> {
     fun t(id: Int, vararg args: Any) = res.getString(id, *args)
@@ -120,18 +120,24 @@ fun reactionHistory(timeline: TimelineDto, catalog: CatalogDto?, startTime: Long
     fun entry(time: Long, kind: EntryKind, tone: Tone = kind.tone, text: String? = null, chips: List<SuspectChip> = emptyList(), note: String? = null) =
         HistoryEntry(at(time), startTime - time, kind, tone, text, chips, note)
 
+    fun suspect(id: String): SuspectChip {
+        val food = foods[id]
+        val flags = listOfNotNull(
+            t(R.string.reaction_flag_histamine).takeIf { food?.isHistamineRich == true },
+            t(R.string.reaction_flag_liberator).takeIf { food?.isLiberator == true },
+            t(R.string.reaction_flag_avoid).takeIf { food?.tolerance == "AVOID" },
+        )
+        return SuspectChip(id, food?.name ?: "?", isFood = true, flags = flags)
+    }
+
     return buildList {
         for (meal in timeline.meals) {
-            val chips = meal.foodIds.map { id ->
-                val food = foods[id]
-                val flags = listOfNotNull(
-                    t(R.string.reaction_flag_histamine).takeIf { food?.isHistamineRich == true },
-                    t(R.string.reaction_flag_liberator).takeIf { food?.isLiberator == true },
-                    t(R.string.reaction_flag_avoid).takeIf { food?.tolerance == "AVOID" },
-                )
-                SuspectChip(id, food?.name ?: "?", isFood = true, flags = flags)
-            }
-            add(entry(meal.timestamp, EntryKind.Meal, chips = chips, note = t(R.string.reaction_flag_leftover).takeIf { meal.preparation == "LEFTOVER" }))
+            add(entry(meal.timestamp, EntryKind.Meal, chips = meal.foodIds.map(::suspect), note = t(R.string.reaction_flag_leftover).takeIf { meal.preparation == "LEFTOVER" }))
+        }
+        // It counts as eaten without an entry.
+        for (tried in timeline.trials) {
+            val food = tried.trial.foodItemId ?: continue
+            add(entry(tried.timestamp ?: continue, EntryKind.Meal, chips = listOf(suspect(food)), note = t(R.string.trial_badge)))
         }
         for (dayTag in timeline.dayTags) {
             val time = dayTag.timestamp ?: continue

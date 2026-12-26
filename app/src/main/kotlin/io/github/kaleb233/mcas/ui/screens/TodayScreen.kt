@@ -44,6 +44,7 @@ import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.Protocol.DailyLogFields
+import com.mcas.core.api.TrialDayDto
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.data.reminder.Filled
@@ -105,6 +106,8 @@ import io.github.kaleb233.mcas.ui.today.dayStats
 import io.github.kaleb233.mcas.ui.today.differences
 import io.github.kaleb233.mcas.ui.today.timeline
 import io.github.kaleb233.mcas.ui.today.untimedTags
+import io.github.kaleb233.mcas.ui.trials.TrialDayCard
+import io.github.kaleb233.mcas.ui.trials.TrialReadyCard
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -138,6 +141,10 @@ data class TodayActions(
     /** The planned intakes of a medication on this day, to say what was different. */
     val openIntakes: (medicationId: String) -> Unit = {},
     val openStanding: () -> Unit = {},
+    val openTrial: (trialId: String) -> Unit = {},
+    /** The person did without what is tried on this day, or not after all. */
+    val setTrialDay: (TrialDayDto, done: Boolean) -> Unit = { _, _ -> },
+    val endTrial: (trialId: String) -> Unit = {},
     /** Standalone mode: the page with the backups. */
     val openBackups: () -> Unit = {},
     val openSync: () -> Unit = {},
@@ -214,6 +221,14 @@ fun TodayScreen(
             if (form != null && !form.inCheckIn) McasCard { EveningFields(form, data.today, actions) }
             val open = openDays(data.energyDays, data.evenings.filter { it.date != form?.date })
             if (open.isNotEmpty()) OpenDaysCard(open, data.today, data.canOpenEvening, actions)
+            // Below the questions: how a day was is said before the trial comes to mind, and it moves nothing under the finger.
+            for (item in data.day?.trials.orEmpty()) {
+                TrialDayCard(
+                    item, data.today, zone, data.catalog, data.trials.firstOrNull { group -> group.trials.any { it.id == item.trial.id } }, data.trialsUnknown, !data.savingTrial,
+                    open = { actions.openTrial(item.trial.id) }, setDay = { done -> actions.setTrialDay(item, done) }, end = { actions.endTrial(item.trial.id) },
+                )
+            }
+            for ((trial, group) in data.trialsToJudge) TrialReadyCard(trial, group, data.catalog) { actions.openTrial(trial.id) }
             QuickAddGrid { kind -> actions.add(kind, data.date) }
             val day = data.day
             if (day == null) {
@@ -257,9 +272,10 @@ fun TodayScreen(
                     EmptyState(TablerIcons.Book2, stringResource(R.string.timeline_empty))
                 } else {
                     for (item in items) {
+                        val open: (() -> Unit)? = if (item.id != null) ({ actions.open(item.kind, item.id) }) else item.trialId?.let { id -> { actions.openTrial(id) } }
                         TimelineRow(
                             timeText(item.at.toLocalTime()), item.kind.icon, item.tone, item.title, details = item.details,
-                            modifier = if (item.id != null) Modifier.clickable(role = Role.Button) { actions.open(item.kind, item.id) } else Modifier,
+                            modifier = if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier,
                         )
                     }
                 }

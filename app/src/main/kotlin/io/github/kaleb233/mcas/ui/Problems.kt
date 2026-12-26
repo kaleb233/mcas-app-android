@@ -69,4 +69,7 @@ private val ERROR_TEXTS = mapOf(
     "deleted" to R.string.error_deleted,
     "storage_full" to R.string.error_storage_full,
     "schedule_overlap" to R.string.error_schedule_overlap,
+    "trial_overlap" to R.string.error_trial_overlap,
+    "trial_plan" to R.string.error_trial_plan,
+    "safety_confirmation_required" to R.string.error_safety_confirmation_required,
 )

@@ -81,6 +81,11 @@ class IssueTextsTest {
             "dose" to 10.0, "times" to Json.parseToJsonElement("""["08:00","22:00"]"""), "timesPerDay" to 2L, "everyDays" to 2L, "rampUpDays" to 14L, "comment" to "Trial",
         ),
         "intake_exceptions" to mapOf("medicationDefId" to "cet", "date" to "2026-11-20", "time" to "22:00", "taken" to true, "dose" to 5.0),
+        "trials" to mapOf(
+            "kind" to "MEDICATION", "foodItemId" to null, "medicationDefId" to "cet", "title" to null, "dose" to 10.0, "times" to Json.parseToJsonElement("""["08:00"]"""), "everyDays" to 2L,
+            "startDate" to "2026-11-10", "endDate" to "2026-11-14", "beginsAt" to TestData.NOW, "endsAt" to TestData.NOW + hour, "amount" to "1 portion", "time" to "12:30", "skippedDates" to listOf("2026-11-12"), "verdict" to "UNCLEAR",
+            "safetyConfirmedAt" to TestData.NOW, "safetyConfirmedFor" to listOf("e1:3"), "held" to true, "comment" to "With water",
+        ),
         "vital_entries" to mapOf(
             "timestamp" to TestData.NOW, "date" to "2026-11-20", "heartRate" to 88L, "systolic" to 120L, "diastolic" to 80L, "spo2" to 98L, "position" to "SITTING", "comment" to "Rested",
         ),
@@ -128,6 +133,11 @@ class IssueTextsTest {
         assertEquals("250 ml · Glass", value("drink_entries", "volumeMl"))
         assertEquals("Fri 20 Nov, 07:30 · Night", value("drink_entries", "timestamp"))
         assertEquals("250 ml", value("drink_entries", "volumeMl", "containerId" to null))
+        assertEquals("Cetirizine 10\u00a0mg · 08:00 · every 2 days", value("trials", "kind"))
+        assertEquals("Cetirizine 10\u00a0mg · 08:00", value("trials", "kind", "everyDays" to 1L))
+        assertEquals("10 Nov 2026 – 14 Nov 2026 · started at 07:30 · ended at 08:30", value("trials", "startDate"))
+        assertEquals("10 Nov 2026 – 14 Nov 2026", value("trials", "startDate", "beginsAt" to null, "endsAt" to null))
+        assertEquals("1 portion at 12:30", value("trials", "amount"))
         assertEquals("Cetirizine · 10 mg", value("medication_entries", "medicationDefId"))
         assertEquals("Flushing · severe · 30 min", value("symptom_entries", "symptomDefId"))
         assertEquals("Fri 20 Nov, 06:30", value("symptom_entries", "episodeId"))

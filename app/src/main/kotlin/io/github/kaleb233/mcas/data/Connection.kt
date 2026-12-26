@@ -79,6 +79,9 @@ sealed class Connection(protected val scope: CoroutineScope) {
         if (_catalog.value == null && catalogJob?.isActive != true) refreshCatalog()
     }
 
+    /** The catalogue for a form that cannot do without it: loaded now if the app could not do that before, and the form hears why not. */
+    suspend fun needCatalog(): CatalogDto = _catalog.value ?: api.get(Endpoints.catalog).also { _catalog.value = it }
+
     /** Puts a catalogue row the app has just created into the cached catalogue at once. */
     fun updateCatalog(change: (CatalogDto) -> CatalogDto) {
         _catalog.value?.let { _catalog.value = change(it) }

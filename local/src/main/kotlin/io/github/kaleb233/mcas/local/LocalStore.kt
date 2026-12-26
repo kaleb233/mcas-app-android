@@ -82,7 +82,7 @@ class LocalStore(
     /** Starts or ends the sync of [db]; what it knows of the server stays, so it can go on there later. */
     fun setSynced(db: LocalDatabase, synced: Boolean) = failing { notes(db).setActive(synced) }
 
-    private fun notes(db: LocalDatabase) = PhoneSync(db.forSync, RowStore(clock))
+    private fun notes(db: LocalDatabase) = PhoneSync(db.forSync, RowStore(clock)) { }
 
     /** A new database with the built-in rows, where there was none. */
     fun create(): LocalDatabase {

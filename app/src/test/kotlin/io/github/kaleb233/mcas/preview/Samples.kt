@@ -33,6 +33,7 @@ import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.SymptomEntryDto
 import com.mcas.core.api.TagDto
 import com.mcas.core.api.TimelineDto
+import com.mcas.core.api.TrialDayDto
 import com.mcas.core.api.UsualMealDto
 import com.mcas.core.api.VitalDto
 import com.mcas.core.store.Row
@@ -116,6 +117,7 @@ import io.github.kaleb233.mcas.ui.today.EnergyDay
 import io.github.kaleb233.mcas.ui.today.EveningDay
 import io.github.kaleb233.mcas.ui.today.EveningForm
 import io.github.kaleb233.mcas.ui.today.TodayData
+import io.github.kaleb233.mcas.ui.trials.current
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
@@ -131,13 +133,13 @@ import java.time.ZoneId
 class Samples(private val res: Resources) {
     private val de = res.configuration.locales[0].language == "de"
 
-    private fun pick(german: String, english: String) = if (de) german else english
+    internal fun pick(german: String, english: String) = if (de) german else english
 
-    private fun at(time: String, date: LocalDate = TODAY): Long = date.atTime(LocalTime.parse(time)).atZone(ZONE).toInstant().toEpochMilli()
+    internal fun at(time: String, date: LocalDate = TODAY): Long = date.atTime(LocalTime.parse(time)).atZone(ZONE).toInstant().toEpochMilli()
 
-    private fun id(name: String) = Ids.uuidV5(Ids.SEED_NAMESPACE, "sample:$name").toString()
+    internal fun id(name: String) = Ids.uuidV5(Ids.SEED_NAMESPACE, "sample:$name").toString()
 
-    private val created = at("06:00")
+    internal val created = at("06:00")
 
     fun catalog(): CatalogDto = CatalogDto(
         containers = listOf(
@@ -181,7 +183,7 @@ class Samples(private val res: Resources) {
         ),
     )
 
-    private fun food(
+    internal fun food(
         key: String,
         name: String,
         category: String,
@@ -445,7 +447,12 @@ class Samples(private val res: Resources) {
                 intake("cromoglicate", "08:00", 200.0), intake("famotidine", "08:00", 20.0, dose = 10.0), intake("cromoglicate", "12:00", 200.0, taken = false),
             ),
         )
-        return ReactionData(reactionToday.episode.id, TODAY, TODAY, reactionToday, timeline, catalog = catalog(), loading = false)
+        // Oats were being tried since the day before; today they are among the meals.
+        val tried = trials.running.current
+        val trialDays = listOf(TrialDayDto(tried, yesterday.toString(), 1, 2, 5, true, timestamp = at("17:00", yesterday)), TrialDayDto(tried, date, 1, 3, 5, true, timestamp = null))
+        return ReactionData(
+            reactionToday.episode.id, TODAY, TODAY, reactionToday, timeline.copy(trials = trialDays), catalog = catalog(), loading = false,
+        )
     }
 
     fun catalogList(type: CatalogType, showArchived: Boolean = false) = CatalogListState(type, catalog(), showArchived = showArchived)
@@ -469,6 +476,9 @@ class Samples(private val res: Resources) {
     }
 
     /** Entered by the (fictional) person; the doses are their own text, as the profile only stores what they type. */
+    /** The first try failed: nothing of the card is kept on the phone. */
+    fun cardOffline() = CardData(TODAY, loading = false, problem = Problem.Unreachable)
+
     fun card(empty: Boolean = false): CardData {
         if (empty) {
             return CardData(
@@ -513,7 +523,7 @@ class Samples(private val res: Resources) {
             ScheduleDto(id("p1"), id("cetirizine"), "2026-06-01", null, 10.0, 2, 14, null, 1, created, created),
             ScheduleDto(id("p2"), id("cromoglicate"), "2026-10-15", null, 200.0, 4, 28, null, 1, created, created),
         )
-        return CardData(TODAY, profile, phases, catalog(), loading = false)
+        return CardData(TODAY, profile, phases, catalog = catalog(), loading = false)
     }
 
     // ---- Regular medication (phase 3f) -------------------------------------------------------------
@@ -551,7 +561,7 @@ class Samples(private val res: Resources) {
             }
             catalog.copy(medications = catalog.medications + more)
         },
-        if (suggestions) listOf(ScheduleSuggestionDto(id("magnesium"), "2026-08-01", null, 1, 300.0, 104, listOf("21:30"))) else emptyList(),
+        suggestions = if (suggestions) listOf(ScheduleSuggestionDto(id("magnesium"), "2026-08-01", null, 1, 300.0, 104, listOf("21:30"))) else emptyList(),
         loading = false,
         problem = problem,
         switches = if (switch == null) emptyMap() else mapOf(id("cetirizine") to switch),
@@ -678,7 +688,7 @@ class Samples(private val res: Resources) {
 
     private val pairing get() = more().pairing!!.copy(baseUrl = "https://mcas.example.org", trust = TrustMode.System)
 
-    private fun issue(
+    internal fun issue(
         table: String,
         key: String,
         phone: Row,

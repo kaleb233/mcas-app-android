@@ -11,6 +11,9 @@ import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.Protocol.DailyLogFields
+import com.mcas.core.api.TrialDayDto
+import com.mcas.core.api.TrialDto
+import com.mcas.core.api.TrialGroupDto
 import com.mcas.core.api.UsualMealEntryInput
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
@@ -35,6 +38,10 @@ import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.Update
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
+import io.github.kaleb233.mcas.ui.trials.TrialState
+import io.github.kaleb233.mcas.ui.trials.end
+import io.github.kaleb233.mcas.ui.trials.over
+import io.github.kaleb233.mcas.ui.trials.setTrialDay
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -84,9 +91,28 @@ data class TodayData(
     val eveningForm: EveningForm? = null,
     /** Usual meals being entered, by id. */
     val enteringMeals: Set<String> = emptySet(),
+    /** All trials, for what the day itself does not say: whether to stop, and whether one waits for a verdict. */
+    val trials: List<TrialGroupDto> = emptyList(),
+    /** They could not be loaded: whether to stop is not known then, and that has to be said. */
+    val trialsUnknown: Boolean = false,
+    val savingTrial: Boolean = false,
 ) {
     /** Another form would take the place of this one, and with it what the person has said there. */
     val canOpenEvening: Boolean get() = eveningForm?.let { it.changed || it.saving } != true
+
+    /**
+     * Trials that can be compared now while the person has not said yet what they make of them; for two weeks. Nothing of the
+     * same thing goes on or waits then, but another one may be planned already.
+     */
+    val trialsToJudge: List<Pair<TrialDto, TrialGroupDto>>
+        get() = if (date != today) emptyList() else trials.filter { TrialState.of(it) !in setOf(TrialState.Running, TrialState.Waiting) }.mapNotNull { group ->
+            group.over(today).firstOrNull()?.takeIf { it.verdict == null && it.end >= today.minusDays(REMIND_DAYS) }?.let { it to group }
+        }
+
+    private companion object {
+        /** Two weeks to compare with, and two more to look at the result. */
+        const val REMIND_DAYS = 30L
+    }
 }
 
 /** A day whose energy was missing when the person came to the screen; it may have got its value since. */
@@ -256,6 +282,8 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
                     learnEnergy(day, recent)
                     _state.update { if (it.date == date) it.copy(day = day, loading = false, problem = null, today = today()) else it }
                     showEnergy()
+                    // On any day of a trial: something severe is often entered for the day before.
+                    if (date == today() || day.trials.isNotEmpty()) launch { loadTrials(api) }
                     learnEvenings(api, day, recent?.await().orEmpty())
                     showEvenings()
                 }
@@ -264,6 +292,16 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
                 if (mayPass(e.problem)) askWithoutLooking()
             }
         }
+    }
+
+    /** Without them the day is there all the same. An older server has none, and no day with one either. */
+    private suspend fun loadTrials(api: McasApi) {
+        val trials = try {
+            api.get(Endpoints.trialList)
+        } catch (e: McasException) {
+            return _state.update { it.copy(trialsUnknown = true) }
+        }
+        _state.update { it.copy(trials = trials, trialsUnknown = false) }
     }
 
     private suspend fun loadDay(api: McasApi, date: LocalDate): DayDetailDto =
@@ -601,6 +639,28 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
 
     private fun newMealKey(meal: String, date: LocalDate) = "$NEW_MEAL$meal/$date"
 
+    /**
+     * The person did without what is tried on the day of the screen, or not after all. A tap nobody got an answer to may
+     * simply be repeated: it says how it was, not what to change.
+     */
+    fun setTrialDay(item: TrialDayDto, done: Boolean) {
+        val api = graph.session.connection?.api ?: return
+        if (_state.value.savingTrial) return
+        _state.update { it.copy(savingTrial = true) }
+        graph.appScope.launch {
+            val notice = try {
+                val trial = api.setTrialDay(item.trial, LocalDate.parse(item.date), done, graph.clock())
+                fun shown(other: TrialDayDto) = if (other.trial.id == trial.id && other.date == item.date) other.copy(trial = trial, done = done) else other
+                _state.update { it.copy(day = it.day?.copy(trials = it.day.trials.map(::shown))) }
+                Notice.Saved()
+            } catch (e: McasException) {
+                Notice.Failed(e.problem)
+            }
+            _state.update { it.copy(savingTrial = false) }
+            graph.notify(notice)
+        }
+    }
+
     /** The entries for which an id was kept are in the journal: taken out once more, they would be new ones again. */
     private fun forgetNewMeals(day: DayDetailDto) {
         for (usual in day.usualMeals) if (!usual.removed) handle.remove<String>(newMealKey(usual.meal.id, LocalDate.parse(day.date)))
@@ -649,7 +709,9 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         val DAY_TABLES = setOf(
             "daily_logs", "drink_entries", "meal_entries", "meal_food_cross_ref", "medication_entries", "day_tags", "night_entries",
             "symptom_entries", "episodes", "vital_entries", "lab_results", "attachments", "stand_tests",
-            "medication_schedules", "intake_exceptions", "usual_meals",
+            "medication_schedules", "intake_exceptions", "usual_meals", "trials",
+            // Only the web app shows them, but a severe step speaks against a trial with that food.
+            "food_challenges",
         )
     }
 }

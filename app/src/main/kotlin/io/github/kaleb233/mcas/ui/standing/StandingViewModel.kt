@@ -9,6 +9,7 @@ import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.ScheduleResumeInput
 import com.mcas.core.api.ScheduleStopInput
 import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.api.TrialDto
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.client.Compatibility
@@ -16,12 +17,16 @@ import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
+import io.github.kaleb233.mcas.data.Connection
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.RowBook
 import io.github.kaleb233.mcas.data.RowResult
 import io.github.kaleb233.mcas.data.RowState
 import io.github.kaleb233.mcas.data.Update
 import io.github.kaleb233.mcas.data.sendRow
+import io.github.kaleb233.mcas.ui.trials.trialsIfAny
+import io.github.kaleb233.mcas.ui.trials.triedMedications
+import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -30,7 +35,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /** What became of the switch of a medication: being saved, sent without an answer, or refused. */
 data class SwitchState(val saving: Boolean = false, val unknown: Boolean = false, val problem: Problem? = null)
@@ -40,6 +44,10 @@ data class StandingData(
     /** Null until they were loaded. */
     val phases: List<ScheduleDto>? = null,
     val catalog: CatalogDto? = null,
+    /** Medications that are part of a trial now: they are not taken as their plan says, or have none. */
+    val tried: List<TrialDto> = emptyList(),
+    /** Whether anything is tried could not be loaded. */
+    val triedUnknown: Boolean = false,
     /** What the paired server found in earlier intakes; only client mode has them. */
     val suggestions: List<ScheduleSuggestionDto> = emptyList(),
     val loading: Boolean = true,
@@ -80,7 +88,8 @@ class StandingViewModel(private val graph: AppGraph, handle: SavedStateHandle) :
     }
 
     fun shown() {
-        if (_state.value.phases != null) load(quiet = true)
+        _state.update { it.copy(today = graph.today()) }
+        if (_state.value.phases != null) load(quiet = true) else if (_state.value.problem != null) load()
     }
 
     fun refresh() {
@@ -94,22 +103,33 @@ class StandingViewModel(private val graph: AppGraph, handle: SavedStateHandle) :
     private fun load(quiet: Boolean = false) {
         val connection = graph.session.connection ?: return
         loadJob?.cancel()
-        if (!quiet) _state.update { it.copy(loading = true) }
+        if (!quiet) _state.update { it.copy(loading = true, problem = null) }
         loadJob = viewModelScope.launch {
             try {
                 val phases = coroutineScope {
                     // An older server has phases, but no times and no switches.
                     val info = if (connection is RemoteConnection) async { connection.api.get(Endpoints.info) } else null
                     val phases = async { connection.api.get(Endpoints.scheduleList) }
+                    connection.needCatalog()
                     info?.await()?.let { Compatibility.problem(it, Compatibility.STANDING_REVISION) }?.let { throw McasException(it) }
                     phases.await()
                 }
                 _state.update { it.copy(phases = phases, today = graph.today(), loading = false, problem = null) }
+                loadTried(connection, phases.filter { it.isRunning(graph.today()) })
                 if (connection is RemoteConnection) loadSuggestions(connection.api)
             } catch (e: McasException) {
                 _state.update { it.copy(loading = false, problem = e.problem) }
             }
         }
+    }
+
+    private suspend fun loadTried(connection: Connection, running: List<ScheduleDto>) {
+        val tried = try {
+            connection.trialsIfAny().triedMedications(running)
+        } catch (e: McasException) {
+            return _state.update { it.copy(triedUnknown = true) }
+        }
+        _state.update { it.copy(tried = tried, triedUnknown = false) }
     }
 
     /** Extra: without them the page is complete, too. */
@@ -195,6 +215,6 @@ class StandingViewModel(private val graph: AppGraph, handle: SavedStateHandle) :
         private const val OFF = "off:"
 
         /** Tables whose changes show on the page. */
-        val TABLES = setOf("medication_schedules", "medication_defs")
+        val TABLES = setOf("medication_schedules", "medication_defs", "trials")
     }
 }

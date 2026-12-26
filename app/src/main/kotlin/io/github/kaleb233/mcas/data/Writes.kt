@@ -97,7 +97,8 @@ sealed interface RowResult<out O> {
  * unknown whether a row arrived, only the server can say so.
  *
  * [arrived] is for rows the server never merges: a repeated request is stale there once the first one has arrived. It
- * looks the row up and returns it if it says what was sent; null if somebody else has changed it.
+ * looks the row up and returns it if it says what was sent; null if somebody else has changed it. A new row that arrived and
+ * was changed since is refused when it is sent again, as something else with the same id: it is there, whatever it says now.
  */
 suspend fun <I, O> sendRow(
     api: McasApi,
@@ -119,7 +120,7 @@ suspend fun <I, O> sendRow(
         RowResult.Saved(answer)
     } catch (e: McasException) {
         val problem = e.problem
-        val repeated = row.sentJson != null && problem is Problem.Server && problem.code == ErrorCodes.STALE
+        val repeated = row.sentJson != null && problem is Problem.Server && (problem.code == ErrorCodes.STALE || problem.code == ErrorCodes.ID_CONFLICT)
         when {
             // Without an answer of the server this time, what became of an earlier attempt is as open as before.
             problem.outcomeUnknown || row.sentJson != null && problem !is Problem.Server -> RowResult.Unknown(problem)

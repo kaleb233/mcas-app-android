@@ -38,6 +38,8 @@ import io.github.kaleb233.mcas.designsystem.catalog.CatalogTypography
 import io.github.kaleb233.mcas.designsystem.component.OverlayFrame
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.preview.Samples
+import io.github.kaleb233.mcas.preview.TrialSamples
+import io.github.kaleb233.mcas.preview.trials
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
 import io.github.kaleb233.mcas.ui.EntryKind
@@ -75,6 +77,8 @@ import io.github.kaleb233.mcas.ui.screens.StandingScreen
 import io.github.kaleb233.mcas.ui.screens.SyncScreen
 import io.github.kaleb233.mcas.ui.screens.SyncStartScreen
 import io.github.kaleb233.mcas.ui.screens.TodayScreen
+import io.github.kaleb233.mcas.ui.screens.TrialScreen
+import io.github.kaleb233.mcas.ui.screens.TrialsScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
 import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
 import io.github.kaleb233.mcas.ui.standing.IntakeActions
@@ -85,6 +89,13 @@ import io.github.kaleb233.mcas.ui.standing.PhaseActions
 import io.github.kaleb233.mcas.ui.standing.PhaseMode
 import io.github.kaleb233.mcas.ui.standing.PhaseSheet
 import io.github.kaleb233.mcas.ui.standing.SwitchState
+import io.github.kaleb233.mcas.ui.trials.TrialData
+import io.github.kaleb233.mcas.ui.trials.TrialEditActions
+import io.github.kaleb233.mcas.ui.trials.TrialEditSheet
+import io.github.kaleb233.mcas.ui.trials.TrialEndSheet
+import io.github.kaleb233.mcas.ui.trials.TrialStartActions
+import io.github.kaleb233.mcas.ui.trials.TrialStartSheet
+import io.github.kaleb233.mcas.ui.trials.TrialsData
 import org.junit.Test
 import kotlin.math.roundToInt
 import org.junit.runner.RunWith
@@ -339,6 +350,10 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun emergencyCardEmpty() = shot("emergency_card_empty") { samples, scroll ->
         AppScaffold(Destination.Today, {}) { EmergencyCardScreen(samples.card(empty = true), scroll = scroll, zone = Samples.ZONE) }
+    }
+
+    @Test fun emergencyCardOffline() = full("emergency_card_offline", 640) { samples ->
+        AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.cardOffline(), zone = Samples.ZONE) }
     }
 
     @Test fun profile() = shot("profile", long = true) { samples, scroll -> ProfileScreen(samples.profile(), scroll = scroll) }
@@ -638,4 +653,132 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun catalogFeedback() = catalog("feedback", 930) { CatalogFeedback() }
 
     @Test fun catalogStructure() = catalog("structure", 1080) { CatalogStructure() }
+
+    // ---- Trials (phase 3f-7) -----------------------------------------------------------------------
+
+    private fun trialList(name: String, heightDp: Int, data: (Samples) -> TrialsData) =
+        full(name, heightDp) { samples -> AppScaffold(Destination.More, {}) { TrialsScreen(data(samples)) } }
+
+    private fun trialPage(name: String, heightDp: Int, largestDp: Int? = null, data: (Samples) -> TrialData) =
+        full(name, heightDp, largestDp) { samples -> AppScaffold(Destination.More, {}) { TrialScreen(data(samples)) } }
+
+    @Test fun trials() = shot("trials", long = true) { samples, scroll -> AppScaffold(Destination.More, {}) { TrialsScreen(samples.trials.list(), scroll = scroll) } }
+
+    @Test fun trialsWaiting() = trialList("trials_waiting", 640) { it.trials.listWaiting() }
+
+    @Test fun trialsEmpty() = trialList("trials_empty", 640) { it.trials.list(empty = true) }
+
+    @Test fun trialsOldServer() = trialList("trials_old_server", 640) { it.trials.list(problem = Problem.Incompatible(1, 5, "0.0.21", needed = 6)) }
+
+    @Test fun trial() = shot("trial", long = true) { samples, scroll -> AppScaffold(Destination.More, {}) { TrialScreen(samples.trials.worse(), scroll = scroll) } }
+
+    @Test fun trialFull() = trialPage("trial", 1000, largestDp = 2450) { it.trials.worse("NOT_TOLERATED") }
+
+    @Test fun trialRepeated() = trialPage("trial_repeated", 2000) { it.trials.repeated() }
+
+    @Test fun trialRunning() = trialPage("trial_running", 800) { it.trials.runningDetail() }
+
+    @Test fun trialCritical() = trialPage("trial_critical", 1000, largestDp = 2300) { it.trials.runningDetail(critical = true) }
+
+    @Test fun trialWaiting() = trialPage("trial_waiting", 860) { it.trials.waiting() }
+
+    @Test fun trialEarly() = trialPage("trial_early", 1000) { it.trials.early() }
+
+    @Test fun trialPlanned() = trialPage("trial_planned", 640) { it.trials.planned() }
+
+    @Test fun trialHeld() = trialPage("trial_held", 1100, largestDp = 2700) { it.trials.heldDetail() }
+
+    @Test fun trialHeldBeside() = trialPage("trial_held_beside", 1300, largestDp = 2900) { it.trials.heldBesideDetail() }
+
+    @Test fun trialEnergyOnly() = trialPage("trial_energy_only", 900) { it.trials.energyOnlyDetail() }
+
+    @Test fun trialNotComparable() = trialPage("trial_not_comparable", 860) { it.trials.notComparable() }
+
+    @Test fun todayTrial() = shot("today_trial") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.today(), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayTrialEnergy() = full("today_trial_energy", 900) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.today(energy = Samples.Energy.Asked, ready = true), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayTrialWithout() = full("today_trial_without", 700, largestDp = 1200) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.today(without = true, critical = true, ready = true), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayTrialUnknown() = full("today_trial_unknown", 700) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.todayUnknown(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayTrialHeld() = full("today_trial_held", 700, largestDp = 1200) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.todayHeld(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayTrialEnded() = full("today_trial_ended", 700, largestDp = 1200) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.trials.todayEnded(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun standingTrial() = full("standing_trial", 900) { samples -> AppScaffold(Destination.More, {}) { StandingScreen(samples.trials.standing()) } }
+
+    @Test fun standingTrialNew() = full("standing_trial_new", 1000) { samples -> AppScaffold(Destination.More, {}) { StandingScreen(samples.trials.standing(new = true)) } }
+
+    @Test fun standingItemTrial() = full("standing_item_trial", 760) { samples ->
+        AppScaffold(Destination.More, {}) { StandingItemScreen(samples.trials.standing(), samples.trials.medicationTried) }
+    }
+
+    @Test fun cardTrial() = full("card_trial", 1200) { samples -> AppScaffold(Destination.More, {}) { EmergencyCardScreen(samples.trials.card(), zone = Samples.ZONE) } }
+
+    private fun trialSheet(name: String, content: @Composable (TrialSamples) -> Unit) = shot(name) { samples, _ ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { TrialsScreen(samples.trials.list()) } }) { content(samples.trials) }
+    }
+
+    private fun trialForm(name: String, heightDp: Int, largestDp: Int? = null, content: @Composable (TrialSamples) -> Unit) = full(name, heightDp, largestDp) { samples ->
+        OverlayFrame({ AppScaffold(Destination.More, {}) { TrialsScreen(samples.trials.list()) } }) { content(samples.trials) }
+    }
+
+    @Test fun trialKindsSheet() = trialSheet("sheet_trial_kinds") { TrialStartSheet(it.kinds(), TrialStartActions()) }
+
+    @Test fun trialFoodSheet() = trialSheet("sheet_trial_food") { TrialStartSheet(it.startFood(), TrialStartActions()) }
+
+    @Test fun trialFoodForm() = trialForm("sheet_trial_food", 1000, largestDp = 1900) { TrialStartSheet(it.startFood(), TrialStartActions()) }
+
+    @Test fun trialMedicationForm() = trialForm("sheet_trial_medication", 1200) { TrialStartSheet(it.startMedication(), TrialStartActions()) }
+
+    @Test fun trialLateForm() = trialForm("sheet_trial_late", 1400) { TrialStartSheet(it.startLate(), TrialStartActions()) }
+
+    @Test fun trialRegularForm() = trialForm("sheet_trial_regular", 1200) { TrialStartSheet(it.startRegular(), TrialStartActions()) }
+
+    @Test fun trialDoseForm() = trialForm("sheet_trial_dose", 1300) { TrialStartSheet(it.startDose(), TrialStartActions()) }
+
+    @Test fun trialAfterReactionForm() = trialForm("sheet_trial_reaction", 1400, largestDp = 3000) { TrialStartSheet(it.startAfterReaction(), TrialStartActions()) }
+
+    @Test fun trialPastForm() = trialForm("sheet_trial_past", 1100, largestDp = 2400) { TrialStartSheet(it.startPast(), TrialStartActions()) }
+
+    @Test fun trialWithoutForm() = trialForm("sheet_trial_none", 800) { TrialStartSheet(it.startWithout(), TrialStartActions()) }
+
+    @Test fun trialUnknownForm() = trialForm("sheet_trial_unknown", 900) { TrialStartSheet(it.startUnknown(), TrialStartActions()) }
+
+    @Test fun trialEndSheet() = trialSheet("sheet_trial_end") { TrialEndSheet(it.ending(), TrialEditActions()) }
+
+    @Test fun trialEndDoseSheet() = trialSheet("sheet_trial_end_dose") { TrialEndSheet(it.endingDose(), TrialEditActions()) }
+
+    @Test fun trialAskingForm() = trialForm("sheet_trial_edit_asking", 1200, largestDp = 2600) { TrialEditSheet(it.editingAsking(), TrialEditActions()) }
+
+    @Test fun trialEditSheet() = trialSheet("sheet_trial_edit") { TrialEditSheet(it.editing(), TrialEditActions()) }
+
+    @Test fun trialEditLateForm() = trialForm("sheet_trial_edit_late", 900) { TrialEditSheet(it.editingLate(), TrialEditActions()) }
+
+    @Test fun trialDeleteForm() = trialForm("sheet_trial_delete", 900) { TrialEditSheet(it.editing(deleting = true), TrialEditActions()) }
+
+    @Test fun trialEditDoseForm() = trialForm("sheet_trial_edit_dose", 900) { TrialEditSheet(it.editingDose(), TrialEditActions()) }
+
+    @Test fun trialDeleteDoseForm() = trialForm("sheet_trial_delete_dose", 1000) { TrialEditSheet(it.editingDose(deleting = true), TrialEditActions()) }
+
+    @Test fun settleTrial() = full("settle_trial", 760) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.trials.issue).copy(catalog = samples.trials.catalog()), zone = Samples.ZONE) }
+    }
+
+    @Test fun settleTrialDeleted() = full("settle_trial_deleted", 760) { samples ->
+        AppScaffold(Destination.More, {}) { SettleItemScreen(samples.settleItem(samples.trials.issueDeleted).copy(catalog = samples.trials.catalog()), zone = Samples.ZONE) }
+    }
 }

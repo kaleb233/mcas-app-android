@@ -43,6 +43,9 @@ import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
 import io.github.kaleb233.mcas.ui.today.Rating
 import io.github.kaleb233.mcas.ui.toleranceLabel
+import io.github.kaleb233.mcas.ui.trials.TrialKind
+import io.github.kaleb233.mcas.ui.trials.TrialTexts
+import io.github.kaleb233.mcas.ui.trials.verdictLabel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -75,6 +78,7 @@ class IssueTexts(
 ) {
     private val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }
     private val standing = StandingTexts(res, locale, is24)
+    private val trials = TrialTexts(res, locale, is24)
 
     private fun t(id: Int, vararg args: Any): String = res.getString(id, *args)
 
@@ -99,6 +103,7 @@ class IssueTexts(
             val time = if (name == "medication_schedules") value(issue.table, "startDate", fields) else "${day(fields["date"])}, ${value(issue.table, "time", fields)}"
             return IssueHead(TablerIcons.Pill, Tone.Grape, t(R.string.standing_title), medication(fields["medicationDefId"]), time)
         }
+        if (name == "trials") return IssueHead(TablerIcons.Flask2, Tone.Teal, t(R.string.trial_during), trial(fields), days(fields))
         if (name == "daily_logs") return IssueHead(TablerIcons.Calendar, Tone.Teal, t(R.string.checkin_title), null, day(fields["date"]))
         return IssueHead(TablerIcons.User, Tone.Teal, t(R.string.profile_title), null, null)
     }
@@ -159,6 +164,7 @@ class IssueTexts(
             "timestamp", "wakeTime" -> R.string.field_date_time
             "startTime", "startDate" -> R.string.field_period
             "dose" -> R.string.field_plan
+            "kind" -> if (table.name == "trials") R.string.trial_what else R.string.medication_kind
             "rampUpDays" -> R.string.standing_ramp_up
             "time" -> if (table.name == "usual_meals") R.string.usual_meal_time else R.string.entry_time
             "volumeMl" -> if (table.name == "containers") R.string.field_volume else R.string.drink_volume
@@ -241,6 +247,14 @@ class IssueTexts(
             }
             "symptom_defs" -> if (group == "name") value as? String ?: (fields["seedKey"] as? String)?.let(SYMPTOM_LABELS::get)?.let { t(it) } else null
             "usual_meals" -> if (group == "time") (value as? String)?.let(standing::time) else null
+            "trials" -> when (group) {
+                "kind" -> listOfNotNull(trial(fields), times(fields).takeIf { it.isNotEmpty() }?.joinToString(", ", transform = standing::time), standing.rhythm(int(fields["everyDays"]) ?: 1)).joinToString(" · ")
+                "startDate" -> listOfNotNull(days(fields), moment(R.string.field_begun_at, fields["beginsAt"]), moment(R.string.field_ended_at, fields["endsAt"])).joinToString(" · ")
+                "amount" -> trials.portion(value as? String, fields["time"] as? String)
+                "skippedDates" -> (value as? List<*>)?.joinToString(", ") { date(it as String) }
+                "verdict" -> (value as? String)?.let { t(verdictLabel(it)) }
+                else -> null
+            }
             "food_items" -> when (group) {
                 "category" -> (value as? String)?.let { t(foodCategoryLabel(it)) }
                 "histamineLevel" -> if (value == null) t(R.string.food_histamine_unknown) else null
@@ -278,6 +292,16 @@ class IssueTexts(
             else -> value.toString()
         }
     }
+
+    /** What is tried. */
+    private fun trial(fields: Row): String = trials.name(
+        TrialKind.of(fields["kind"] as? String ?: ""), fields["foodItemId"] as? String, fields["medicationDefId"] as? String, fields["title"] as? String, fields["dose"] as? Double, catalog,
+    )
+
+    /** The moment of the first or the last day, where it is only part of the trial. */
+    private fun moment(text: Int, value: Any?): String? = (value as? Long)?.let { t(text, formatTime(at(it).toLocalTime(), is24, locale)) }
+
+    private fun days(fields: Row): String = listOfNotNull(fields["startDate"] as? String, fields["endDate"] as? String).distinct().joinToString(" – ", transform = ::date)
 
     private fun rating(rating: Rating, value: Any?): String = (value as? Long)?.let { t(rating.answer(it.toInt())) }.orEmpty()
 

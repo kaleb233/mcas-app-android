@@ -171,7 +171,7 @@ class SyncSessionTest {
         session.keepOnPhone()
         session.fetch()
         advanceUntilIdle()
-        assertEquals(5, assertIs<Problem.Incompatible>(session.fetching().problem.value).needed)
+        assertEquals(6, assertIs<Problem.Incompatible>(session.fetching().problem.value).needed)
         session.cancelFetch()
         assertIs<RemoteConnection>(session.connection)
     }

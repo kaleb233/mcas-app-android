@@ -29,9 +29,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.api.TrialDto
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.designsystem.component.BadgeStyle
 import io.github.kaleb233.mcas.designsystem.component.CardTitle
@@ -46,6 +48,7 @@ import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.TonalButton
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
+import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.designsystem.theme.wholeWords
@@ -59,6 +62,7 @@ import io.github.kaleb233.mcas.ui.standing.SwitchState
 import io.github.kaleb233.mcas.ui.standing.isRunning
 import io.github.kaleb233.mcas.ui.standing.samePlan
 import io.github.kaleb233.mcas.ui.standing.standingTexts
+import io.github.kaleb233.mcas.ui.trials.trialTexts
 import java.time.LocalDate
 
 data class StandingActions(
@@ -67,6 +71,8 @@ data class StandingActions(
     val adopt: (ScheduleSuggestionDto) -> Unit = {},
     /** The page of one medication. */
     val open: (medicationId: String) -> Unit = {},
+    /** The trial that a medication is part of. */
+    val openTrial: (trialId: String) -> Unit = {},
     /** Switches a medication on or off from now on. */
     val switch: (medicationId: String, on: Boolean) -> Unit = { _, _ -> },
     val sendAgain: (medicationId: String) -> Unit = {},
@@ -100,7 +106,10 @@ private fun Page(title: String, data: StandingData, modifier: Modifier, scroll: 
         ) {
             when {
                 data.phases != null -> content()
-                data.problem != null -> problemText(data.problem, res, offline = !data.online).let { Notice(it.title, Tone.Red, TablerIcons.AlertCircle, text = it.text) }
+                data.problem != null -> {
+                    problemText(data.problem, res, offline = !data.online).let { Notice(it.title, Tone.Red, TablerIcons.AlertCircle, text = it.text) }
+                    if (data.online) OutlineButton(stringResource(R.string.action_retry), actions.retry, icon = TablerIcons.Refresh)
+                }
                 else -> Hint(stringResource(R.string.label_loading))
             }
         }
@@ -120,9 +129,16 @@ fun StandingScreen(data: StandingData, modifier: Modifier = Modifier, scroll: Sc
     Page(stringResource(R.string.standing_title), data, modifier, scroll, actions) {
         val (ended, current) = data.medications.partition { it.state == MedicationState.Ended }
         Hint(stringResource(R.string.standing_intro) + " " + stringResource(R.string.standing_discuss))
+        if (data.triedUnknown) TriedUnknown()
         PrimaryButton(stringResource(R.string.standing_new), actions.add, Modifier.fillMaxWidth(), icon = TablerIcons.Plus)
-        if (current.isEmpty()) EmptyState(TablerIcons.Pill, stringResource(R.string.standing_empty)) else Hint(stringResource(R.string.standing_open_hint))
+        // Something new that is only tried has no plan of its own.
+        val new = data.tried.filter { trial -> current.none { it.medicationId == trial.medicationDefId } }
+        when {
+            current.isNotEmpty() -> Hint(stringResource(R.string.standing_open_hint))
+            new.isEmpty() -> EmptyState(TablerIcons.Pill, stringResource(R.string.standing_empty))
+        }
         for (medication in current) MedicationCard(medication, data, actions)
+        for (trial in new) TriedCard(trial, data, actions)
         if (data.suggestions.isNotEmpty()) Suggestions(data, actions)
         if (ended.isNotEmpty()) {
             McasCard {
@@ -168,6 +184,7 @@ private fun MedicationCard(medication: RegularMedication, data: StandingData, ac
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Name(medication, data)
                 Text(standingTexts().plan(medication.phase, data.unit(id)), style = MaterialTheme.typography.bodyMedium)
+                Tried(medication, data)
                 Hint(status(medication))
             }
             if (medication.state != MedicationState.Planned) {
@@ -179,6 +196,31 @@ private fun MedicationCard(medication: RegularMedication, data: StandingData, ac
         Later(medication, data)
         Counting(medication)
         SwitchNotice(data.switches[id]) { actions.sendAgain(id) }
+    }
+}
+
+@Composable
+private fun TriedUnknown() = Notice(stringResource(R.string.trial_tried_unknown), Tone.Yellow, TablerIcons.AlertTriangle)
+
+/** What is taken instead, as long as a trial lasts. */
+@Composable
+private fun Tried(medication: RegularMedication, data: StandingData) {
+    val trial = data.tried.firstOrNull { it.medicationDefId == medication.medicationId } ?: return
+    Text(trialTexts().now(trial, data.unit(medication.medicationId), data.today), style = MaterialTheme.typography.bodyMedium, color = McasTheme.tone(Tone.Teal).text, fontWeight = FontWeight.SemiBold)
+}
+
+/** A medication that is new and only tried. */
+@Composable
+private fun TriedCard(trial: TrialDto, data: StandingData, actions: StandingActions) {
+    val id = trial.medicationDefId ?: return
+    McasCard(onClick = { actions.openTrial(trial.id) }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(data.name(id), style = MaterialTheme.typography.titleMedium.wholeWords())
+                Text(trialTexts().now(trial, data.unit(id), data.today), style = MaterialTheme.typography.bodyMedium, color = McasTheme.tone(Tone.Teal).text, fontWeight = FontWeight.SemiBold)
+            }
+            Icon(TablerIcons.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -278,6 +320,7 @@ fun StandingItemScreen(
             Notice(stringResource(R.string.standing_gone), Tone.Yellow, TablerIcons.InfoCircle)
             return@Page
         }
+        if (data.triedUnknown) TriedUnknown()
         val state = medication.state
         val phase = medication.phase
         val switch = data.switches[medicationId]
@@ -285,9 +328,13 @@ fun StandingItemScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(standingTexts().plan(phase, data.unit(medicationId)), style = MaterialTheme.typography.titleMedium)
+                    Tried(medication, data)
                     Hint(status(medication))
                 }
                 if (state == MedicationState.Running || state == MedicationState.Paused) TakenSwitch(medication, data, actions)
+            }
+            data.tried.firstOrNull { it.medicationDefId == medicationId }?.let { trial ->
+                TonalButton(stringResource(R.string.trial_open), { actions.openTrial(trial.id) }, icon = TablerIcons.Flask2)
             }
             Later(medication, data)
             Counting(medication)

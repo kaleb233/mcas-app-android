@@ -393,6 +393,25 @@ class StandingViewModelsTest {
         assertNull(page.state.value.phases)
     }
 
+    /** What is on trial is not taken as the plan says: whoever reads the plan has to know that this may be missing. */
+    @Test
+    fun `it says so if it is not known what is tried`() = runTest {
+        api.on(Endpoints.info) { info(6) }
+        api.on(Endpoints.trialList) { McasException(Problem.NotMcas(502)) }
+        val vm = page(paired())
+        assertTrue(vm.state.value.triedUnknown)
+        api.on(Endpoints.trialList) { emptyList<Any>() }
+        vm.shown()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.triedUnknown)
+        // One from before trials has none.
+        api.on(Endpoints.info) { info(5) }
+        api.on(Endpoints.trialList) { McasException(Problem.NotMcas(200)) }
+        vm.shown()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.triedUnknown)
+    }
+
     @Test
     fun `suggestions are extra, one is adopted in the form`() = runTest {
         val graph = paired()

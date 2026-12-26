@@ -145,12 +145,26 @@ private fun SheetButtons(state: EntryUiState, actions: EntryActions) {
     }
 }
 
-/** A time field that opens the phone's time picker (12 or 24 hours as the phone is set). */
+/** A time field that opens the phone's time picker (12 or 24 hours as the phone is set); [onClear] for a time that need not be there. */
 @Composable
-fun TimeField(label: String, time: LocalTime?, enabled: Boolean, onPick: (LocalTime) -> Unit, modifier: Modifier = Modifier, empty: String = "–", error: String? = null) {
+fun TimeField(
+    label: String,
+    time: LocalTime?,
+    enabled: Boolean,
+    onPick: (LocalTime) -> Unit,
+    modifier: Modifier = Modifier,
+    empty: String = "–",
+    error: String? = null,
+    onClear: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     PickerField(label, time?.let { timeText(it) } ?: empty, { open = true }, modifier, icon = TablerIcons.Clock, enabled = enabled, error = error)
-    if (open) TimePickerDialog(time ?: LocalTime.NOON, { open = false }) { picked -> open = false; onPick(picked) }
+    if (open) {
+        TimePickerDialog(time ?: LocalTime.NOON, { open = false }, onClear = onClear?.takeIf { time != null }?.let { clear -> { open = false; clear() } }) { picked ->
+            open = false
+            onPick(picked)
+        }
+    }
 }
 
 @Composable
@@ -517,7 +531,7 @@ private fun ReactionFields(draft: ReactionDraft, state: EntryUiState, edit: ((Re
                 val name = if (suspect.isFood) foods[suspect.id]?.name else tags[suspect.id]?.name
                 val flag = if (suspect.isFood && foods[suspect.id]?.isHistamineRich == true) stringResource(R.string.reaction_flag_histamine) else null
                 ChoiceChip(
-                    listOfNotNull(name ?: "?", flag, stringResource(R.string.unit_hours_before, suspect.hoursBefore)).joinToString(" · "),
+                    listOfNotNull(name ?: "?", flag, suspect.hoursBefore?.let { stringResource(R.string.unit_hours_before, it) }).joinToString(" · "),
                     selected,
                     {
                         if (!state.locked) edit { d ->

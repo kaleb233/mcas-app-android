@@ -15,6 +15,7 @@ import com.mcas.core.service.Operations
 import com.mcas.core.service.Params
 import com.mcas.core.service.ProfileService
 import com.mcas.core.service.ScheduleService
+import com.mcas.core.service.TrialService
 import com.mcas.core.service.VitalService
 import com.mcas.core.service.WriteContext
 import com.mcas.core.store.RowStore
@@ -60,9 +61,10 @@ class LocalApi(
         cached?.let { (cachedZone, operations) -> if (cachedZone == zone) return operations }
         // Files belong to the server's documents; the phone has none.
         val days = DayService(db, store, zone, fileExists = { false })
+        val schedules = ScheduleService(db, store, entries, zone)
         return Operations(
-            entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), ScheduleService(db, store, entries, zone),
-            EveningService(db, store, entries, zone), clock, zone,
+            entries, days, ProfileService(db, store, zone), VitalService(db, store, entries, zone), schedules,
+            EveningService(db, store, entries, zone), TrialService(db, store, entries, schedules, zone), clock, zone,
         ).also { cached = zone to it }
     }
 
@@ -88,7 +90,7 @@ class LocalApi(
                 Answer(value, context.conflicts.distinct())
             } catch (e: ApiException) {
                 // Refused like on the server. Every failure rolls the write back, so even a 5xx left nothing behind.
-                throw McasException(if (e.status < 500) Problem.Server(e.status, e.code, e.message) else LocalErrors.problemOf(e), e)
+                throw McasException(if (e.status < 500) Problem.Server(e.status, e.code, e.message, e.details) else LocalErrors.problemOf(e), e)
             } catch (e: ValueException) {
                 throw McasException(Problem.Server(400, ErrorCodes.VALIDATION, e.message), e)
             } catch (e: Exception) {

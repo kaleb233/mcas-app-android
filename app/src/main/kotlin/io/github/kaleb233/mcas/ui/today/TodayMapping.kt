@@ -16,13 +16,17 @@ import io.github.kaleb233.mcas.ui.preparationLabel
 import io.github.kaleb233.mcas.ui.severityLabel
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
+import io.github.kaleb233.mcas.ui.trials.TrialTexts
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 
-/** One line of the day's timeline; [id] opens the entry for editing (null: shown only, e.g. a stand test). */
+/**
+ * One line of the day's timeline; [id] opens the entry for editing (null: shown only, e.g. a stand test), [trialId] the
+ * trial that stands for one.
+ */
 data class TimelineItem(
     val at: LocalDateTime,
     val kind: EntryKind,
@@ -30,6 +34,7 @@ data class TimelineItem(
     val details: String? = null,
     val tone: Tone = kind.tone,
     val id: String? = null,
+    val trialId: String? = null,
 )
 
 /** A day tag without time (shown above the timeline, as in the web app). */
@@ -78,6 +83,13 @@ fun timeline(day: DayDetailDto, catalog: CatalogDto?, zone: ZoneId, res: Resourc
                     id = meal.id,
                 ),
             )
+        }
+        // A food that is tried counts as eaten without an entry.
+        val trials = TrialTexts(res, locale, is24)
+        for (item in day.trials) {
+            val timestamp = item.timestamp ?: continue
+            val details = join(t(R.string.trial_badge), item.trial.amount, t(R.string.trial_done_food))
+            add(TimelineItem(at(timestamp), EntryKind.Meal, trials.name(item.trial, catalog), details, trialId = item.trial.id))
         }
         for (entry in day.medications) {
             val med = medications[entry.medicationDefId]

@@ -4,11 +4,13 @@ import android.content.res.Resources
 import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.StandingIntakeDto
+import com.mcas.core.service.SchedulePlan
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.ui.formatTime
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 
@@ -33,6 +35,14 @@ data class RegularMedication(
 /** Taken on [today] and not switched off. */
 fun ScheduleDto.isRunning(today: LocalDate): Boolean =
     LocalDate.parse(startDate) <= today && endDate.let { it == null || LocalDate.parse(it) >= today } && countsUntil == 0L
+
+/** The phases as whole days: one that was switched off ends with the day before that, for it is not taken all day any more. */
+fun List<ScheduleDto>.asDays(zone: ZoneId): List<ScheduleDto> = mapNotNull { phase ->
+    if (phase.countsUntil == 0L) return@mapNotNull phase
+    val last = SchedulePlan.date(phase.countsUntil, zone).minusDays(1)
+    val end = phase.endDate?.let(LocalDate::parse)?.let { minOf(it, last) } ?: last
+    phase.copy(endDate = end.toString(), countsUntil = 0).takeIf { end >= LocalDate.parse(it.startDate) }
+}
 
 private fun regularMedication(phases: List<ScheduleDto>, today: LocalDate): RegularMedication {
     val sorted = phases.sortedBy { it.startDate }
@@ -66,10 +76,6 @@ fun countsAlready(intakes: List<StandingIntakeDto>, medicationId: String?, times
     intakes.filter { it.medicationDefId == medicationId && it.taken && abs(it.timestamp - timestamp) <= SAME_INTAKE_MS }.minByOrNull { abs(it.timestamp - timestamp) }
 
 private const val SAME_INTAKE_MS = 2 * 3_600_000L
-
-/** A time for the next intake in the form: the usual ones first, then the first free full hour. */
-fun nextTime(times: List<LocalTime>): LocalTime =
-    (listOf(8, 22, 12, 18) + (0..23)).map { LocalTime.of(it, 0) }.first { it !in times || times.size >= 24 }
 
 // ---- In words ------------------------------------------------------------------------------
 
@@ -134,15 +140,19 @@ enum class IntakeState { Taken, Later, Skipped, Other }
 /** One planned intake of a day; [dose] only where it was another one. */
 data class IntakeMark(val time: String, val state: IntakeState, val dose: String?)
 
-/** The planned intakes of one medication on a day. */
+/** The planned intakes of one medication on a day, all of the same dose. */
 data class StandingLine(val medicationId: String, val name: String, val dose: String?, val intakes: List<IntakeMark>)
 
-/** The regular medication of a day, one line per medication in the order of their first intake. */
+/**
+ * The regular medication of a day, one line per medication and planned dose in the order of their first intake: on the day
+ * on which another dose begins, the evening is another one than the morning.
+ */
 fun standingLines(intakes: List<StandingIntakeDto>, catalog: CatalogDto?, now: Long, texts: StandingTexts): List<StandingLine> =
-    intakes.sortedBy { it.timestamp }.groupBy { it.medicationDefId }.map { (id, list) ->
+    intakes.sortedBy { it.timestamp }.groupBy { it.medicationDefId to it.plannedDose }.map { (key, list) ->
+        val (id, planned) = key
         val medication = catalog?.medications?.firstOrNull { it.id == id }
         StandingLine(
-            id, medication?.name ?: "?", texts.dose(list.first().plannedDose, medication?.unit),
+            id, medication?.name ?: "?", texts.dose(planned, medication?.unit),
             list.map { intake ->
                 val state = when {
                     !intake.taken -> IntakeState.Skipped

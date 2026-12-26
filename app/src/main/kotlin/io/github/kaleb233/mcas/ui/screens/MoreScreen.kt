@@ -52,6 +52,7 @@ data class MoreActions(
     val openCard: () -> Unit = {},
     val openProfile: () -> Unit = {},
     val openStanding: () -> Unit = {},
+    val openTrials: () -> Unit = {},
     val openUsualMeals: () -> Unit = {},
     val openCatalog: (CatalogType) -> Unit = {},
     val setTheme: (ThemeChoice) -> Unit = {},
@@ -125,6 +126,7 @@ fun MoreScreen(
                         description = stringResource(if (data.standalone) R.string.profile_more_hint_standalone else R.string.profile_more_hint),
                     )
                     NavRow(stringResource(R.string.standing_title), TablerIcons.Pill, Tone.Grape, actions.openStanding, description = stringResource(R.string.more_standing_hint))
+                    NavRow(stringResource(R.string.trials_title), TablerIcons.Flask2, Tone.Teal, actions.openTrials, description = stringResource(R.string.more_trials_hint))
                     NavRow(
                         stringResource(R.string.usual_meals_title), TablerIcons.ToolsKitchen2, Tone.Orange, actions.openUsualMeals,
                         value = data.catalog?.usualMeals?.size?.takeIf { it > 0 }?.toString(), description = stringResource(R.string.more_usual_hint),

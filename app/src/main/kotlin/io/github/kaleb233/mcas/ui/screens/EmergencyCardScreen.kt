@@ -39,6 +39,7 @@ import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.McasTopBar
 import io.github.kaleb233.mcas.designsystem.component.Notice
+import io.github.kaleb233.mcas.designsystem.component.OutlineButton
 import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
 import io.github.kaleb233.mcas.designsystem.component.SectionLabel
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
@@ -53,6 +54,7 @@ import io.github.kaleb233.mcas.ui.currentLocale
 import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.standing.standingTexts
+import io.github.kaleb233.mcas.ui.trials.trialTexts
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -103,6 +105,7 @@ fun EmergencyCardScreen(
                     data.problem?.let { problem ->
                         Text(problemText(problem, res, offline = !data.online).title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    OutlineButton(stringResource(R.string.action_retry), actions.retry, icon = TablerIcons.Refresh)
                 }
                 profile == null -> Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 data.empty -> {
@@ -157,8 +160,10 @@ private fun Card(data: CardData, profile: ProfileDto, zone: ZoneId, actions: Car
             }
         }
     }
-    if (data.phases.isNotEmpty()) {
+    val onTop = data.tried.filter { trial -> data.phases.none { it.medicationDefId == trial.medicationDefId } }
+    if (data.phases.isNotEmpty() || onTop.isNotEmpty()) {
         val texts = standingTexts()
+        val trials = trialTexts()
         Section(stringResource(R.string.card_regular_meds)) {
             for (phase in data.phases) {
                 val med = meds[phase.medicationDefId]
@@ -166,8 +171,19 @@ private fun Card(data: CardData, profile: ProfileDto, zone: ZoneId, actions: Car
                     listOfNotNull(med?.name ?: "?", texts.dose(phase.dose, med?.unit)).joinToString(" "),
                     texts.often(phase),
                 ).joinToString(", ")
+                val trial = data.tried.firstOrNull { it.medicationDefId == phase.medicationDefId }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(line, style = body)
+                    // Beside the plan: what is taken now.
+                    if (trial != null) Text(trials.now(trial, med?.unit, data.today), style = body, fontWeight = FontWeight.SemiBold)
+                    med?.excipients?.let { Text("${stringResource(R.string.card_excipients)}: $it", style = small, color = dim) }
+                }
+            }
+            for (trial in onTop) {
+                val med = meds[trial.medicationDefId]
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(med?.name ?: "?", style = body)
+                    Text(trials.now(trial, med?.unit, data.today), style = body, fontWeight = FontWeight.SemiBold)
                     med?.excipients?.let { Text("${stringResource(R.string.card_excipients)}: $it", style = small, color = dim) }
                 }
             }
