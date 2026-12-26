@@ -1,5 +1,8 @@
 package io.github.kaleb233.mcas.ui
 
+import android.icu.text.DateIntervalFormat
+import android.icu.util.DateInterval
+import android.icu.util.TimeZone
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -8,9 +11,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 
 /** The language and region the UI is shown in (app setting or system). */
 val currentLocale: Locale
@@ -52,3 +57,23 @@ fun formatDecimal(value: Double, locale: Locale, digits: Int = 1): String =
         minimumFractionDigits = digits
         maximumFractionDigits = digits
     }.format(value)
+
+/** "−1,3", "+0,3", "0": a mean on the scale of the energy. */
+fun formatSigned(value: Double, locale: Locale): String {
+    val text = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }.format(abs(value))
+    return if (text.none { it in '1'..'9' }) text else if (value > 0) "+$text" else "−$text"
+}
+
+/** "3. Nov." / "3 Nov" – below a chart. */
+fun formatDayMonth(date: LocalDate, locale: Locale): String = formatSkeleton(date, "dMMM", locale)
+
+/** "Nov." / "Nov" – below a chart of several months. */
+fun formatMonthShort(date: LocalDate, locale: Locale): String = formatSkeleton(date, "LLL", locale)
+
+/** "9.–13. Nov." / "9–13 Nov", with the years if it does not lie in the year of [today]. */
+fun formatRange(first: LocalDate, last: LocalDate, today: LocalDate, locale: Locale): String {
+    val skeleton = if (first.year == today.year && last.year == today.year) "dMMM" else "dMMMy"
+    fun millis(date: LocalDate) = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val format = DateIntervalFormat.getInstance(skeleton, locale).apply { timeZone = TimeZone.GMT_ZONE }
+    return format.format(DateInterval(millis(first), millis(last)))
+}

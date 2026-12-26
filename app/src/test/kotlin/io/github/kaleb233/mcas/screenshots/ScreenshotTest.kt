@@ -39,6 +39,7 @@ import io.github.kaleb233.mcas.designsystem.component.OverlayFrame
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.preview.Samples
 import io.github.kaleb233.mcas.preview.TrialSamples
+import io.github.kaleb233.mcas.preview.curves
 import io.github.kaleb233.mcas.preview.trials
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
@@ -53,6 +54,8 @@ import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryUiState
 import io.github.kaleb233.mcas.ui.entry.Issue
 import io.github.kaleb233.mcas.ui.entry.MealDraft
+import io.github.kaleb233.mcas.ui.history.CurveRange
+import io.github.kaleb233.mcas.ui.history.CurvesData
 import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.DataScreen
@@ -97,6 +100,7 @@ import io.github.kaleb233.mcas.ui.trials.TrialEndSheet
 import io.github.kaleb233.mcas.ui.trials.TrialStartActions
 import io.github.kaleb233.mcas.ui.trials.TrialStartSheet
 import io.github.kaleb233.mcas.ui.trials.TrialsData
+import java.time.LocalDate
 import kotlin.math.roundToInt
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -328,6 +332,34 @@ class ScreenshotTest(private val variant: Variant) {
     @Test fun history() = shot("history", long = true) { samples, scroll ->
         AppScaffold(Destination.History, {}) { HistoryScreen(samples.history(), scroll = scroll) }
     }
+
+    @Composable
+    private fun Charts(samples: Samples, curves: CurvesData, scroll: ScrollState = rememberScrollState()) =
+        AppScaffold(Destination.History, {}) { HistoryScreen(samples.curves.history.copy(online = curves.online), curves = curves, curvesScroll = scroll) }
+
+    @Test fun curves() = shot("curves", long = true) { samples, scroll -> Charts(samples, samples.curves.data(CurveRange.Weeks), scroll) }
+
+    /** What someone sees who only answers the evening question; a day of the trial is marked. */
+    @Test fun curvesDay() = shot("curves_day") { samples, _ -> Charts(samples, samples.curves.data(CurveRange.Weeks, select = LocalDate.of(2026, 10, 26), all = false)) }
+
+    @Test fun curvesWhole() = full("curves", 2_950, 4_700) { Charts(it, it.curves.data(CurveRange.Weeks)) }
+
+    @Test fun curvesMonths() = full("curves_months", 2_950) { Charts(it, it.curves.data(CurveRange.Months, select = LocalDate.of(2026, 11, 12))) }
+
+    @Test fun curvesYear() = full("curves_year", 2_950) { Charts(it, it.curves.data(CurveRange.Year, select = LocalDate.of(2026, 10, 26))) }
+
+    /** Held sideways, the marked day stands beside the charts instead of covering them. */
+    @Test fun curvesWide() = capture("curves_wide/${variant.name}", variant.qualifiers().replace(Regex("w(\\d+)dp-h(\\d+)dp"), "w$2dp-h$1dp")) { samples ->
+        Charts(samples, samples.curves.data(CurveRange.Weeks, select = LocalDate.of(2026, 10, 26)))
+    }
+
+    @Test fun curvesEmpty() = full("curves_empty", 640) { Charts(it, it.curves.empty()) }
+
+    @Test fun curvesBegun() = full("curves_begun", 640) { Charts(it, it.curves.begun()) }
+
+    @Test fun curvesUnreachable() = full("curves_unreachable", 640) { Charts(it, it.curves.unreachable()) }
+
+    @Test fun curvesFailed() = full("curves_failed", 640) { Charts(it, it.curves.failed()) }
 
     @Test fun reactions() = shot("reactions", long = true) { samples, scroll ->
         AppScaffold(Destination.Reactions, {}) { ReactionsScreen(samples.reactions(), scroll = scroll, zone = Samples.ZONE) }

@@ -56,6 +56,7 @@ Vitals **Cyan** (im Web Pink – in der Schnellerfassen-Reihe stünden sonst Pin
 | Hinweise | `Notice` (getönt, gefüllt nur für Notfälle), `DoctorBadge` („mit Ärztin/Arzt besprechen“), `EmptyState`, `ConnectionBanner`, `McasSnackbar` |
 | Auswahl | `ChoiceChip`, `ActionChip` (ein Knopf, kein Schalter), `SeverityChip` (Antippen: leicht → mittel → stark → aus; auch nur zur Anzeige), `ChipGroup`, `ChoiceCard` |
 | Struktur | `McasTopBar`, `McasNavigationBar`, `SheetSurface`, `DialogCard`, `NavRow`, `QuickAddTile`, `OverlayFrame` (Sheets/Dialoge in Vorschau und Tests) |
+| Diagramme | `BarChart` (Balken, auch gestapelt, mit Linie und Grad-Kreisen), `LineChart`, `CellRow` (eine Zelle je Tag), `SpanRows` (was von wann bis wann war); alle auf demselben `ChartFrame`, gezeichnet mit `Canvas` |
 | Icons | Tabler Icons (MIT, Kontur, 24 px) als `ImageVector` in `icon/TablerIcons.kt` |
 
 Neues Icon: die `d`-Attribute aus `icons/outline/<name>.svg` des npm-Pakets `@tabler/icons` übernehmen (ohne den
@@ -67,7 +68,7 @@ Der **Komponenten-Katalog** (`catalog/Catalog.kt`, fünf Seiten) zeigt alle Baus
 ## Ansichten und Navigation
 
 Unten vier Ziele: **Heute** (Tagebuch eines Tages: Schnellerfassen für alle acht Arten, Check-in, Kennzahlen,
-Tagesverlauf; ganz oben die Energie und die Abendfrage, solange sie offen sind), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion), **Reaktionen** (Liste mit
+Tagesverlauf; ganz oben die Energie und die Abendfrage, solange sie offen sind), **Verlauf** (Monatskalender: Energie als Farbe, Punkt für Tage mit Reaktion; dazu Kurven), **Reaktionen** (Liste mit
 Grad, Organsystemen, Symptomen und Verdacht; Detail mit Vorgeschichte) und **Mehr** (Notfallausweis, Profil,
 Dauermedikation, übliche Mahlzeiten, Kataloge, Verbindung bzw. „Abgleich“ oder im Standalone-Modus „Daten auf diesem Handy“, Erinnerung, Darstellung, Gerät, Info). Den
 **Notfallausweis** erreicht man zusätzlich oben rechts in „Heute“, das **Profil** über „Mehr“ und den Ausweis. Erfassen
@@ -322,6 +323,34 @@ keine eigene Seite.
   dass das erste Mal länger dauert und die App dabei benutzbar bleibt.
 - **Daten auf diesem Handy** (`data_joined`) sagt, dass der Stand vor dem Vereinen aufbewahrt ist und wie man ihn zurückholt.
 
+**Mit 3g-1** bekam der **Verlauf Kurven** (Entwurf mit dem Plan freigegeben, Freigabe der Ansichten mit dem PR):
+
+- **Umschalter „Kalender | Kurven“** oben, darunter der Zeitraum (4 Wochen, 3 Monate, 1 Jahr) und Pfeile für die Zeit davor (`curves`).
+- **Was anders war** steht zuerst: geänderte Medikamente und Versuche, jedes in Worten mit seinem Streifen über denselben Tagen darunter, das
+  Neueste zuerst. Ab sechs klappt der Rest ein.
+- **Eine Karte je Thema**, nur wenn es eingetragen ist: Titel, rechts die wichtigste Zahl, darunter, wie man das Diagramm liest. Die Energie steht
+  in ihren Farben über und unter der Null, mit einer Linie für das Mittel aus 7 Tagen. Die Antworten vom Abend sind Zellen, jede Zeile mit Namen
+  und Anzahl: hoch für mehr oder schlechter, niedrig für weniger oder besser. Reaktionen haben zwei Balkenreihen, oben den Grad, unten die
+  Symptomlast.
+- **Derselbe Tag steht in jedem Diagramm an derselben Stelle.** Ein Tipp oder ein Finger, der seitwärts streicht, markiert ihn überall, und unten
+  steht, was zu ihm bekannt ist, mit Pfeilen zum Tag davor und danach und „Tag öffnen“ (`curves_day`).
+- **Ein Jahr** geht nach Wochen (`curves_year`). Eine angetippte Woche führt zu ihren vier Wochen aus der Nähe.
+- **Lücken bleiben Lücken:** Ein Mittel gibt es erst ab 4 von 7 Tagen, ein Tag ohne Antwort ist nicht einer „wie immer“, und eine Linie verbindet
+  nur Werte, die höchstens zwei Wochen auseinanderliegen.
+- **Der Tag im Kalender** nennt jetzt alles, was die Kurven von ihm zeigen (auch Gewicht, Urin, Ruhewerte, Grad und Symptomlast), und nur, was
+  eingetragen ist, nicht mehr „Getrunken: 0 ml“.
+- Quer gehalten steht der gewählte Tag neben den Kurven statt darunter (`curves_wide`).
+
+**Abweichungen vom Entwurf (3g-1):**
+
+- Die Karte zum gewählten Tag steht unten statt oben, sonst spränge das Diagramm unter dem Finger weg.
+- Der Grad einer Reaktion ist ein Balken statt einer Zahl im Kreis: An aufeinanderfolgenden Tagen verdeckte ein Kreis den anderen, und eine
+  Reaktion war nicht mehr zu sehen.
+- „Weniger“ und „besser“ sind niedrige Zellen statt umrandeter: In drei Monaten sind die Zellen so schmal, dass eine umrandete aussah wie eine
+  gefüllte, also wie das Gegenteil.
+- Jedes Medikament und jeder Versuch hat seinen Streifen direkt unter seinem Namen; mehrere Streifen in einer Farbe ließen sich sonst nicht zuordnen.
+- Dazu kamen die Pfeile für frühere Zeiträume, die Anzahl neben jeder Zeile der Abendantworten und der Weg von einer Woche des Jahres zu vier Wochen.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -342,7 +371,7 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`), die selteneren Zustände des Abgleichs
   (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`) und des Vereinens (`join_…_full`,
-  `data_joined_full`), der Energie-Karte
+  `data_joined_full`), der Kurven (`curves…_full`), der Energie-Karte
   (`today_energy_…_full`), der Abendfrage (`today_evening_…_full`), der üblichen Mahlzeiten (`usual_meals_…_full`), der
   Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`) und der Versuche (`trial…_full`,
   `sheet_trial_…_full`, `today_trial_…_full`, `standing_trial…_full`, `card_trial_full`); „Heute“, „Was war anders?“, die

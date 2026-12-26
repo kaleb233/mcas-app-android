@@ -71,7 +71,7 @@ class PhaseViewModel(
     val mode: PhaseMode,
     private val phaseId: String? = null,
     suggestion: ScheduleSuggestionDto? = null,
-    /** Correcting a phase so that it counts without entries from now on. */
+    /** Correcting a phase so that it counts without entries from today on. */
     private val count: Boolean = false,
 ) : ViewModel() {
     private val api: McasApi? get() = graph.session.connection?.api
@@ -200,13 +200,19 @@ class PhaseViewModel(
         val now = graph.clock()
         _state.update { it.copy(saving = true, problem = null, outdated = false) }
         graph.appScope.launch {
+            // What has gone out says it already.
+            val since = if (unknown != null || !counting || mode == PhaseMode.Change || phase != null && phase.countsFrom != 0L) now else try {
+                since(api, draft.medicationId!!)
+            } catch (e: McasException) {
+                return@launch stopped(e.problem)
+            }
             val result: RowResult<ScheduleDto> = when (mode) {
                 PhaseMode.New -> {
                     val row = book.row(MAIN, openedAt, now)
-                    sendRow(api, row, Endpoints.schedules.create, ScheduleInput.serializer(), { draft.createInput(row, counting, now) }, ::persist)
+                    sendRow(api, row, Endpoints.schedules.create, ScheduleInput.serializer(), { draft.createInput(row, counting, since) }, ::persist)
                 }
                 PhaseMode.Edit -> sendRow(
-                    api, book.row(MAIN, openedAt, now, phaseId), Endpoints.schedules.update, ScheduleInput.serializer(), { draft.updateInput(phase!!, counting, now) },
+                    api, book.row(MAIN, openedAt, now, phaseId), Endpoints.schedules.update, ScheduleInput.serializer(), { draft.updateInput(phase!!, counting, since) },
                     ::persist, mapOf("id" to phaseId!!), arrived = { sent -> find(api)?.takeIf { it.says(sent) } },
                 )
                 PhaseMode.Change -> {
@@ -225,6 +231,13 @@ class PhaseViewModel(
                 }
             }
         }
+    }
+
+    /** From when on it counts without entries if that begins now ([countsSince]). */
+    private suspend fun since(api: McasApi, medication: String): Long {
+        val today = graph.today()
+        val entered = api.get(Endpoints.day, path = mapOf("date" to today.toString())).medications
+        return countsSince(entered.filter { it.medicationDefId == medication }.map { it.timestamp }, today, graph.zone())
     }
 
     /** The phase was changed elsewhere: the person sees it as it is now and decides again. */

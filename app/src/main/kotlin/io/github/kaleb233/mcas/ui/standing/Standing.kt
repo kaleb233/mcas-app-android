@@ -75,6 +75,13 @@ val StandingIntakeDto.isDifferent: Boolean get() = !taken || dose != plannedDose
 fun countsAlready(intakes: List<StandingIntakeDto>, medicationId: String?, timestamp: Long): StandingIntakeDto? =
     intakes.filter { it.medicationDefId == medicationId && it.taken && abs(it.timestamp - timestamp) <= SAME_INTAKE_MS }.minByOrNull { abs(it.timestamp - timestamp) }
 
+/**
+ * From when on a medication counts without entries that is set up [today]: from the beginning of the day, so that the day shows it at once.
+ * What was [entered] today must not count twice: an entry may stand for an intake that is planned up to two hours later.
+ */
+fun countsSince(entered: List<Long>, today: LocalDate, zone: ZoneId): Long =
+    maxOf(today.atStartOfDay(zone).toInstant().toEpochMilli(), (entered.maxOrNull() ?: 0) + SAME_INTAKE_MS + 1)
+
 private const val SAME_INTAKE_MS = 2 * 3_600_000L
 
 // ---- In words ------------------------------------------------------------------------------

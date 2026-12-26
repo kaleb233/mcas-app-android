@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +17,8 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -26,7 +30,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import com.mcas.core.Ids
 import com.mcas.core.PairingLink
@@ -56,10 +63,12 @@ import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.local.InProcessServer
 import io.github.kaleb233.mcas.ui.McasApp
 import io.github.kaleb233.mcas.ui.Platform
+import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -458,6 +467,43 @@ class AppFlowTest {
         tapReminder()
         until { openToday == null }
         assertTrue(shows("Container"))
+    }
+
+    @Test
+    fun `the charts mark a day in all of them and lead to it, also after a tap into one`() {
+        fun day(ago: Long) = LocalDate.parse(today).minusDays(ago)
+        runBlocking {
+            for ((ago, energy) in mapOf(0L to -1, 1L to 2, 3L to 1)) {
+                server.web.call(Endpoints.patchDailyLog, buildJsonObject { put("energyLevel", energy) }, path = mapOf("date" to day(ago).toString()))
+            }
+        }
+        setUpWithSync()
+        tap("History")
+        tap("Charts")
+        waitFor("entered on 3 of 28 days · Line: mean of 7 days")
+        val card = compose.onNode(hasText("entered on 3 of 28 days", substring = true) and hasClickAction())
+        fun marked(date: LocalDate) = waitFor(formatDayHeader(date, day(0), Locale.UK))
+
+        // Read out, the subject offers its newest day; from there it goes on day by day.
+        card.performSemanticsAction(SemanticsActions.OnClick)
+        marked(day(0))
+        compose.onNodeWithContentDescription("Previous day").performClick()
+        marked(day(1))
+        compose.onNodeWithContentDescription("Clear selection").performClick()
+        until { compose.onAllNodesWithText("Open day").fetchSemanticsNodes().isEmpty() }
+
+        // A finger on the chart below: at its right edge is today, a little further left the days before.
+        card.performTouchInput { click(Offset(width - 2f, height + 60f)) }
+        marked(day(0))
+        card.performTouchInput { swipe(Offset(width - 2f, height + 60f), Offset(2f, height + 60f), 400) }
+        marked(day(27))
+        tap("Open day")
+        compose.onNode(isSelectable() and hasText("Today")).assertIsSelected()
+        marked(day(27))
+        // The charts are as they were left.
+        tap("History")
+        waitFor("Open day")
+        marked(day(27))
     }
 
     // ---- Everything as usual (ADR 0024) -----------------------------------------------------

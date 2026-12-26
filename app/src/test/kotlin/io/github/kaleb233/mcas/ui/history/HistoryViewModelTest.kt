@@ -47,7 +47,7 @@ class HistoryViewModelTest {
         api.on(Endpoints.days) { listOf(summary("2026-10-31", reactions = 1), summary("2026-11-01"), summary("2026-11-03", reactions = 2)) }
         val vm = open()
         val query = api.callsTo(Endpoints.days).single().query
-        assertEquals(mapOf("from" to "2026-10-31", "to" to "2026-11-20"), query, "never beyond today")
+        assertEquals(mapOf("from" to "2026-10-31", "to" to "2026-12-01"), query, "with the days before and after, for a reaction across midnight")
         val state = vm.state.value
         assertEquals(YearMonth.of(2026, 11), state.loaded)
         assertEquals(setOf(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 3)), state.days.keys)
@@ -65,7 +65,7 @@ class HistoryViewModelTest {
         advanceUntilIdle()
         assertEquals(YearMonth.of(2026, 10), vm.state.value.month)
         assertEquals(LocalDate.of(2026, 10, 31), vm.state.value.selected, "a past month opens on its last day")
-        assertEquals(mapOf("from" to "2026-09-30", "to" to "2026-10-31"), api.callsTo(Endpoints.days).last().query)
+        assertEquals(mapOf("from" to "2026-09-30", "to" to "2026-11-01"), api.callsTo(Endpoints.days).last().query)
         vm.nextMonth()
         advanceUntilIdle()
         assertEquals(today, vm.state.value.selected)
