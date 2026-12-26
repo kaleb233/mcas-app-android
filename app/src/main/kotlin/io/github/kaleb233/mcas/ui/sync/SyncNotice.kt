@@ -23,7 +23,7 @@ sealed interface SyncNotice {
 
     data class Questions(val count: Int) : SyncNotice
 
-    /** Changes have been on this phone only since [since], for more than three days. */
+    /** Changes have been on this phone only since [since], for more than three days in which the server could have had them. */
     data class Waiting(val since: Long, val problem: Problem?) : SyncNotice
 
     companion object {
@@ -32,12 +32,14 @@ sealed interface SyncNotice {
         fun of(info: SyncInfo, now: Long): SyncNotice? {
             val sync = info.state
             val problem = sync.problem
+            // Entries of a phone that kept them to itself before are older, but did not wait.
+            val waiting = sync.pendingSince?.let { maxOf(it, info.pairing?.since ?: 0) }
             return when {
                 info.unpaired -> Unpaired
                 problem is Problem.Server && problem.dataReplaced -> Replaced
                 problem is Problem.Incompatible || problem == Problem.NeedsSetup -> Incompatible(problem)
                 sync.issues.isNotEmpty() -> Questions(sync.issues.size)
-                sync.pendingSince?.let { now - it > WAIT_MS } == true -> Waiting(sync.pendingSince!!, problem)
+                waiting != null && now - waiting > WAIT_MS -> Waiting(waiting, problem)
                 else -> null
             }
         }

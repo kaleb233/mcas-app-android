@@ -234,6 +234,7 @@ private fun PairConfirm(state: PairUiState, version: String, baseUrl: String, ac
     }
     // Nobody should learn later that ending the pairing in the web app leaves the data on the phone.
     if (state.sync) Notice(stringResource(R.string.pair_sync_title), Tone.Blue, TablerIcons.DatabaseImport, text = stringResource(R.string.pair_sync_text))
+    if (state.joins) Notice(stringResource(R.string.pair_join_title), Tone.Blue, TablerIcons.InfoCircle, text = stringResource(R.string.pair_join_text))
     PrimaryButton(stringResource(if (state.busy) R.string.pair_pairing else R.string.pair_connect), actions.pair, Modifier.fillMaxWidth(), enabled = !state.busy)
     OutlineButton(stringResource(R.string.pair_change), actions.change, Modifier.fillMaxWidth())
 }

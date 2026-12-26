@@ -27,6 +27,7 @@ import com.mcas.core.service.TrialService
 import com.mcas.core.service.VitalService
 import com.mcas.core.service.WriteContext
 import com.mcas.core.store.RowStore
+import com.mcas.core.store.Sql
 import com.mcas.core.store.Tables
 import com.mcas.core.store.Values
 import com.mcas.core.sync.SyncService
@@ -77,6 +78,9 @@ class InProcessServer(dir: File, driver: SQLiteDriver, private val clock: () -> 
     }
 
     fun api(device: String = "device-1") = DeviceApi("device:$device")
+
+    /** Looks into the server's database. */
+    fun <T> read(block: (Sql) -> T): T = database.read(block)
 
     /** A copy of everything as it is now, for [restore]. */
     fun backup(): ByteArray {

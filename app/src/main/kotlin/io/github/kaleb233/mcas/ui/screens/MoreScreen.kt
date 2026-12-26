@@ -65,6 +65,8 @@ data class MoreActions(
     val openData: () -> Unit = {},
     /** Client mode: keep the data on this phone, too. */
     val startSync: () -> Unit = {},
+    /** Standalone mode: join the data with a server's. */
+    val openJoin: () -> Unit = {},
     val openSync: () -> Unit = {},
     val openSettle: () -> Unit = {},
     val setReminder: (ReminderSetting) -> Unit = {},
@@ -102,6 +104,10 @@ fun MoreScreen(
                     BackupStatusBadge(data.backup)
                     LastBackup(data.backup, zone)
                     NavRow(stringResource(R.string.more_data), TablerIcons.Database, Tone.Teal, actions.openData)
+                    NavRow(
+                        stringResource(R.string.join_title), TablerIcons.Refresh, Tone.Teal, actions.openJoin,
+                        description = stringResource(if (data.joins == null) R.string.join_row_text else R.string.join_row_waiting),
+                    )
                 }
             }
             data.sync?.let { sync ->

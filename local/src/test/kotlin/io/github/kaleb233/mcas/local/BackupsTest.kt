@@ -115,9 +115,12 @@ class BackupsTest {
         assertFalse(copy.exists())
         assertFailsWith<IllegalArgumentException> { store.discardCopy(store.file) }
 
-        // Left over from a backup the app did not finish: gone when the database opens again, and when it is deleted.
+        // One that is being written stays when the mode changes. Left over from a backup the app did not finish, it is gone with the
+        // next start, and when the database is deleted.
         val left = store.withDatabase { store.backupCopy(it) }
         store.open().close()
+        assertTrue(left.exists())
+        LocalStore(store.dir, driver).open().close()
         assertFalse(left.exists())
         store.withDatabase { store.backupCopy(it) }
         store.delete()

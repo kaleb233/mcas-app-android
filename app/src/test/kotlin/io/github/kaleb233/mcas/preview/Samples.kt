@@ -57,6 +57,8 @@ import io.github.kaleb233.mcas.data.reminder.Filled
 import io.github.kaleb233.mcas.data.reminder.KnownMeal
 import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.local.BackupSummary
+import io.github.kaleb233.mcas.local.HeldDays
+import io.github.kaleb233.mcas.local.JoinPreview
 import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.Refusal
 import io.github.kaleb233.mcas.local.SyncState
@@ -106,6 +108,7 @@ import io.github.kaleb233.mcas.ui.standing.SwitchState
 import io.github.kaleb233.mcas.ui.standing.issues
 import io.github.kaleb233.mcas.ui.standing.toChangeDraft
 import io.github.kaleb233.mcas.ui.standing.toDraft
+import io.github.kaleb233.mcas.ui.sync.JoinPageState
 import io.github.kaleb233.mcas.ui.sync.LoadPageState
 import io.github.kaleb233.mcas.ui.sync.SettleItemState
 import io.github.kaleb233.mcas.ui.sync.SettleState
@@ -118,12 +121,12 @@ import io.github.kaleb233.mcas.ui.today.EveningDay
 import io.github.kaleb233.mcas.ui.today.EveningForm
 import io.github.kaleb233.mcas.ui.today.TodayData
 import io.github.kaleb233.mcas.ui.trials.current
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Synthetic data for the screenshot tests: catalogue and day as the server would send them, so the screens run
@@ -345,7 +348,7 @@ class Samples(private val res: Resources) {
         )
     }
 
-    fun pair(problem: Problem? = null, confirm: Boolean = false, sync: Boolean = false): PairUiState {
+    fun pair(problem: Problem? = null, confirm: Boolean = false, sync: Boolean = false, joins: Boolean = false): PairUiState {
         val form = PairForm(https = true, address = "192.168.1.20:8420", code = "ABCD-EFGH", deviceName = "Pixel 9", skipCertificateCheck = true)
         val address = ServerAddress.parse(form.address, form.https)
         return PairUiState(
@@ -354,6 +357,7 @@ class Samples(private val res: Resources) {
             confirm = if (confirm) info() else null,
             confirmAddress = if (confirm) address else null,
             sync = sync,
+            joins = joins,
         )
     }
 
@@ -673,11 +677,13 @@ class Samples(private val res: Resources) {
     /** What a checked backup holds (the summary before restoring). */
     val backupSummary: BackupSummary get() = BackupSummary(entries = 1_284, newestDay = TODAY.minusDays(1).toString(), lastChange = at("21:40", TODAY.minusDays(1)))
 
-    fun moreStandalone(backup: Backup = Backup.Daily, reminder: ReminderSetting = ReminderSetting(on = true), blocked: Boolean = false): MoreData =
-        MoreData(standalone = true, settings = AppSettings(reminder = reminder), catalog = catalog(), backup = backup(backup), reminderBlocked = blocked)
+    fun moreStandalone(backup: Backup = Backup.Daily, reminder: ReminderSetting = ReminderSetting(on = true), blocked: Boolean = false, paired: Boolean = false): MoreData = MoreData(
+        standalone = true, joins = pairing.takeIf { paired }, settings = AppSettings(reminder = reminder), catalog = catalog(), backup = backup(backup), reminderBlocked = blocked,
+    )
 
-    fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false, synced: Boolean = false): DataPageState =
-        DataPageState(backup(backup), synced, hasPrevious = restored || synced, restore = restore, restored = restored)
+    /** [joined]: the state before is that of a phone which kept its data to itself. */
+    fun data(backup: Backup = Backup.Daily, restore: RestoreStep? = null, restored: Boolean = false, synced: Boolean = false, joined: Boolean = false): DataPageState =
+        DataPageState(backup(backup), synced, hasPrevious = restored || synced, previousAlone = joined, restore = restore, restored = restored)
 
     fun standaloneSetup(folder: Boolean = false, restore: RestoreStep? = null): StandaloneSetupState =
         StandaloneSetupState(step = if (folder) StandaloneStep.Folder else StandaloneStep.Start, restore = restore)
@@ -749,11 +755,27 @@ class Samples(private val res: Resources) {
         return when (kind) {
             Sync.Ok -> SyncInfo(pairing, state)
             Sync.Waiting -> SyncInfo(
-                pairing, state.copy(lastSuccess = at("18:20", TODAY.minusDays(4)), pending = 7, pendingSince = at("19:05", TODAY.minusDays(4)), problem = Problem.Unreachable),
+                pairing.copy(pairedAt = at("10:00", TODAY.minusDays(30))), state.copy(lastSuccess = at("18:20", TODAY.minusDays(4)), pending = 7, pendingSince = at("19:05", TODAY.minusDays(4)), problem = Problem.Unreachable),
             )
             Sync.Questions -> SyncInfo(pairing, state.copy(issues = issues))
             Sync.Replaced -> SyncInfo(pairing, state.copy(pending = 2, pendingSince = at("13:10"), problem = Problem.Server(409, "epoch_changed")))
             Sync.Unpaired -> SyncInfo(null, state.copy(pending = 3, pendingSince = at("11:30")))
+            Sync.First -> SyncInfo(pairing, SyncState(known = true, running = true, toLoad = 704, pending = 312, pendingSince = at("08:10", TODAY.minusDays(42))))
+        }
+    }
+
+    /** The page before this phone's data is joined with the server's. */
+    fun join(kind: Join = Join.Both): JoinPageState {
+        val mine = HeldDays(42, TODAY.minusDays(42), TODAY)
+        val theirs = HeldDays(118, TODAY.minusDays(123), TODAY.minusDays(1))
+        return when (kind) {
+            Join.Both -> JoinPageState(pairing, JoinPreview(mine, theirs, both = 38, known = false))
+            Join.Empty -> JoinPageState(pairing, JoinPreview(mine, HeldDays(0, null, null), both = 0, known = false))
+            Join.Known -> JoinPageState(pairing, JoinPreview(mine.copy(count = 131, first = theirs.first), theirs, both = 118, known = true))
+            Join.Same -> JoinPageState(pairing, JoinPreview(mine, theirs, both = 41, known = false, same = true))
+            Join.Failed -> JoinPageState(pairing, problem = Problem.Unreachable)
+            Join.Full -> JoinPageState(pairing, JoinPreview(mine, theirs, both = 38, known = false), startProblem = Problem.Local(LocalReason.StorageFull))
+            Join.Revoked -> JoinPageState(pairing, problem = Problem.Server(401, "device_revoked"), endProblem = null)
         }
     }
 
@@ -770,7 +792,9 @@ class Samples(private val res: Resources) {
 
     fun load(problem: Problem? = null, replaces: Boolean = false) = LoadPageState(LoadProgress(1_500, 4_287), problem, replaces)
 
-    enum class Sync { Ok, Waiting, Questions, Replaced, Unpaired }
+    enum class Sync { Ok, Waiting, Questions, Replaced, Unpaired, First }
+
+    enum class Join { Both, Empty, Known, Same, Failed, Full, Revoked }
 
     enum class Backup { None, Daily, Failing }
 

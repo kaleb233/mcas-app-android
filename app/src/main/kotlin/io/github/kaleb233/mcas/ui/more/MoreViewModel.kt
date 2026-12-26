@@ -27,6 +27,8 @@ data class MoreData(
     val pairing: StoredPairing? = null,
     /** Standalone mode: the data is on this phone only. */
     val standalone: Boolean = false,
+    /** Standalone mode: paired, but the person has not started to join the data with the server's. */
+    val joins: StoredPairing? = null,
     /** The data is on this phone and in step with the server. */
     val sync: SyncInfo? = null,
     val live: LiveState = LiveState.Off,
@@ -50,9 +52,14 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             graph.session.state.collect { session ->
-                val connection = (session as? SessionState.Ready)?.connection
+                val ready = session as? SessionState.Ready
+                val connection = ready?.connection
                 _state.update {
-                    it.copy(pairing = (connection as? RemoteConnection)?.pairing, standalone = connection is LocalConnection && connection.sync == null)
+                    it.copy(
+                        pairing = (connection as? RemoteConnection)?.pairing,
+                        standalone = connection is LocalConnection && connection.sync == null,
+                        joins = ready?.joins,
+                    )
                 }
             }
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import com.mcas.core.Ids
+import com.mcas.core.PairingLink
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
@@ -41,12 +42,14 @@ import com.mcas.core.api.TagInput
 import com.mcas.core.api.TrialInput
 import com.mcas.core.api.TrialStartInput
 import com.mcas.core.api.UsualMealInput
+import com.mcas.core.store.exec
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.client.update
+import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
@@ -67,6 +70,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -77,6 +82,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 
 /**
  * The app itself, operated as a person would: navigation, screens and view models on the phone's real SQLite, with a
@@ -103,6 +109,14 @@ class AppFlowTest {
     /** The reminder's notification was tapped beside its scale. */
     private var openToday by mutableStateOf<OpenToday?>(null)
 
+    /** The camera has opened the link of a QR code. */
+    private var link by mutableStateOf<PairingLink?>(null)
+
+    private fun scan() {
+        link = PairingLink("https://mcas.example.org", "ABCD-EFGH")
+        Snapshot.sendApplyNotifications()
+    }
+
     /** With [different], "no" was tapped. Written outside the app: once other tests have run in this JVM, nobody else passes it on. */
     private fun tapReminder(different: LocalDate? = null) {
         openToday = OpenToday(different)
@@ -128,7 +142,7 @@ class AppFlowTest {
         scope.launch { graph.session.load() }
         val platform = Platform(openCamera = { true }, deviceName = "Pixel 9", language = { LanguageChoice.System }, setLanguage = null)
         compose.setContent {
-            McasTheme { McasApp(graph, link = null, onLinkUsed = {}, platform = platform, openToday = openToday, onTodayOpened = { openToday = null }) }
+            McasTheme { McasApp(graph, link, onLinkUsed = { link = null }, platform = platform, openToday = openToday, onTodayOpened = { openToday = null }) }
         }
     }
 
@@ -259,6 +273,135 @@ class AppFlowTest {
         pair()
         waitFor("IN SYNC")
         assertEquals(listOf(100, 250), volumes(graph.session.connection!!.api))
+    }
+
+    @Test
+    fun `a journal of this phone alone is joined with the server, and goes on there after a while without it`() {
+        tap("Only on this phone")
+        tap("Continue")
+        tap("Start afresh")
+        tap("Later")
+        until { graph.standalone }
+        val alone = graph.session.connection!!.api
+        runBlocking { alone.create(Endpoints.drinks, drink(100)) }
+
+        tap("More")
+        tap("Sync with a server")
+        pair()
+        // Paired, and nothing has happened: the person sees what will.
+        waitFor("Both have entries on 1 day")
+        assertTrue(graph.standalone)
+        assertEquals(listOf(250), volumes(server.web))
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Paired, but not started yet")
+        tap("Sync with a server")
+        tap("Join them now")
+        // The page of the sync opens, which says how it goes. It belongs to "More", and a tap there leads back to its start.
+        waitFor("IN SYNC")
+        assertEquals(listOf(100, 250), volumes(server.web))
+        assertEquals(listOf(100, 250), volumes(graph.session.connection!!.api))
+        compose.onNode(isSelectable() and hasText("More")).assertIsSelected().performClick()
+        waitFor("Emergency card")
+        tap("Today")
+        compose.onNode(isSelectable() and hasText("Today")).assertIsSelected()
+        tap("More")
+        tap("Sync")
+
+        // Without the server for a while; then it goes on where both parted.
+        tap("Disconnect")
+        tap("Really disconnect?")
+        until { graph.standalone }
+        runBlocking { graph.session.connection!!.api.create(Endpoints.drinks, drink(30)) }
+        tap("More")
+        tap("Sync with a server")
+        pair()
+        waitFor("This server already knows the data from here")
+        tap("Join them now")
+        waitFor("IN SYNC")
+        assertEquals(listOf(30, 100, 250), volumes(server.web))
+    }
+
+    @Test
+    fun `a code scanned in the middle of something waits, and the way back leaves nothing behind`() {
+        tap("Only on this phone")
+        tap("Continue")
+        tap("Start afresh")
+        tap("Later")
+        until { graph.standalone }
+        // Whoever is typing something keeps it; what was scanned opens when they are done.
+        tap("Drink")
+        waitFor("Amount")
+        scan()
+        until { ShadowToast.getTextOfLatestToast() == "Pairing goes on once this form is closed." }
+        waitFor("Amount")
+        tap("Cancel")
+        tap("Pair")
+        waitFor("Join them now")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Drink")
+
+        // From the form to the camera and back: the link fills the same form, so there is no empty one below it.
+        tap("More")
+        tap("Sync with a server")
+        waitFor("Join them now")
+        // Not after all: the page has nothing left to say.
+        tap("Disconnect")
+        tap("Really disconnect?")
+        waitFor("Emergency card")
+        assertTrue(graph.standalone)
+        tap("Sync with a server")
+        waitFor("Connect to server")
+        scan()
+        tap("Pair")
+        waitFor("Join them now")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Emergency card")
+        waitFor("Paired, but not started yet")
+
+        // Everything deleted and set up anew with the server: that starts at Today like every setup.
+        tap("Backups and data")
+        waitFor("Delete all data")
+        // The first is the title above the button.
+        compose.onAllNodesWithText("Delete all data").onLast().performScrollTo().performClick()
+        tap("Really delete all data")
+        waitFor("How should the app work?")
+        setUpWithSync()
+        compose.onNode(isSelectable() and hasText("Today")).assertIsSelected()
+
+        // Now it is paired: a code is of no use, and that is said over the form, too.
+        tap("Drink")
+        waitFor("Amount")
+        scan()
+        until { ShadowToast.getTextOfLatestToast().startsWith("The app is already paired") && link == null }
+        tap("Cancel")
+        waitFor("250 ml")
+    }
+
+    @Test
+    fun `a check-in the server refused is put right on its day, from wherever the question was opened`() {
+        setUpWithSync()
+        network.down = Problem.Unreachable
+        val day = LocalDate.parse(today).minusDays(1).toString()
+        runBlocking {
+            graph.session.connection!!.api.call(Endpoints.patchDailyLog, buildJsonObject { put("energyLevel", 1) }, mapOf("date" to day))
+            // As the server's answer would leave it.
+            (graph.session.connection as LocalConnection).database.write { sql ->
+                sql.exec("INSERT INTO sync_issues (tbl, rowId, kind, fields, code, at) VALUES ('daily_logs', ?, 'rejected', '[]', 'validation', ?)", Ids.dailyLogId(day), now())
+            }
+        }
+        for (from in listOf("Today", "More")) {
+            if (from == "More") {
+                tap("More")
+                tap("Sync")
+            }
+            tap(if (from == "Today") "Settle" else "Settle 1 entry")
+            compose.onAllNodes(hasText("Check-in", substring = true)).onFirst().performClick()
+            tap("Edit")
+            until { compose.onAllNodes(hasText("Thursday 19 November", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(isSelectable() and hasText("Today")).assertIsSelected()
+            // Back to the day the app opens with.
+            compose.onNodeWithContentDescription("Next day").performClick()
+        }
     }
 
     @Test

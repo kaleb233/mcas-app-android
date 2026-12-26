@@ -15,18 +15,20 @@ import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.client.update
 import io.github.kaleb233.mcas.local.Decision
 import io.github.kaleb233.mcas.local.InProcessServer
+import io.github.kaleb233.mcas.local.JoinPreview
 import io.github.kaleb233.mcas.local.LocalApi
 import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.local.ServerLoad
 import io.github.kaleb233.mcas.local.SyncEngine
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.time.ZoneId
-import kotlin.test.assertEquals
 
 /**
  * The sync on a real Android (the CI's emulator with the oldest Android the app supports), both sides on databases of
@@ -59,6 +61,36 @@ class SyncDeviceTest {
             assertEquals(emptyList(), failures)
         } finally {
             databases.forEach { it.close() }
+        }
+    }
+
+    /** A phone that kept its data to itself: both sides are shown, joined, and the state before is kept. */
+    @Test
+    fun aPhoneWithDataOfItsOwnJoins(): Unit = runBlocking {
+        val now = System.currentTimeMillis()
+        fun drink(volume: Int) = DrinkInput(date = day, timestamp = now - 86_400_000, volumeMl = volume)
+        suspend fun McasApi.drinks() = get(Endpoints.day, path = mapOf("date" to day)).drinks.map { it.volumeMl }.sorted()
+
+        InProcessServer(File(dir, "server"), BundledSQLiteDriver(), System::currentTimeMillis, zone).use { server ->
+            server.web.create(Endpoints.drinks, drink(100))
+            val store = LocalStore(File(dir, "phone"), BundledSQLiteDriver())
+            store.create().use { database ->
+                val phone = LocalApi(database, zone = { zone })
+                phone.create(Endpoints.drinks, drink(200))
+                val preview = JoinPreview.load(database, phone, server.api(), LocalDate.parse(day))
+                assertEquals(Triple(1, 1, 1), Triple(preview.phone.count, preview.server.count, preview.both))
+                store.startSync(database, anew = !preview.known)
+                val engine = SyncEngine(database, server.api(), this)
+                try {
+                    engine.now().join()
+                    assertEquals(null, engine.state.value.problem)
+                    for (side in listOf(phone, server.web)) assertEquals(listOf(100, 200), side.drinks())
+                    assertEquals(true, store.previousIsAlone())
+                } finally {
+                    engine.pause()
+                    coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.cancel() }
+                }
+            }
         }
     }
 

@@ -41,6 +41,8 @@ data class SyncState(
     val known: Boolean = false,
     /** Changes are being exchanged right now. */
     val running: Boolean = false,
+    /** While it runs: how many of the server's entries are still to come. */
+    val toLoad: Int = 0,
     /** When everything was last loaded and sent, apart from what waits for an answer (epoch ms); null if never. */
     val lastSuccess: Long? = null,
     /** Changes waiting to be sent, and when the oldest of them was made. */
@@ -135,7 +137,7 @@ class SyncEngine(
         timer?.cancel()
         retry?.cancel()
         running?.cancelAndJoin()
-        _state.update { it.copy(running = false) }
+        _state.update { it.copy(running = false, toLoad = 0) }
     }
 
     /** The data can be used again. If it is [other] data than before, what had stopped the sync no longer counts. */
@@ -214,9 +216,20 @@ class SyncEngine(
         _state.update { it.copy(running = true) }
         var complete = true
         val problem = attempt {
-            complete = withContext(io) { phone.run(changes = { api.syncChanges(it) }, push = { api.call(Endpoints.syncPush, it).value }) }
+            complete = withContext(io) {
+                phone.run(
+                    changes = { position ->
+                        // After each message, so the first sync of much data can be watched.
+                        val left = phone.pending().count
+                        _state.update { it.copy(pending = left) }
+                        api.syncChanges(position)
+                    },
+                    push = { api.call(Endpoints.syncPush, it).value },
+                    loaded = { left -> _state.update { it.copy(toLoad = left) } },
+                )
+            }
         }?.let { explain(api, it) }
-        refresh { it.copy(running = false, problem = problem) }
+        refresh { it.copy(running = false, toLoad = 0, problem = problem) }
         when {
             problem == null -> {
                 failures = 0
@@ -303,8 +316,8 @@ fun List<SyncIssue>.sameAs(others: List<SyncIssue>): Boolean = size == others.si
 
 private fun SyncContent?.sameAs(other: SyncContent?): Boolean = if (this == null || other == null) this === other else sameAs(other)
 
-/** The page of the server's changes at [position], for the tables this version of the app keeps. */
-internal suspend fun McasApi.syncChanges(position: PhoneSync.Position): SyncPageDto = get(
+/** The page of the server's changes at [position], for the tables this version of the app keeps; [limit] rows, or as many as the server sees fit. */
+internal suspend fun McasApi.syncChanges(position: PhoneSync.Position, limit: Int? = null): SyncPageDto = get(
     Endpoints.syncChanges,
-    query = mapOf("since" to position.since.toString(), "mark" to position.mark, "tables" to SyncTables.all.joinToString(",") { it.name }),
+    query = mapOf("since" to position.since.toString(), "mark" to position.mark, "tables" to SyncTables.all.joinToString(",") { it.name }, "limit" to limit?.toString()),
 )

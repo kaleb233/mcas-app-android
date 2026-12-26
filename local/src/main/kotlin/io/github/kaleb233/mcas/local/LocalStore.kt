@@ -12,6 +12,7 @@ import io.github.kaleb233.mcas.client.Problem
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The files of the phone's own database in [dir] (ADR 0021): the app keeps its data on this phone if `mcas.db`
@@ -27,13 +28,19 @@ class LocalStore(
 ) {
     val file: File get() = File(dir, DATABASE)
 
-    /** The state before the last restore or before the server's data was loaded again, if there was one. */
+    /** The state before the last restore, before the server's data was loaded again or before the sync began, if there was one. */
     val previous: File get() = File(dir, PREVIOUS)
 
     private val tmp: File get() = File(dir, "tmp")
 
+    /** A database that did not open and would have taken the place of an intact [previous]. */
+    private val damaged: File get() = File(dir, "damaged.db")
+
     /** Copies for backups while they are written elsewhere; apart from `tmp/`, which a restore cleans up. */
     private val copies: File get() = File(dir, "copies")
+
+    /** Those of [copies] that somebody still reads: the mode may change while a backup is on its way to a slow place. */
+    private val inUse: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun exists(): Boolean = file.isFile
 
@@ -82,6 +89,18 @@ class LocalStore(
     /** Starts or ends the sync of [db]; what it knows of the server stays, so it can go on there later. */
     fun setSynced(db: LocalDatabase, synced: Boolean) = failing { notes(db).setActive(synced) }
 
+    /**
+     * The data of [db] is joined with a server's from now on (ADR 0022); the state before is kept as in [restore]. The
+     * sync itself does the rest. With [anew], what the phone knows of a server no longer counts: this one has other data.
+     */
+    fun startSync(db: LocalDatabase, anew: Boolean) = failing {
+        keep(db)
+        val notes = notes(db)
+        if (anew) notes.startOver()
+        // Last: until then, the phone keeps its data to itself, and the person can start again.
+        notes.setActive(true)
+    }
+
     private fun notes(db: LocalDatabase) = PhoneSync(db.forSync, RowStore(clock)) { }
 
     /** A new database with the built-in rows, where there was none. */
@@ -126,10 +145,7 @@ class LocalStore(
         discard(loading.file)
     }
 
-    /**
-     * Starts with the database [loaded] from the server. One that is there but does not open stays on the phone as the
-     * previous state.
-     */
+    /** Starts with the database [loaded] from the server. One that is there but does not open stays on the phone ([putAside]). */
     fun adopt(loaded: LocalDatabase): LocalDatabase {
         loaded.close()
         return startWith(loaded.file)
@@ -182,23 +198,37 @@ class LocalStore(
     /** Removes a checked backup that will not be used. */
     fun discard(prepared: Prepared) = discard(prepared.file)
 
-    /**
-     * Starts with [prepared]: when setting up, or in place of a database that cannot be opened. That one stays on the
-     * phone as the previous state (with its journal), so even a damaged file is never deleted without asking.
-     */
+    /** Starts with [prepared]: when setting up, or in place of a database that cannot be opened. That one stays on the phone ([putAside]). */
     fun openFrom(prepared: Prepared): LocalDatabase = startWith(prepared.file)
 
     private fun startWith(source: File): LocalDatabase {
         failing {
             if (!source.isFile) throw IOException("${source.name} is gone")
-            if (exists()) {
-                discard(previous)
-                rename(file, previous)
-                journal(file).takeIf { it.exists() }?.let { rename(it, journal(previous)) }
-            }
+            if (exists()) putAside()
             moveIntoPlace(source)
         }
         return open()
+    }
+
+    /**
+     * Makes room for another database. The one that is there stays on the phone as the previous state (with its journal), so
+     * nothing is deleted without asking. Only if nobody can read it, but the previous state is intact, that one stays: it may
+     * be all there is of what the person entered before the sync began.
+     */
+    private fun putAside() {
+        // In doubt for the state from before: a read that fails once must not cost it. Too little space says nothing about either.
+        val keep = isUsable(previous) { true } && !isUsable(file) { it == LocalReason.StorageFull }
+        val target = if (keep) damaged else previous
+        discard(target)
+        rename(file, target)
+        journal(file).takeIf { it.exists() }?.let { rename(it, journal(target)) }
+    }
+
+    /** Whether [file] can be read, if not by this version of the app, then by a newer one; [inDoubt] decides if looking at it fails. */
+    private fun isUsable(file: File, inDoubt: (LocalReason) -> Boolean): Boolean = file.isFile && try {
+        (Backups.check(driver, file) as? BackupVerdict.Refused)?.reason.let { it == null || it == Refusal.NewerApp }
+    } catch (e: Exception) {
+        inDoubt(LocalErrors.problemOf(e).reason)
     }
 
     /**
@@ -209,12 +239,23 @@ class LocalStore(
 
     private fun replaceWith(db: LocalDatabase, source: File) = failing {
         if (!source.isFile) throw IOException("${source.name} is gone")
+        keep(db)
+        db.reopenAfter { moveIntoPlace(source) }
+    }
+
+    /** Keeps the state of [db] as the previous one, in place of the one kept before. */
+    private fun keep(db: LocalDatabase) {
         val copy = File(tmp, "pre-restore.db")
         tmp.mkdirs()
         discard(copy)
         db.copyTo(copy)
-        rename(copy, previous)
-        db.reopenAfter { moveIntoPlace(source) }
+        becomePrevious(copy)
+    }
+
+    /** [source] is the previous state from now on. A journal left from the one before would be applied to it. */
+    private fun becomePrevious(source: File) {
+        journal(previous).delete()
+        rename(source, previous)
     }
 
     /**
@@ -236,7 +277,18 @@ class LocalStore(
         discard(replaced)
         db.copyTo(replaced)
         db.reopenAfter { moveIntoPlace(previous) }
-        rename(replaced, previous)
+        becomePrevious(replaced)
+    }
+
+    /** Whether the previous state is that of a phone that kept its data to itself, not one that was in step with a server. */
+    fun previousIsAlone(): Boolean = previous.isFile && try {
+        LocalDatabase(driver, previous).use { db ->
+            db.connect()
+            !notes(db).isActive()
+        }
+    } catch (_: Exception) {
+        // Damaged, or from before the app could sync: bringing it back says what is wrong with it.
+        false
     }
 
     /**
@@ -246,13 +298,14 @@ class LocalStore(
     fun backupCopy(db: LocalDatabase): File = failing {
         copies.mkdirs()
         val copy = File.createTempFile("backup-", ".db", copies)
+        inUse += copy.name
         // VACUUM INTO refuses a file that exists; the name stays this caller's own.
         copy.delete()
         try {
             db.copyTo(copy)
             copy
         } catch (t: Throwable) {
-            discard(copy)
+            discardCopy(copy)
             throw t
         }
     }
@@ -260,6 +313,7 @@ class LocalStore(
     fun discardCopy(copy: File) {
         require(copy.parentFile == copies) { "not a backup copy" }
         discard(copy)
+        inUse -= copy.name
     }
 
     /** Removes standalone mode's files from this phone; backups elsewhere stay. Its database must be closed. */
@@ -267,6 +321,7 @@ class LocalStore(
         tmp.deleteRecursively()
         copies.deleteRecursively()
         discard(previous)
+        discard(damaged)
         // The database last: until it is gone, the app still counts as set up.
         journal(file).delete()
         if (file.exists() && !file.delete()) throw IOException("cannot delete ${file.name}")
@@ -279,15 +334,16 @@ class LocalStore(
      */
     private fun recover() {
         val replaced = File(tmp, REPLACED)
-        if (replaced.isFile && !previous.exists() && !journal(replaced).exists()) rename(replaced, previous)
+        if (replaced.isFile && !previous.exists() && !journal(replaced).exists()) becomePrevious(replaced)
         tmp.deleteRecursively()
-        // Copies of a backup the app did not finish (only open() calls this, before any backup can run).
-        copies.deleteRecursively()
+        // Copies of a backup the app did not finish; one that is being written has begun before the mode changed.
+        copies.listFiles()?.filter { it.name.removeSuffix("-journal") !in inUse }?.forEach { it.delete() }
     }
 
     /**
      * Brings [target] (new or a checked copy) to the current schema, adds the built-in rows and notes whether it is
-     * synced; closes it again.
+     * synced; closes it again. One that is not knows no server: it holds what the person wanted back, and going on from what
+     * was in step back then would undo it without a word.
      */
     private fun build(target: File, synced: Boolean) {
         val db = LocalDatabase(driver, target)
@@ -295,7 +351,10 @@ class LocalStore(
             db.connect()
             db.withConnection { sql: Sql -> Migrations.migrate(sql) }
             db.write { sql -> Seeds.ensure(sql, RowStore(clock)) }
-            notes(db).setActive(synced)
+            notes(db).run {
+                setActive(synced)
+                if (!synced) forget()
+            }
         } finally {
             db.close()
         }

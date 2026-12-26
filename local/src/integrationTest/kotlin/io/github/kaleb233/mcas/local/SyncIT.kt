@@ -106,16 +106,21 @@ class SyncIT {
         }
     }
 
-    /** Pairs a phone and loads everything the server has. */
-    private suspend fun phone(name: String): Phone {
+    private fun store() = LocalStore(folder.newFolder(), BundledSQLiteDriver())
+
+    /** Pairs a phone and loads everything the server has, unless it has data of its own to [start] with. */
+    private suspend fun phone(
+        name: String,
+        store: LocalStore = store(),
+        start: suspend (server: McasApi) -> LocalDatabase = { store.adopt(ServerLoad(store, it).load()) },
+    ): Phone {
         val paired = Pairing().run {
             check(TestServer.address, TrustMode.System, sync = true)
             pair(TestServer.address, TrustMode.System, web.pairingCode(), name, "test")
         }
         val remote = RemoteApi(paired.address, paired.token, paired.trust)
         val line = Line(remote)
-        val store = LocalStore(folder.newFolder(), BundledSQLiteDriver())
-        return Phone(paired.deviceId, remote, store, line, store.adopt(ServerLoad(store, line).load())).also { phones += it }
+        return Phone(paired.deviceId, remote, store, line, start(line)).also { phones += it }
     }
 
     /**
@@ -186,6 +191,52 @@ class SyncIT {
         assertNull(phone.sync().problem)
         assertEquals((1..450).toList() + 4_999, webDrinks(day).map { it.volumeMl })
         assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
+    }
+
+    @Test
+    fun `a phone that kept its data to itself joins, and goes on where both parted after a while alone`(): Unit = runBlocking {
+        val day = july(20)
+        val name = "Hafer ${Ids.newId().take(8)}"
+        val oats = web.call(Endpoints.foods.create, FoodInput(name = name, notes = "Web"))
+        web.call(Endpoints.drinks.create, drink(day, 5_000))
+        val store = store()
+        val database = store.create()
+        val alone = LocalApi(database, zone = { zone })
+        val mine = alone.create(Endpoints.foods, FoodInput(name = name.uppercase(), id = Ids.newId()))
+        alone.create(Endpoints.meals, MealInput(date = "$day", timestamp = drink(day, 1).timestamp, foodIds = listOf(mine.id), id = Ids.newId()))
+        for (volume in 1..450) alone.create(Endpoints.drinks, drink(day, volume))
+
+        /** As the app does it: the person sees both sides, then it starts. */
+        suspend fun join(sees: (JoinPreview) -> Unit) = phone("joins", store) { server ->
+            val preview = JoinPreview.load(database, alone, server, day)
+            sees(preview)
+            store.startSync(database, anew = !preview.known)
+            database
+        }
+
+        val phone = join { assertEquals(JoinPreview(HeldDays(1, day, day), it.server, both = 1, known = false), it) }
+        phone.line.batches = 1
+        assertEquals(Problem.ConnectionLost, phone.sync().problem)
+        assertTrue(phone.state.pending > 0, "some are still here only")
+        phone.line.loseAnswer = true
+        phone.line.batches = null
+        assertEquals(Problem.ConnectionLost, phone.sync().problem)
+        assertNull(phone.sync().problem)
+        assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)
+        for (drinks in listOf(phone.api.drinks(day), webDrinks(day))) assertEquals((1..450).toList() + 5_000, drinks.map { it.volumeMl })
+        for (meals in listOf(phone.api.get(Endpoints.day, path = mapOf("date" to "$day")), web.call(Endpoints.day, Unit, mapOf("date" to "$day"))).map { it.meals }) {
+            assertEquals(listOf(oats.id), meals.single().foodIds, "one food of the same name")
+        }
+
+        // Disconnected; both go on by themselves, and it is paired anew.
+        store.setSynced(database, false)
+        val changed = alone.drinks(day).first()
+        alone.update(Endpoints.drinks, changed.id, changed.with(4_000), System.currentTimeMillis())
+        webDrinks(day)[1].let { web.call(Endpoints.drinks.update, it.with(4_500), mapOf("id" to it.id)) }
+        val again = join { assertTrue(it.known, "the server still has what came from here") }
+        assertNull(again.sync().problem)
+        assertEquals(0 to 0, again.state.pending to again.state.issues.size)
+        for (drinks in listOf(alone.drinks(day), webDrinks(day))) assertEquals((3..450).toList() + listOf(4_000, 4_500, 5_000), drinks.map { it.volumeMl })
     }
 
     @Test
