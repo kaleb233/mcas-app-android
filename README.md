@@ -15,14 +15,15 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblichen Mahlzeiten und Antworten, die noch auf den
 Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
 Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** bringt
-die Energie mit einem Tipp am Tag, die Dauermedikation, die ohne Eintragen zählt, und die Abendfrage „Sonst alles wie immer?“ mit
-üblichen Mahlzeiten; als Nächstes kommen Versuche, danach lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan
+die Energie mit einem Tipp am Tag, die Dauermedikation, die ohne Eintragen zählt, die Abendfrage „Sonst alles wie immer?“ mit
+üblichen Mahlzeiten und Versuche; als Nächstes lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan
 und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
 [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone),
 [ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich),
-[ADR 0023](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0023-standing-medication.md) (Dauermedikation) und
-[ADR 0024](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0024-evening-answer-usual-meals.md) (Alles wie immer). Gestaltung:
+[ADR 0023](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0023-standing-medication.md) (Dauermedikation),
+[ADR 0024](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0024-evening-answer-usual-meals.md) (Alles wie immer) und
+[ADR 0025](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0025-trials.md) (Versuche). Gestaltung:
 [docs/design.md](docs/design.md), Kontaktbögen aller Ansichten in [docs/design/](docs/design).
 
 ### Energie jeden Tag
@@ -85,13 +86,34 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
 - **Grenze:** Die App nimmt an, dass genommen wurde, was eingerichtet ist. Vergessenes stimmt nur, wenn man es antippt.
 - **Server-Version:** Client-Modus und Abgleich brauchen dafür einen Server ab API-Revision 4 (Version 0.0.19).
 
+### Versuche
+
+Ein paar Tage etwas anders machen und danach sehen, ob diese Tage anders waren als sonst. In jedem Modus gleich, auch ohne
+Verbindung (außer im Client-Modus).
+
+- **Starten:** *Mehr → Versuche → Versuch starten*: ein Lebensmittel, ein neues Mittel, eine andere Dosis, ein Mittel weglassen oder
+  etwas im Alltag, dazu ab wann und wie lange. Vergangenes lässt sich nachtragen.
+- **In „Heute“** zählt er jeden Tag von selbst. Getippt wird nur „Heute nicht“ oder „Beenden …“. Beenden wirkt ab jetzt: Was heute noch
+  kommt, ist wieder wie sonst.
+- **Das Ergebnis** vergleicht Energie, Durst, Nacht und Beschwerden mit den zwei Wochen davor und danach, gemessen daran, wie stark die
+  eigenen Tage sonst schwanken. Dafür braucht es rund neun Wochen lang die Energie und die Abendfrage; vorher stehen dort nur Zahlen.
+- **Das Urteil setzt nur der Mensch.** In den Katalog kommt es erst mit „Als Status übernehmen“.
+- **Wiederholen:** „Noch einmal versuchen“ rechnet alle Versuche mit derselben Sache zusammen. Zwei kurze zeigen mehr als ein langer.
+- **Mit einem Medikament** steht der Versuch neben der Dauermedikation. Die bleibt, wie sie ist, und gilt danach wieder.
+- **Nach einer schweren Reaktion** (ab Grad 3 oder mit Atemwegen oder Kreislauf) steht dort „Abbrechen und mit Ärztin/Arzt besprechen“.
+  Ein neuer Versuch damit verlangt eine Bestätigung, ein geplanter beginnt nicht und sagt, warum. Die App schlägt nie vor, was zu versuchen ist, und
+  nie eine Dosis.
+- **Grenzen:** Ein einzelner Versuch übersieht mehr, als er findet; „kein klarer Unterschied“ heißt noch nicht, dass man etwas verträgt.
+  Gesagt wird, dass diese Tage anders waren, nie warum.
+- **Server-Version:** Client-Modus und Abgleich brauchen dafür einen Server ab API-Revision 6.
+
 ### Abgleich
 
 - **Einrichtung:** „Auf dem Handy, mit dem Server abgleichen“ wählen und koppeln, oder im Client-Modus *Mehr → Daten
   auch auf dem Handy speichern*. Die App lädt zuerst alles in eine neue Datei; bis das fertig ist, ändert sich nichts.
   Bricht das Laden ab, geht es mit „Erneut versuchen“ weiter – oder vorerst nur online.
-- **Was aufs Handy kommt:** alles, was die App zeigt – Tagebuch, Reaktionen, Kataloge, Vitalwerte, Profil und
-  Dauermedikation. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
+- **Was aufs Handy kommt:** alles, was die App zeigt – Tagebuch, Reaktionen, Kataloge, Vitalwerte, Profil, Dauermedikation und
+  Versuche. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
 - **Wann abgeglichen wird:** nur solange die App offen ist – beim Öffnen, eine Sekunde nach dem Speichern, bei
   Änderungen im Web, sobald das Netz zurück ist und beim Verlassen der App; von Hand mit *Mehr → Abgleich → Jetzt
   abgleichen*. Offline Erfasstes liegt bis dahin nur auf dem Handy; „Heute“ erinnert nach drei Tagen.
@@ -109,7 +131,7 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
   weil gleich darauf wieder der Stand des Servers käme – zurück geht es mit einem Server-Backup in der Web-App.
 - **Schutz:** Die Gesundheitsdaten liegen dann auch auf dem Handy, geschützt wie alles dort mit der Displaysperre.
   „Trennen“ in der Web-App beendet den Abgleich, löscht aber nichts auf dem Handy.
-- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 5. Ist der Server älter, steht
+- **Server-Version:** Der Abgleich braucht einen MCAS-Server ab API-Revision 6. Ist der Server älter, steht
   in „Heute“ „Server zu alt“; Erfasstes bleibt so lange auf dem Handy und geht danach hinaus.
 
 ### Standalone

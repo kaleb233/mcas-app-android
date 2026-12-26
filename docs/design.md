@@ -269,6 +269,44 @@ Client-Modus, denn sie kommen aus der Auswertung des Servers.
 zweite Frage steht; in „Heute“ geht es weiter. Übliche Mahlzeiten haben keinen eigenen Ordner im Code, sie sind ein sechster Katalog mit
 eigener Seite.
 
+**Mit 3f-7** kamen **Versuche** dazu (Entwurf mit dem Plan freigegeben, Freigabe der Ansichten mit dem PR): ein paar Tage etwas anders
+machen und danach sehen, ob diese Tage anders waren als sonst.
+
+- **Mehr → Versuche** (`trials`): was läuft, was geplant ist, was auf Vergleichstage wartet, was geht und was nicht. Jede Zeile hat das Icon
+  ihrer Art, darunter in Worten, wo es steht, rechts ein Kennzeichen; bei sehr großer Schrift steht es darunter.
+- **Starten** (`sheet_trial_…`): erst die Art, dann ein Formular für alle: was, ab wann, wie lange (3, 5, 7 Tage oder bis …), bei
+  Lebensmitteln wie viel und wann, bei Mitteln Dosis und Uhrzeiten. Neues legt die Auswahl an. Beginnen soll er am ersten Tag, der ganz dazu
+  gehört: Was um 8 Uhr gegessen wird, beginnt nachmittags eingerichtet morgen, bis man selbst ein Datum wählt. Der Knopf nennt den Tag
+  („Ab Sa., 21. Nov. starten“). Darunter steht, was vorher zu wissen ist: ein anderer Versuch in diesen Tagen (mit „Danach starten, ab …“),
+  einer direkt davor oder danach, ein Austest im Web. Die Auswahl findet auch, was archiviert ist oder schon regelmäßig genommen wird, und
+  sagt es dazu; neu angelegt hätte es keine Vorgeschichte. Ein hier angelegtes Mittel hat zuerst die Einheit mg, „Andere Einheit als mg“
+  öffnet es im Katalog. Blieb das Blatt über Nacht offen, beginnt nichts an einem anderen Tag, als der Knopf sagte: Es zeigt den neuen Tag und
+  fragt noch einmal (`sheet_trial_late`).
+- **Bearbeiten** (`sheet_trial_edit…`): alles, was man über ihn gesagt hat, für alle seine Tage. Einer, der noch bevorsteht, verschiebt sich als
+  Ganzes. Ist der gewählte erste Tag inzwischen vorbei, sagt das Blatt es, bevor etwas gespeichert wird (`sheet_trial_edit_late`).
+- **Ergebnis** (`trial`): oben der Versuch, um den es gerade geht, mit allen Tagen auf einen Blick. Eine Zelle je Tag und Anzeichen: die Energie
+  in ihren Farben, sonst fällt nur auf, was anders war, gefüllt für mehr oder schlechter, umrandet für weniger oder besser, gestrichelt für
+  nicht eingetragen. Was nicht verglichen wird, tritt zurück. Darunter dieselben Tage als Zahlen, ein Satz dazu, das eigene Urteil und die
+  anderen Versuche mit derselben Sache. Bei großer Schrift stehen die Zahlen untereinander. Fehlen Abendantworten, heißt es „Weniger Energie
+  als sonst“ statt „Insgesamt schlechter“, und liegt ein anderer Versuch zu nah, „Kein Vergleich möglich“ statt eines Datums.
+- **Beenden** (`sheet_trial_end…`): ein Tipp, in den Worten dessen, was er bedeutet („Ab jetzt nicht mehr nehmen“, „Ab jetzt wieder wie sonst“,
+  „Heute war der letzte Tag“), oder „Gestern war der letzte Tag“. Danach steht an diesem Tag „Versuch · beendet um 12:05“, ohne Knöpfe.
+- **Heute:** Karte mit grünem Rand, „Versuch · Tag 3 von 5“, mit „Heute nicht“ und „Beenden …“. Sie steht unter den Fragen des Tages: Erst sagt
+  man, wie der Tag war, dann kommt der Versuch in den Blick, und nichts verschiebt sich unter dem Finger. Ist ein Ergebnis da und das Urteil
+  fehlt noch, sagt das vier Wochen lang eine Karte. Spricht etwas gegen den Versuch, steht es an jedem seiner Tage dort; ließ es sich nicht
+  laden, auch das (`today_trial_unknown`).
+- **Nach einer schweren Reaktion** steht oben rot „Abbrechen und mit Ärztin/Arzt besprechen“, und nichts lädt mehr zum Wiederholen ein. War sie
+  schon vor dem Versuch, heißt es „Erst mit Ärztin/Arzt besprechen“. Ein neuer Versuch damit verlangt eine Bestätigung, ebenso eine
+  Berichtigung, mit der er weiterginge. Ein geplanter beginnt dann nicht: „Versuch · nicht begonnen“ mit dem Grund und „Absagen“, in der
+  Liste auch neben einem anderen Versuch mit derselben Sache.
+- **Dauermedikation, Notfallausweis:** Während eines Versuchs steht unter dem Plan, was wirklich genommen wird („Im Versuch bis So., 22. Nov.:
+  300 mg“). Etwas Neues, das nur versucht wird, hat dort eine eigene Karte.
+- **Vorgeschichte einer Reaktion:** Was gerade versucht wurde, steht in einer Zeile darüber; ein Lebensmittel mit Uhrzeit steht zwischen den
+  Mahlzeiten und lässt sich als Verdacht antippen.
+
+**Abweichungen vom Plan (3f-7):** Die Karte in „Heute“ steht unter den Fragen, nicht ganz oben. Starten ist ein Blatt wie jeder andere Eintrag,
+keine eigene Seite.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -289,9 +327,10 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`), die selteneren Zustände des Abgleichs
   (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`), der Energie-Karte
-  (`today_energy_…_full`), der Abendfrage (`today_evening_…_full`), der üblichen Mahlzeiten (`usual_meals_…_full`) und der
-  Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`); „Heute“, „Was war anders?“, die
-  Dauermedikation und ihr Formular als ganze Seite auch mit 200 % Schrift,
+  (`today_energy_…_full`), der Abendfrage (`today_evening_…_full`), der üblichen Mahlzeiten (`usual_meals_…_full`), der
+  Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`) und der Versuche (`trial…_full`,
+  `sheet_trial_…_full`, `today_trial_…_full`, `standing_trial…_full`, `card_trial_full`); „Heute“, „Was war anders?“, die
+  Dauermedikation, die Versuche und ihre Formulare als ganze Seite auch mit 200 % Schrift,
 - die Benachrichtigung der Erinnerung in der Vorlage, die Android selbst um sie legt (`reminder`, `reminder_evening`),
 - den Katalog nur auf Deutsch, klein, in voller Länge (seine Beispieltexte sind fest deutsch).
 
