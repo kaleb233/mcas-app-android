@@ -2,29 +2,31 @@ package io.github.kaleb233.mcas.ui.setup
 
 import androidx.lifecycle.SavedStateHandle
 import com.mcas.core.PairingLink
+import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.PairInput
 import com.mcas.core.api.PairResultDto
 import com.mcas.core.api.UserDto
 import io.github.kaleb233.mcas.FakeApi
-import io.github.kaleb233.mcas.appScope
 import io.github.kaleb233.mcas.MainDispatcherRule
 import io.github.kaleb233.mcas.MemoryPairingStore
+import io.github.kaleb233.mcas.appScope
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.TrustMode
 import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.syncGraph
 import io.github.kaleb233.mcas.testGraph
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
-import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairViewModelTest {
@@ -128,5 +130,31 @@ class PairViewModelTest {
         assertEquals(Problem.Server(400, "invalid_code"), vm.state.value.problem)
         assertNull(vm.state.value.confirm)
         assertNull(store.stored)
+    }
+
+    @Test
+    fun `a phone with data of its own is only paired, and only with a server that syncs`() = runTest {
+        val folder = java.nio.file.Files.createTempDirectory("mcas-pair").toFile()
+        api.on(Endpoints.pair) { PairResultDto("device-9", "not-a-token", UserDto("user-1", "tester"), FakeApi.INFO) }
+        val graph = syncGraph(folder, api, appScope(), store)
+        graph.session.load()
+        assertNull(graph.session.startStandalone())
+        val vm = PairViewModel(graph, SavedStateHandle(), "Pixel 9")
+        assertEquals(true to false, vm.state.value.joins to vm.state.value.sync)
+        vm.edit { it.copy(address = "mcas.example.org", code = "abcd-efgh") }
+        vm.check()
+        advanceUntilIdle()
+        assertIs<Problem.Incompatible>(vm.state.value.problem, "it could never join them")
+
+        api.on(Endpoints.info) { FakeApi.INFO.copy(apiRevision = API_REVISION) }
+        vm.check()
+        advanceUntilIdle()
+        vm.pair()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done && graph.standalone)
+        assertTrue(store.stored!!.waiting)
+        assertEquals(emptyList(), api.callsTo(Endpoints.syncChanges))
+        graph.session.connection!!.close()
+        folder.deleteRecursively()
     }
 }

@@ -32,8 +32,18 @@ data class StoredPairing(
     val pairedAt: Long,
     /** The person wants the data on this phone, too (ADR 0022): as long as it is not there, it has to be loaded. */
     val sync: Boolean = false,
+    /**
+     * Paired by a phone that keeps its data to itself: nothing is joined, loaded or sent before the person starts it
+     * ([Session.join]).
+     */
+    val waiting: Boolean = false,
+    /** When the person joined the phone's own data with the server's (epoch ms). */
+    val joinedAt: Long? = null,
 ) {
     val address: ServerAddress get() = ServerAddress.parse(baseUrl) ?: error("stored address unreadable")
+
+    /** Since when changes could go to this server: what is older than that did not wait for it. */
+    val since: Long get() = joinedAt ?: pairedAt
 
     companion object {
         fun of(paired: Paired, deviceName: String, pairedAt: Long, sync: Boolean = false) = StoredPairing(

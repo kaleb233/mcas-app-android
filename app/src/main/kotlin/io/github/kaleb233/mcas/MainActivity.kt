@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Health data: no screenshot of the app in the task switcher (Android 13 and later).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
-        if (savedInstanceState == null) take(intent)
+        if (savedInstanceState == null) take(intent) else link.value = savedInstanceState.getString(LINK)?.let(PairingLink::parse)
         val graph = (application as McasApplication).graph
 
         // The first frame waits until settings and data are read, so the setup never flashes up for an app in use.
@@ -86,6 +86,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** A link may wait for an open form for a while; turning the phone is no reason to forget it. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        link.value?.let { outState.putString(LINK, it.toUri()) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -143,5 +149,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         getSystemService(LocaleManager::class.java).applicationLocales =
             choice.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
+    }
+
+    private companion object {
+        const val LINK = "link"
     }
 }

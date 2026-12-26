@@ -27,7 +27,7 @@
     <string name="setup_mode_standalone_text">Alles bleibt auf diesem Handy, ganz ohne Server. Backups speichert die App als Datei.</string>
     <string name="setup_mode_sync">Auf dem Handy, mit dem Server abgleichen</string>
     <string name="setup_mode_sync_text">Funktioniert offline und gleicht ab, sobald der Server erreichbar ist.</string>
-    <string name="setup_mode_switch_hint">Wechseln geht später unter „Mehr“. Daten von „Nur auf diesem Handy“ zum Server mitnehmen kommt in einer späteren Version.</string>
+    <string name="setup_mode_switch_hint">Wechseln geht später unter „Mehr“. Deine Einträge nimmst du dabei mit.</string>
     <string name="pair_title">Mit Server verbinden</string>
     <string name="pair_manual">Oder von Hand eingeben</string>
     <string name="pair_protocol">Verbindung</string>
@@ -271,7 +271,7 @@
     <string name="notice_saved">Gespeichert</string>
     <string name="pair_address_invalid">Keine gültige Adresse.</string>
     <string name="pair_already_paired">Die App ist schon gekoppelt. Zum Neu-Koppeln erst unter „Mehr“ trennen.</string>
-    <string name="pair_standalone">Dieses Handy behält die Daten für sich. Sie mit einem Server abzugleichen kommt in einer späteren Version.</string>
+    <string name="pair_link_waits">Weiter mit dem Koppeln geht es, sobald dieses Formular zu ist.</string>
     <string name="pair_change">Ändern</string>
     <string name="pair_check">Verbinden</string>
     <string name="pair_checking">Verbinde …</string>
@@ -482,7 +482,7 @@
     <string name="backup_newest_day">Neuester Tag: %1$s</string>
     <string name="backup_last_change">Zuletzt geändert: %1$s</string>
     <string name="backup_replaces">Das Backup ersetzt den aktuellen Stand. Der jetzige bleibt als vorheriger Stand auf dem Handy und lässt sich zurückholen.</string>
-    <string name="backup_replaces_damaged">Die Datei, die sich nicht öffnen lässt, bleibt als vorheriger Stand auf dem Handy.</string>
+    <string name="backup_replaces_damaged">Die Datei, die sich nicht öffnen lässt, bleibt auf dem Handy aufbewahrt.</string>
     <string name="action_restore">Einspielen</string>
     <string name="action_choose_other_file">Andere Datei wählen</string>
     <string name="backup_restoring">Wird eingespielt …</string>
@@ -522,10 +522,10 @@
     <string name="restore_text">Spielt ein Backup nach einer Prüfung ein. Es ersetzt die Daten auf diesem Handy.</string>
     <string name="action_choose_backup">Backup wählen</string>
     <string name="action_undo_restore">Vorherigen Stand zurückholen</string>
-    <string name="undo_restore_text">Holt den Stand vor dem letzten Einspielen zurück; der jetzige bleibt dafür aufbewahrt.</string>
+    <string name="undo_restore_text">Holt den Stand zurück, den das Handy vor dem letzten Einspielen oder Vereinen hatte; der jetzige bleibt dafür aufbewahrt.</string>
     <string name="restore_undone">Vorheriger Stand zurückgeholt</string>
     <string name="leave_title">Alle Daten löschen</string>
-    <string name="leave_text">Löscht alle Daten auf diesem Handy und führt zurück zur Einrichtung, z. B. um mit deinem Server zu arbeiten. Speichere vorher ein Backup – Backups in deinem Ordner bleiben.</string>
+    <string name="leave_text">Löscht alle Daten auf diesem Handy und führt zurück zur Einrichtung. Um mit deinem Server zu arbeiten, brauchst du das nicht: Dafür gibt es „Mit Server abgleichen“ unter „Mehr“. Speichere vorher ein Backup – Backups in deinem Ordner bleiben.</string>
     <string name="action_delete_all">Alle Daten löschen</string>
     <string name="action_delete_all_confirm">Wirklich alle Daten löschen</string>
     <string name="leave_failed">Löschen fehlgeschlagen</string>
@@ -542,7 +542,7 @@
     <string name="action_open_backups">Zu den Backups</string>
     <string name="unavailable_keep">Nichts wird gelöscht, solange du es nicht entscheidest.</string>
     <string name="unavailable_damaged_text">Die Datenbank auf diesem Handy lässt sich nicht öffnen.</string>
-    <string name="unavailable_restore_text">Beginnt mit einem Backup. Die jetzige Datei bleibt als vorheriger Stand auf dem Handy.</string>
+    <string name="unavailable_restore_text">Beginnt mit einem Backup. Die jetzige Datei bleibt auf dem Handy aufbewahrt.</string>
     <string name="unavailable_save_title">Datei sichern</string>
     <string name="unavailable_save_text">Speichert die Datei, wie sie ist – zum Aufbewahren oder um Hilfe zu holen. Sie enthält deine Gesundheitsdaten unverschlüsselt.</string>
     <string name="action_save_file">Datei speichern</string>
@@ -688,7 +688,7 @@
     <string name="sync_online_only_text">Löscht die Daten auf diesem Handy. Auf dem Server bleibt alles.</string>
     <string name="sync_online_only_confirm">Wirklich vom Handy löschen</string>
     <string name="sync_leave_server">Ohne Server weiter</string>
-    <string name="sync_leave_server_text">Trennt das Handy vom Server. Die Daten bleiben hier, neue Änderungen auch. Wieder verbinden kommt in einer späteren Version.</string>
+    <string name="sync_leave_server_text">Trennt das Handy vom Server. Die Daten bleiben hier, neue Änderungen auch. Wieder verbinden kannst du es unter „Mehr“.</string>
     <string name="settle_title">Abgleich klären</string>
     <string name="settle_text">Bis du entscheidest, behält jede Seite ihren Stand. Alles andere gleicht die App weiter ab.</string>
     <string name="settle_outdated">Inzwischen hat sich etwas geändert. Bitte sieh es dir noch einmal an.</string>
@@ -762,7 +762,7 @@
     <string name="restore_sync_text">Beim Abgleich käme nach dem Einspielen wieder der Stand des Servers. Zurück zu einem älteren Stand geht es mit einem Server-Backup in der Web-App.</string>
     <string name="undo_load_text">Holt den Stand zurück, den das Handy vor dem letzten Neuladen hatte; der jetzige bleibt dafür aufbewahrt. Danach fragt die App, wie es mit dem Server weitergeht.</string>
     <string name="unavailable_load_title">Vom Server neu laden</string>
-    <string name="unavailable_load_text">Lädt alles neu. Die jetzige Datei bleibt als vorheriger Stand auf dem Handy; was noch nicht abgeglichen war, fehlt dann.</string>
+    <string name="unavailable_load_text">Lädt alles neu. Die jetzige Datei bleibt auf dem Handy aufbewahrt; was noch nicht abgeglichen war, fehlt dann.</string>
     <string name="notice_conflicts_sync">auf dem Server anders: %1$s – klären unter Mehr → Abgleich</string>
     <plurals name="sync_take_server_missing">
         <item quantity="one">%1$d Änderung ist noch nicht auf dem Server und fehlt dann.</item>
@@ -1250,4 +1250,43 @@
     <string name="field_ended_at">beendet um %1$s</string>
     <string name="more_trials_hint">Was geht, was nicht?</string>
     <!-- /Trials -->
+    <!-- Joining the data of this phone with a server's (phase 3e-3) -->
+    <string name="pair_join_title">Mit deinen Daten passiert noch nichts</string>
+    <string name="pair_join_text">Nach dem Koppeln zeigt die App, was auf dem Handy und was auf dem Server ist. Vereint wird erst, wenn du es dort startest.</string>
+    <string name="join_title">Mit Server abgleichen</string>
+    <string name="join_row_text">Handy und Web-App arbeiten dann mit denselben Daten.</string>
+    <string name="join_row_waiting">Gekoppelt, aber noch nicht gestartet</string>
+    <string name="join_sides">Das kommt zusammen</string>
+    <plurals name="join_days">
+        <item quantity="one">%1$s Tag mit Einträgen</item>
+        <item quantity="other">%1$s Tage mit Einträgen</item>
+    </plurals>
+    <string name="join_range">%1$s bis %2$s</string>
+    <string name="join_nothing">Noch keine Einträge</string>
+    <string name="join_asking">Sieht nach …</string>
+    <plurals name="join_both">
+        <item quantity="one">An %1$s Tag haben beide Einträge</item>
+        <item quantity="other">An %1$s Tagen haben beide Einträge</item>
+    </plurals>
+    <string name="join_both_text">Alle bleiben. Was du hier und in der Web-App eingetragen hast, steht danach zweimal da. Lösche dann eines davon.</string>
+    <string name="join_known_title">Dieser Server kennt die Daten von hier schon</string>
+    <string name="join_known_text">Der Abgleich macht dort weiter, wo er aufgehört hat.</string>
+    <string name="join_same_text">Gleiche Einträge gibt es danach nur einmal. Wo sich beide inzwischen unterscheiden, fragt die App dich.</string>
+    <string name="join_how">So läuft es</string>
+    <string name="join_how_all">Danach haben Handy und Server dieselben Einträge.</string>
+    <string name="join_how_names">Gleich benannte Lebensmittel, Medikamente und Tags werden eins.</string>
+    <string name="join_how_ask">Wo sich beide widersprechen, fragt die App dich.</string>
+    <string name="join_how_kept">Der jetzige Stand bleibt auf dem Handy aufbewahrt. Der Server macht vorher selbst ein Backup.</string>
+    <string name="join_start">Jetzt vereinen</string>
+    <string name="join_starting">Beginnt …</string>
+    <string name="join_failed">Nicht gestartet</string>
+    <string name="join_failed_full">Auf dem Handy ist zu wenig Speicher frei, um den jetzigen Stand aufzubewahren. Es hat sich nichts geändert.</string>
+    <string name="join_drop_title">Doch nicht abgleichen</string>
+    <string name="join_drop_text">Trennt das Handy wieder vom Server. Seine Daten bleiben nur hier, wie bisher.</string>
+    <plurals name="sync_to_load">
+        <item quantity="one">Noch %1$s Eintrag vom Server</item>
+        <item quantity="other">Noch %1$s Einträge vom Server</item>
+    </plurals>
+    <string name="sync_first_text">Das erste Mal dauert länger. Du kannst die App dabei weiter benutzen; bricht es ab, geht es beim nächsten Öffnen weiter.</string>
+    <string name="undo_join_text">Der Stand vor dem Vereinen ist auf dem Handy aufbewahrt. Zurückholen kannst du ihn, sobald der Abgleich beendet ist (Abgleich → Ohne Server weiter).</string>
 </resources>

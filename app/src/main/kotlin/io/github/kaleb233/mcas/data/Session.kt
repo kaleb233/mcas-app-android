@@ -1,8 +1,10 @@
 package io.github.kaleb233.mcas.data
 
+import com.mcas.core.api.Endpoints
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
+import io.github.kaleb233.mcas.local.JoinPreview
 import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.LocalDatabase
 import io.github.kaleb233.mcas.local.LocalErrors
@@ -11,6 +13,12 @@ import io.github.kaleb233.mcas.local.LocalStoreException
 import io.github.kaleb233.mcas.local.Refusal
 import io.github.kaleb233.mcas.local.ServerLoad
 import io.github.kaleb233.mcas.local.SyncEngine
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
-import java.time.ZoneId
 
 sealed interface SessionState {
     data object Loading : SessionState
@@ -36,7 +40,14 @@ sealed interface SessionState {
     /** Neither standalone nor paired: the setup shows. */
     data object NotSetUp : SessionState
 
-    data class Ready(val connection: Connection) : SessionState
+    data class Ready(
+        val connection: Connection,
+        /**
+         * The data is on this phone only, but the phone is paired with a server: the person has not started to join the
+         * two yet ([Session.join]). Null in the other modes.
+         */
+        val joins: StoredPairing? = null,
+    ) : SessionState
 
     /** The server's data is being loaded onto this phone; everything stays as it was until that is complete. */
     data class Fetching(val fetch: Fetch) : SessionState
@@ -89,10 +100,11 @@ sealed interface BackupCheck {
 
 /**
  * The mode the app runs in and its [Connection] (ADR 0016). The phone's database exists ([LocalStore]): the data is
- * on this phone, in step with a server if the database says so (ADR 0022). There is none, but a pairing: client mode –
- * or the data has to be loaded first, if the person wants it here. A pairing is only removed when the person decides
- * so; a revoked token shows [invalid] or stops the sync instead (ADR 0017: never silently). Changes of the mode and of
- * the phone's files run one at a time, their file work off the main thread.
+ * on this phone, in step with a server if the database says so (ADR 0022) – if it does not, a pairing waits for the
+ * person to [join] both. There is none, but a pairing: client mode – or the data has to be loaded first, if the person
+ * wants it here. A pairing is only removed when the person decides so; a revoked token shows [invalid] or stops the sync
+ * instead (ADR 0017: never silently). Changes of the mode and of the phone's files run one at a time, their file work off
+ * the main thread.
  */
 class Session(
     private val store: PairingStore,
@@ -121,6 +133,8 @@ class Session(
         _state.value = when {
             withContext(io) { local.exists() } -> reopenLocal(pairing)
             pairing == null -> SessionState.NotSetUp
+            // The data that was to be joined is gone; the server's is not loaded unasked.
+            pairing.waiting -> SessionState.NotSetUp.also { store.clear() }
             // The app was stopped before the data was here: loaded anew.
             pairing.sync -> startFetch(pairing, SessionState.Ready(openRemote(pairing.copy(sync = false))))
             else -> SessionState.Ready(openRemote(pairing))
@@ -132,10 +146,21 @@ class Session(
 
     /**
      * The phone was paired: client mode, or the data is loaded first ([StoredPairing.sync]). A synced phone that was
-     * paired again goes on with the data it has.
+     * paired again goes on with the data it has. One that keeps its data to itself goes on doing so until the person
+     * starts to [join] both.
      */
     suspend fun paired(pairing: StoredPairing) = changing.withLock {
-        val synced = (connection as? LocalConnection)?.sync != null
+        val current = state.value
+        val own = (current as? SessionState.Ready)?.connection as? LocalConnection
+        if (own != null && own.sync == null) {
+            val waiting = pairing.copy(sync = false, waiting = true)
+            store.save(waiting)
+            _state.value = SessionState.Ready(own, waiting)
+            // Paired anew before the first one was used.
+            current.joins?.let(::unpairLater)
+            return@withLock
+        }
+        val synced = own != null
         val stored = if (synced) pairing.copy(sync = true) else pairing
         store.save(stored)
         closeCurrent()
@@ -159,6 +184,71 @@ class Session(
     }
 
     // ---- With sync (ADR 0022) --------------------------------------------------------------
+
+    /** What is on this phone and on the server that waits to be joined with it, to show before the person starts; null when none waits. */
+    suspend fun preview(): JoinPreview? {
+        val current = state.value as? SessionState.Ready ?: return null
+        val waiting = current.joins ?: return null
+        val own = current.connection as LocalConnection
+        val today = Instant.ofEpochMilli(clock()).atZone(phoneZone()).toLocalDate()
+        return ask(waiting) { server -> JoinPreview.load(own.database, own.api, server, today, clock, io) }
+    }
+
+    private suspend fun <T> ask(pairing: StoredPairing, block: suspend (McasApi) -> T): T {
+        val remote = connect(pairing)
+        try {
+            return block(remote)
+        } finally {
+            (remote as? AutoCloseable)?.close()
+        }
+    }
+
+    /**
+     * Joins this phone's data with that of the server [with], because the person saw what comes together and started it: from
+     * now on both are kept in step. The state before stays as the previous one. The sync does the rest, and goes on by itself
+     * if it is broken off. Unless both were in step before and the server still has that data ([known]), everything is
+     * compared from the beginning. If another server waits by now, nothing happens.
+     */
+    suspend fun join(with: StoredPairing, known: Boolean): Problem.Local? = changing.withLock {
+        val current = state.value as? SessionState.Ready ?: return@withLock null
+        val waiting = current.joins?.takeIf { it == with } ?: return@withLock null
+        failure {
+            withContext(io) { local.startSync((current.connection as LocalConnection).database, anew = !known) }
+            closeCurrent()
+            // The database says that it is synced now, so the pairing follows, also after a restart in between.
+            _state.value = reopenLocal(waiting)
+        }
+    }
+
+    /**
+     * The person does not want to join after all: this phone is disconnected at the server and keeps its data to
+     * itself as before. Should the server not answer, everything stays, unless [force].
+     */
+    suspend fun dropPairing(force: Boolean = false): Problem? {
+        val waiting = (state.value as? SessionState.Ready)?.joins ?: return null
+        unpair(waiting)?.let { if (!force) return it }
+        changing.withLock {
+            val current = state.value as? SessionState.Ready
+            if (current?.joins == waiting) {
+                store.clear()
+                _state.value = current.copy(joins = null)
+            }
+        }
+        return null
+    }
+
+    /** Disconnects this phone at a server it is paired with but not connected to; null when it is disconnected there. */
+    private suspend fun unpair(pairing: StoredPairing): Problem? = try {
+        ask(pairing) { it.call(Endpoints.unpair, Unit) }
+        null
+    } catch (e: McasException) {
+        e.problem.takeUnless { it is Problem.Server && it.pairingInvalid }
+    }
+
+    /** The same for a pairing nobody needs any more: if the server does not answer, the web app still lists the phone. */
+    private fun unpairLater(pairing: StoredPairing) {
+        appScope.launch { unpair(pairing) }
+    }
 
     /** From client mode: the person wants the data on this phone, too. It is loaded first ([fetch]). */
     suspend fun keepOnPhone() = changing.withLock {
@@ -331,8 +421,11 @@ class Session(
     suspend fun startFrom(backup: LocalStore.Prepared): Problem.Local? = changing.withLock {
         val current = state.value
         if (current != SessionState.NotSetUp && current !is SessionState.Unavailable) return@withLock null
-        failure { _state.value = openLocal(pairing = null) { local.openFrom(backup) } }
+        failure { _state.value = openLocal(waiting()) { local.openFrom(backup) } }
     }
+
+    /** The pairing of a phone whose data waits to be joined, also while that data does not open. */
+    private suspend fun waiting(): StoredPairing? = store.load()?.takeIf { it.waiting }
 
     // ---- The phone's own data --------------------------------------------------------------
 
@@ -348,6 +441,9 @@ class Session(
 
     /** Whether the state before the last restore (or before the server's data was loaded again) is kept on this phone. */
     suspend fun hasPrevious(): Boolean = withContext(io) { local.previous.isFile }
+
+    /** Whether that state is from before this phone's data was joined with a server's. */
+    suspend fun previousIsAlone(): Boolean = withContext(io) { local.previousIsAlone() }
 
     /** Brings back the previous state (and keeps the replaced one the same way). */
     suspend fun undoRestore(): Problem.Local? = changing.withLock {
@@ -389,11 +485,18 @@ class Session(
      */
     suspend fun deleteLocal(): Problem.Local? = changing.withLock {
         if (connection is RemoteConnection) return@withLock null
+        val waiting = waiting()
         closeCurrent()
         val problem = failure { withContext(io) { local.delete() } }
         _state.value = when {
-            problem != null && withContext(io) { local.exists() } -> reopenLocal(pairing = null)
-            else -> SessionState.NotSetUp
+            problem != null && withContext(io) { local.exists() } -> reopenLocal(waiting)
+            else -> {
+                waiting?.let {
+                    store.clear()
+                    unpairLater(it)
+                }
+                SessionState.NotSetUp
+            }
         }
         problem
     }
@@ -429,15 +532,32 @@ class Session(
         val (database, synced) = withContext(io) { open().let { it to local.isSynced(it) } }
         val scope = childScope()
         val sync = if (synced) {
-            val link = pairing?.let { ServerLink(it, connect(it), scope, clock, phoneZone) }
+            val link = pairing?.let { joined(it) }?.let { ServerLink(it, connect(it), scope, clock, phoneZone) }
             Sync(link, SyncEngine(database, link?.api, scope, clock, io, phoneZone))
         } else {
             null
         }
-        SessionState.Ready(LocalConnection(database, scope, clock, phoneZone, io, sync).also { it.refreshCatalog() })
+        SessionState.Ready(
+            LocalConnection(database, scope, clock, phoneZone, io, sync).also { it.refreshCatalog() },
+            joins = pairing?.takeIf { !synced && it.waiting },
+        )
     } catch (e: LocalStoreException) {
         if (!withContext(io) { local.exists() }) throw e
         SessionState.Unavailable(e.problem, pairing?.takeIf { it.sync })
+    }
+
+    /** The database is synced, so its pairing no longer [waits][StoredPairing.waiting]. */
+    private suspend fun joined(pairing: StoredPairing): StoredPairing {
+        if (!pairing.waiting) return pairing
+        val joined = pairing.copy(sync = true, waiting = false, joinedAt = clock())
+        try {
+            store.save(joined)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The Keystore refuses: what is stored still leads here on the next start.
+        }
+        return joined
     }
 
     private fun openRemote(pairing: StoredPairing): RemoteConnection {

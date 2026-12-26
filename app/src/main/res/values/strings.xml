@@ -27,7 +27,7 @@
     <string name="setup_mode_standalone_text">Everything stays on this phone, no server needed. The app saves backups as files.</string>
     <string name="setup_mode_sync">On this phone, synced with my server</string>
     <string name="setup_mode_sync_text">Works offline and syncs whenever the server can be reached.</string>
-    <string name="setup_mode_switch_hint">You can switch later under “More”. Taking data from “Only on this phone” along to the server comes in a later version.</string>
+    <string name="setup_mode_switch_hint">You can switch later under “More” and take your entries along.</string>
     <string name="pair_title">Connect to server</string>
     <string name="pair_manual">Or enter by hand</string>
     <string name="pair_protocol">Connection</string>
@@ -271,7 +271,7 @@
     <string name="notice_saved">Saved</string>
     <string name="pair_address_invalid">Not a valid address.</string>
     <string name="pair_already_paired">The app is already paired. To pair again, disconnect under “More” first.</string>
-    <string name="pair_standalone">This phone keeps the data to itself. Syncing it with a server comes in a later version.</string>
+    <string name="pair_link_waits">Pairing goes on once this form is closed.</string>
     <string name="pair_change">Change</string>
     <string name="pair_check">Connect</string>
     <string name="pair_checking">Connecting …</string>
@@ -482,7 +482,7 @@
     <string name="backup_newest_day">Newest day: %1$s</string>
     <string name="backup_last_change">Last changed: %1$s</string>
     <string name="backup_replaces">The backup replaces the current state. The current one stays on the phone as the previous state and can be brought back.</string>
-    <string name="backup_replaces_damaged">The file that cannot be opened stays on the phone as the previous state.</string>
+    <string name="backup_replaces_damaged">The file that cannot be opened is kept on the phone.</string>
     <string name="action_restore">Restore</string>
     <string name="action_choose_other_file">Choose another file</string>
     <string name="backup_restoring">Restoring …</string>
@@ -522,10 +522,10 @@
     <string name="restore_text">Plays a backup back onto this phone, after a check. It replaces the data here.</string>
     <string name="action_choose_backup">Choose backup</string>
     <string name="action_undo_restore">Bring back the previous state</string>
-    <string name="undo_restore_text">Brings back the state before the last restore; the current one is kept in its place.</string>
+    <string name="undo_restore_text">Brings back what the phone had before the last restore or before it was joined with a server; the current state is kept instead.</string>
     <string name="restore_undone">Previous state brought back</string>
     <string name="leave_title">Delete all data</string>
-    <string name="leave_text">Deletes all data on this phone and goes back to the setup, e.g. to work with your server. Save a backup first – backups in your folder stay.</string>
+    <string name="leave_text">Deletes all data on this phone and goes back to the setup. You do not need this to work with your server: that is what “Sync with a server” under “More” is for. Save a backup first – backups in your folder stay.</string>
     <string name="action_delete_all">Delete all data</string>
     <string name="action_delete_all_confirm">Really delete all data</string>
     <string name="leave_failed">Deleting failed</string>
@@ -542,7 +542,7 @@
     <string name="action_open_backups">Go to backups</string>
     <string name="unavailable_keep">Nothing is deleted unless you decide so.</string>
     <string name="unavailable_damaged_text">The database on this phone cannot be opened.</string>
-    <string name="unavailable_restore_text">Starts with a backup. The current file stays on the phone as the previous state.</string>
+    <string name="unavailable_restore_text">Starts with a backup. The current file is kept on the phone.</string>
     <string name="unavailable_save_title">Keep the file</string>
     <string name="unavailable_save_text">Saves the file as it is – to keep it or to get help. It contains your health data unencrypted.</string>
     <string name="action_save_file">Save file</string>
@@ -688,7 +688,7 @@
     <string name="sync_online_only_text">Deletes the data on this phone. Everything stays on the server.</string>
     <string name="sync_online_only_confirm">Really delete from this phone</string>
     <string name="sync_leave_server">Go on without the server</string>
-    <string name="sync_leave_server_text">Disconnects the phone from the server. The data stays here, and so do new changes. Connecting again comes in a later version.</string>
+    <string name="sync_leave_server_text">Disconnects the phone from the server. The data stays here, and so do new changes. You can connect it again under “More”.</string>
     <string name="settle_title">Settle differences</string>
     <string name="settle_text">Until you decide, each side keeps what it has. Everything else keeps syncing.</string>
     <string name="settle_outdated">Something has changed in the meantime. Please take another look.</string>
@@ -762,7 +762,7 @@
     <string name="restore_sync_text">While syncing, the server’s data would come right back after a restore. To go back to an older state, restore a server backup in the web app.</string>
     <string name="undo_load_text">Brings back what the phone had before it last loaded everything again; the current state is kept instead. After that the app asks how to go on with the server.</string>
     <string name="unavailable_load_title">Load from the server again</string>
-    <string name="unavailable_load_text">Loads everything again. The current file stays on the phone as the previous state; what was not synced yet will be missing.</string>
+    <string name="unavailable_load_text">Loads everything again. The current file is kept on the phone; what was not synced yet will be missing.</string>
     <string name="notice_conflicts_sync">different on the server: %1$s – settle it under More → Sync</string>
     <plurals name="sync_take_server_missing">
         <item quantity="one">%1$d change is not on the server yet and will be missing then.</item>
@@ -1250,4 +1250,43 @@
     <string name="field_ended_at">ended at %1$s</string>
     <string name="more_trials_hint">What works, what does not?</string>
     <!-- /Trials -->
+    <!-- Joining the data of this phone with a server's (phase 3e-3) -->
+    <string name="pair_join_title">Nothing happens to your data yet</string>
+    <string name="pair_join_text">After pairing, the app shows what is on the phone and what is on the server. They are only joined once you start it there.</string>
+    <string name="join_title">Sync with a server</string>
+    <string name="join_row_text">Phone and web app then work with the same data.</string>
+    <string name="join_row_waiting">Paired, but not started yet</string>
+    <string name="join_sides">This comes together</string>
+    <plurals name="join_days">
+        <item quantity="one">%1$s day with entries</item>
+        <item quantity="other">%1$s days with entries</item>
+    </plurals>
+    <string name="join_range">%1$s to %2$s</string>
+    <string name="join_nothing">No entries yet</string>
+    <string name="join_asking">Looking …</string>
+    <plurals name="join_both">
+        <item quantity="one">Both have entries on %1$s day</item>
+        <item quantity="other">Both have entries on %1$s days</item>
+    </plurals>
+    <string name="join_both_text">All of them stay. What you entered here and in the web app will be there twice. Delete one of the two then.</string>
+    <string name="join_known_title">This server already knows the data from here</string>
+    <string name="join_known_text">The sync goes on where it stopped.</string>
+    <string name="join_same_text">The same entries are there only once afterwards. Where the two differ by now, the app asks you.</string>
+    <string name="join_how">How it works</string>
+    <string name="join_how_all">Phone and server have the same entries afterwards.</string>
+    <string name="join_how_names">Foods, medications and tags of the same name become one.</string>
+    <string name="join_how_ask">Where the two contradict each other, the app asks you.</string>
+    <string name="join_how_kept">What is on the phone now is kept there. The server makes a backup itself first.</string>
+    <string name="join_start">Join them now</string>
+    <string name="join_starting">Starting …</string>
+    <string name="join_failed">Not started</string>
+    <string name="join_failed_full">There is too little space on the phone to keep the state as it is now. Nothing has changed.</string>
+    <string name="join_drop_title">Not after all</string>
+    <string name="join_drop_text">Disconnects the phone from the server again. Its data stays here only, as before.</string>
+    <plurals name="sync_to_load">
+        <item quantity="one">%1$s entry from the server to go</item>
+        <item quantity="other">%1$s entries from the server to go</item>
+    </plurals>
+    <string name="sync_first_text">The first time takes longer. You can keep using the app meanwhile; if it is cut off, it goes on the next time you open the app.</string>
+    <string name="undo_join_text">What the phone had before both were joined is kept here. You can bring it back once syncing has ended (Sync → Go on without the server).</string>
 </resources>

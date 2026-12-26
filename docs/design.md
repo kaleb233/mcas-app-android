@@ -159,7 +159,7 @@ Freitext-Karte (Notfallplan, Narkose, Hinweise) nennt der Kartentitel das Feld, 
 
 **Abweichungen vom Plan:** „Erneut speichern“ entfällt – Fehler der eigenen Datenbank sind nie „unklar, ob
 gespeichert“ (ein Rollback schreibt nichts), Formulare bleiben bei „Speicher voll“ oder „Speicherfehler“ einfach offen.
-Ein Link `mcas://pair` zeigt im Standalone-Modus nur den Hinweis, dass Verbinden mit dem Abgleich kommt.
+Ein Link `mcas://pair` zeigte im Standalone-Modus bis 3e-3 nur einen Hinweis.
 
 **Mit 3e-2** kam der **Abgleich** dazu (Freigabe mit dem PR) – Daten auf dem Handy und auf dem Server:
 
@@ -307,6 +307,21 @@ machen und danach sehen, ob diese Tage anders waren als sonst.
 **Abweichungen vom Plan (3f-7):** Die Karte in „Heute“ steht unter den Fragen, nicht ganz oben. Starten ist ein Blatt wie jeder andere Eintrag,
 keine eigene Seite.
 
+**Mit 3e-3** lassen sich **Daten aus dem Standalone-Modus zum Server mitnehmen** (Freigabe mit dem PR):
+
+- **Mehr:** In der Karte „Daten auf diesem Handy“ steht „Mit Server abgleichen“, gekoppelt mit dem Zusatz „Gekoppelt, aber noch nicht
+  gestartet“. Auch der Link `mcas://pair` führt jetzt zum Koppeln; ist gerade ein Formular offen, wartet er, bis es zu ist.
+- **Koppeln** (`pairing_confirm_join`) sagt, dass mit den Daten noch nichts passiert.
+- **Mit Server abgleichen** (`join`): zuerst, was zusammenkommt – Tage mit Einträgen und der Zeitraum auf dem Handy und auf dem Server. Haben
+  beide an denselben Tagen etwas, steht das gelb darunter, mit der Folge: Doppeltes bleibt doppelt. Dann in sechs Sätzen, wie es läuft,
+  „Jetzt vereinen“, und ganz unten „Doch nicht abgleichen“ mit „Trennen“. Kennt der Server die Daten schon, steht statt der Warnung, dass es
+  dort weitergeht. Hat das Handy wieder einen älteren Stand oder ist es ein neues mit einem Backup des alten, sind es dieselben Einträge: Dann
+  steht dort, dass nichts doppelt wird (`join_same`). Ist er nicht erreichbar, bleibt der Knopf grau, und „Erneut versuchen“ steht beim Grund. Reicht der Speicher nicht, um den
+  jetzigen Stand aufzubewahren, beginnt nichts, und das steht dort (`join_no_space`). Nach „Trennen“ geht es zurück zu „Mehr“.
+- **Danach** öffnet sich „Abgleich“ (`sync_first`) und zeigt, wie viele Einträge noch kommen und wie viele Änderungen warten, mit dem Hinweis,
+  dass das erste Mal länger dauert und die App dabei benutzbar bleibt.
+- **Daten auf diesem Handy** (`data_joined`) sagt, dass der Stand vor dem Vereinen aufbewahrt ist und wie man ihn zurückholt.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,
@@ -326,7 +341,8 @@ Atemwegen/Kreislauf „mit Ärztin/Arzt besprechen“.
 - „Heute“, die Reaktion, der Notfallausweis und das Profil zusätzlich als ganze Seite (`today_full`, `reaction_full`,
   `emergency_card_full`, `profile_full`; klein hell/de und dunkel/en), ebenso die Daten-Seite des Standalone-Modus
   (`data_full`, mit Einspielen `data_restore_full` und danach `data_restored_full`), die selteneren Zustände des Abgleichs
-  (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`), der Energie-Karte
+  (`sync_…_full`, `settle_…_full`, `today_sync_…_full`, `data_sync_full`, `unavailable_sync_full`) und des Vereinens (`join_…_full`,
+  `data_joined_full`), der Energie-Karte
   (`today_energy_…_full`), der Abendfrage (`today_evening_…_full`), der üblichen Mahlzeiten (`usual_meals_…_full`), der
   Dauermedikation (`standing_…_full`, `sheet_phase_…_full`, `sheet_intake_outdated_full`) und der Versuche (`trial…_full`,
   `sheet_trial_…_full`, `today_trial_…_full`, `standing_trial…_full`, `card_trial_full`); „Heute“, „Was war anders?“, die

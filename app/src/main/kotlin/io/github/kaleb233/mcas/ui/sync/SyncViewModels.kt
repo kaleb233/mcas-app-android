@@ -14,17 +14,21 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.Fetch
 import io.github.kaleb233.mcas.data.ServerStatus
+import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.data.StoredPairing
 import io.github.kaleb233.mcas.local.Decision
+import io.github.kaleb233.mcas.local.JoinPreview
 import io.github.kaleb233.mcas.local.LoadProgress
 import io.github.kaleb233.mcas.local.SyncState
 import io.github.kaleb233.mcas.local.sameAs
 import io.github.kaleb233.mcas.local.sameValues
+import java.time.LocalDate
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /** Loading the server's data onto this phone. */
 data class LoadPageState(
@@ -50,6 +54,84 @@ class LoadViewModel(private val graph: AppGraph, fetch: Fetch) : ViewModel() {
     fun cancel() {
         _state.update { it.copy(cancelling = true) }
         graph.appScope.launch { graph.session.cancelFetch() }
+    }
+}
+
+/** The page before this phone's own data is joined with the server's: what is on both sides, and the start. */
+data class JoinPageState(
+    /** The server that waits; null while the app starts. */
+    val pairing: StoredPairing? = null,
+    /** What is on both sides, that of [pairing] and no other; null until both were asked. */
+    val preview: JoinPreview? = null,
+    /** Why it cannot be said what is on both sides. */
+    val problem: Problem? = null,
+    val starting: Boolean = false,
+    /** Why it did not start. */
+    val startProblem: Problem.Local? = null,
+    /** Nothing waits any more: the phone was disconnected, and the page has nothing left to say. */
+    val over: Boolean = false,
+    /** The phone is being disconnected again. */
+    val ending: Boolean = false,
+    /** Disconnecting at the server failed; the person may still disconnect this phone. */
+    val endProblem: Problem? = null,
+)
+
+class JoinViewModel(private val graph: AppGraph) : ViewModel() {
+    private val _state = MutableStateFlow(JoinPageState())
+    val state: StateFlow<JoinPageState> = _state.asStateFlow()
+
+    private var loading: Job? = null
+
+    init {
+        viewModelScope.launch {
+            graph.session.state.collect { session ->
+                if (session !is SessionState.Ready) return@collect
+                val before = _state.value.pairing
+                if (before != null && before != session.joins) loading?.cancel()
+                // What is known is about one server: under the address of another it would be wrong.
+                _state.update { if (session.joins == before && before != null) it else JoinPageState(session.joins, over = session.joins == null) }
+            }
+        }
+    }
+
+    /** Whenever the page comes to the front: both sides may have changed. What was there stays until the answer. */
+    fun load() {
+        val asked = (graph.session.state.value as? SessionState.Ready)?.joins ?: return
+        if (_state.value.starting) return
+        loading?.cancel()
+        _state.update { it.copy(problem = null) }
+        loading = viewModelScope.launch {
+            try {
+                val preview = graph.session.preview() ?: return@launch
+                _state.update { if (it.pairing == asked) it.copy(preview = preview) else it }
+            } catch (e: McasException) {
+                _state.update { if (it.pairing == asked) it.copy(problem = e.problem) else it }
+            }
+        }
+    }
+
+    /** From here on both are kept in step; the sync's own page takes over. */
+    fun start() {
+        val current = _state.value
+        val (pairing, preview) = (current.pairing ?: return) to (current.preview ?: return)
+        if (current.starting || current.ending) return
+        // The look at both sides would find the phone's database closed.
+        loading?.cancel()
+        _state.update { it.copy(starting = true, problem = null, startProblem = null) }
+        graph.appScope.launch {
+            val problem = graph.session.join(pairing, preview.known)
+            _state.update { it.copy(starting = false, startProblem = problem) }
+        }
+    }
+
+    /** Not after all: the phone is disconnected again; [force] when the server cannot be told. Too late once it has started. */
+    fun drop(force: Boolean) {
+        if (_state.value.starting || _state.value.ending) return
+        _state.update { it.copy(ending = true, endProblem = null) }
+        graph.appScope.launch {
+            val problem = graph.session.dropPairing(force)
+            _state.update { it.copy(ending = false, endProblem = problem) }
+        }
     }
 }
 

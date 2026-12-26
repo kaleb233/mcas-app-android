@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.ui
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -31,10 +32,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,8 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -51,9 +56,29 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.navigation.NavDestination
-import androidx.navigation.NavDestination.Companion.hasRoute
+import com.mcas.core.PairingLink
+import com.mcas.core.api.McasJson
+import com.mcas.core.api.ScheduleSuggestionDto
+import com.mcas.core.sync.SyncIssue
+import io.github.kaleb233.mcas.AppGraph
+import io.github.kaleb233.mcas.Notice
+import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.data.Connection
+import io.github.kaleb233.mcas.data.Fetch
+import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.RemoteConnection
+import io.github.kaleb233.mcas.data.SessionState
+import io.github.kaleb233.mcas.data.reminder.OpenToday
+import io.github.kaleb233.mcas.designsystem.component.McasSnackbar
+import io.github.kaleb233.mcas.designsystem.component.Notice as NoticeView
+import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
+import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
+import io.github.kaleb233.mcas.designsystem.theme.Spacing
+import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.ui.backup.DataViewModel
+import io.github.kaleb233.mcas.ui.backup.StandaloneSetupViewModel
+import io.github.kaleb233.mcas.ui.backup.StandaloneStep
+import io.github.kaleb233.mcas.ui.backup.UnavailableViewModel
 import io.github.kaleb233.mcas.ui.card.EmergencyCardViewModel
 import io.github.kaleb233.mcas.ui.catalog.CatalogItemViewModel
 import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
@@ -62,59 +87,26 @@ import io.github.kaleb233.mcas.ui.catalog.CatalogType
 import io.github.kaleb233.mcas.ui.catalog.CatalogViewModel
 import io.github.kaleb233.mcas.ui.catalog.ItemDraft
 import io.github.kaleb233.mcas.ui.catalog.UsualMealItemDraft
-import io.github.kaleb233.mcas.ui.history.HistoryViewModel
-import io.github.kaleb233.mcas.ui.reactions.ReactionViewModel
-import io.github.kaleb233.mcas.ui.reactions.ReactionsViewModel
-import io.github.kaleb233.mcas.ui.screens.CardActions
-import io.github.kaleb233.mcas.ui.screens.CatalogActions
-import io.github.kaleb233.mcas.ui.screens.CatalogScreen
-import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
-import io.github.kaleb233.mcas.ui.screens.EveningActions
-import io.github.kaleb233.mcas.ui.screens.ProfileActions
-import io.github.kaleb233.mcas.ui.screens.ProfileScreen
-import io.github.kaleb233.mcas.ui.profile.ProfileViewModel
-import io.github.kaleb233.mcas.ui.screens.HistoryActions
-import io.github.kaleb233.mcas.ui.screens.HistoryScreen
-import io.github.kaleb233.mcas.ui.screens.ReactionActions
-import io.github.kaleb233.mcas.ui.screens.ReactionScreen
-import io.github.kaleb233.mcas.ui.screens.ReactionsActions
-import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
-import com.mcas.core.PairingLink
-import com.mcas.core.api.McasJson
-import com.mcas.core.api.ScheduleSuggestionDto
-import io.github.kaleb233.mcas.AppGraph
-import io.github.kaleb233.mcas.Notice
-import io.github.kaleb233.mcas.R
-import com.mcas.core.sync.SyncIssue
-import io.github.kaleb233.mcas.data.Connection
-import io.github.kaleb233.mcas.data.Fetch
-import io.github.kaleb233.mcas.data.LocalConnection
-import io.github.kaleb233.mcas.data.RemoteConnection
-import io.github.kaleb233.mcas.data.SessionState
-import io.github.kaleb233.mcas.data.reminder.OpenToday
-import io.github.kaleb233.mcas.ui.backup.DataViewModel
-import io.github.kaleb233.mcas.ui.backup.StandaloneSetupViewModel
-import io.github.kaleb233.mcas.ui.backup.StandaloneStep
-import io.github.kaleb233.mcas.ui.backup.UnavailableViewModel
-import io.github.kaleb233.mcas.ui.screens.DataActions
-import io.github.kaleb233.mcas.ui.screens.DataScreen
-import io.github.kaleb233.mcas.ui.screens.StandaloneSetupActions
-import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
-import io.github.kaleb233.mcas.ui.screens.UnavailableActions
-import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
-import io.github.kaleb233.mcas.ui.screens.UsualMealsActions
-import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
-import io.github.kaleb233.mcas.designsystem.component.McasSnackbar
-import io.github.kaleb233.mcas.designsystem.component.Notice as NoticeView
-import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
-import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
-import io.github.kaleb233.mcas.designsystem.theme.Spacing
-import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.entry.EntryActions
 import io.github.kaleb233.mcas.ui.entry.EntrySheet
 import io.github.kaleb233.mcas.ui.entry.EntryViewModel
+import io.github.kaleb233.mcas.ui.history.HistoryViewModel
 import io.github.kaleb233.mcas.ui.more.MoreViewModel
+import io.github.kaleb233.mcas.ui.profile.ProfileViewModel
+import io.github.kaleb233.mcas.ui.reactions.ReactionViewModel
+import io.github.kaleb233.mcas.ui.reactions.ReactionsViewModel
 import io.github.kaleb233.mcas.ui.screens.AppMode
+import io.github.kaleb233.mcas.ui.screens.CardActions
+import io.github.kaleb233.mcas.ui.screens.CatalogActions
+import io.github.kaleb233.mcas.ui.screens.CatalogScreen
+import io.github.kaleb233.mcas.ui.screens.DataActions
+import io.github.kaleb233.mcas.ui.screens.DataScreen
+import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
+import io.github.kaleb233.mcas.ui.screens.EveningActions
+import io.github.kaleb233.mcas.ui.screens.HistoryActions
+import io.github.kaleb233.mcas.ui.screens.HistoryScreen
+import io.github.kaleb233.mcas.ui.screens.JoinActions
+import io.github.kaleb233.mcas.ui.screens.JoinScreen
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
 import io.github.kaleb233.mcas.ui.screens.LoadActions
@@ -123,11 +115,19 @@ import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairActions
 import io.github.kaleb233.mcas.ui.screens.PairScreen
+import io.github.kaleb233.mcas.ui.screens.ProfileActions
+import io.github.kaleb233.mcas.ui.screens.ProfileScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionActions
+import io.github.kaleb233.mcas.ui.screens.ReactionScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionsActions
+import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SettleActions
 import io.github.kaleb233.mcas.ui.screens.SettleItemActions
 import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
 import io.github.kaleb233.mcas.ui.screens.SettleScreen
 import io.github.kaleb233.mcas.ui.screens.SetupModeScreen
+import io.github.kaleb233.mcas.ui.screens.StandaloneSetupActions
+import io.github.kaleb233.mcas.ui.screens.StandaloneSetupScreen
 import io.github.kaleb233.mcas.ui.screens.StandingActions
 import io.github.kaleb233.mcas.ui.screens.StandingItemScreen
 import io.github.kaleb233.mcas.ui.screens.StandingScreen
@@ -140,6 +140,10 @@ import io.github.kaleb233.mcas.ui.screens.TrialActions
 import io.github.kaleb233.mcas.ui.screens.TrialScreen
 import io.github.kaleb233.mcas.ui.screens.TrialsActions
 import io.github.kaleb233.mcas.ui.screens.TrialsScreen
+import io.github.kaleb233.mcas.ui.screens.UnavailableActions
+import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
+import io.github.kaleb233.mcas.ui.screens.UsualMealsActions
+import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
 import io.github.kaleb233.mcas.ui.setup.PairViewModel
 import io.github.kaleb233.mcas.ui.standing.IntakeActions
 import io.github.kaleb233.mcas.ui.standing.IntakeSheet
@@ -152,6 +156,7 @@ import io.github.kaleb233.mcas.ui.standing.PhaseMode
 import io.github.kaleb233.mcas.ui.standing.PhaseSheet
 import io.github.kaleb233.mcas.ui.standing.PhaseViewModel
 import io.github.kaleb233.mcas.ui.standing.StandingViewModel
+import io.github.kaleb233.mcas.ui.sync.JoinViewModel
 import io.github.kaleb233.mcas.ui.sync.LoadViewModel
 import io.github.kaleb233.mcas.ui.sync.SettleItemViewModel
 import io.github.kaleb233.mcas.ui.sync.SettleViewModel
@@ -167,9 +172,10 @@ import io.github.kaleb233.mcas.ui.trials.TrialStartSheet
 import io.github.kaleb233.mcas.ui.trials.TrialStartViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialsViewModel
+import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import java.time.LocalDate
 
 @Serializable
 object SetupModeRoute
@@ -197,6 +203,10 @@ object LoadRoute
 /** From client mode: keep the data on this phone, too. */
 @Serializable
 object SyncStartRoute
+
+/** From standalone mode: what is on this phone and on the server, before both are joined. */
+@Serializable
+object JoinRoute
 
 @Serializable
 object SyncRoute
@@ -309,13 +319,23 @@ fun McasApp(
     onTodayOpened: () -> Unit = {},
 ) {
     val session by graph.session.state.collectAsStateWithLifecycle()
+    var last by rememberSaveable { mutableStateOf<AppMode?>(null) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         when (session) {
             SessionState.Loading -> Unit
-            SessionState.NotSetUp -> SetupFlow(graph, link, onLinkUsed, platform)
+            SessionState.NotSetUp -> {
+                // What is set up next is not the continuation of what was here before.
+                LaunchedEffect(Unit) { last = null }
+                SetupFlow(graph, link, onLinkUsed, platform)
+            }
             // Another mode starts at Today again: its pages are not those of the one before.
-            is SessionState.Ready -> key(modeOf((session as SessionState.Ready).connection)) {
-                MainFlow(graph, link, onLinkUsed, platform, openToday, onTodayOpened)
+            is SessionState.Ready -> modeOf((session as SessionState.Ready).connection).let { mode ->
+                key(mode) {
+                    // Just joined: the person sees how it goes on.
+                    val joined = remember { last == AppMode.Standalone && mode == AppMode.Sync }
+                    LaunchedEffect(Unit) { last = mode }
+                    MainFlow(graph, link, onLinkUsed, platform, openToday, onTodayOpened, openSync = joined)
+                }
             }
             is SessionState.Fetching -> LoadFlow(graph, (session as SessionState.Fetching).fetch, onLinkUsed)
             is SessionState.Unavailable -> UnavailableFlow(graph, session as SessionState.Unavailable, onLinkUsed)
@@ -334,8 +354,8 @@ private fun SetupFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Uni
     var mode by rememberSaveable { mutableStateOf(AppMode.Client) }
     LaunchedEffect(link) {
         if (link != null) {
-            // The camera opens the link while the person is on the pairing page: the mode they chose before counts.
-            nav.navigate(PairRoute(link.serverUrl, link.code, sync = mode == AppMode.Sync))
+            // The camera opens the link while the person is on the pairing page: the mode they chose before counts, and it is the same page.
+            nav.navigate(PairRoute(link.serverUrl, link.code, sync = mode == AppMode.Sync)) { popUpTo<PairRoute> { inclusive = true } }
             onLinkUsed()
         }
     }
@@ -424,10 +444,20 @@ private fun LoadFlow(graph: AppGraph, fetch: Fetch, onLinkUsed: () -> Unit) {
 }
 
 @Composable
-private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit, platform: Platform, openToday: OpenToday?, onTodayOpened: () -> Unit) {
+private fun MainFlow(
+    graph: AppGraph,
+    link: PairingLink?,
+    onLinkUsed: () -> Unit,
+    platform: Platform,
+    openToday: OpenToday?,
+    onTodayOpened: () -> Unit,
+    /** Starts on the page "Sync" instead of Today. */
+    openSync: Boolean = false,
+) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val res = LocalResources.current
+    val context = LocalContext.current
     val invalid by graph.session.invalid.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
@@ -452,14 +482,25 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
     }
     LaunchedEffect(link) {
         if (link != null) {
-            onLinkUsed()
-            val sync = graph.sync
-            if (sync != null && SyncInfo(sync.link?.pairing, sync.engine.state.value).unpaired) {
-                nav.navigate(PairRoute(link.serverUrl, link.code))
-            } else {
-                // Never pairs by itself: the app is paired already, standalone mode has no server yet.
-                snackbar.showSnackbar(res.getString(if (graph.standalone) R.string.pair_standalone else R.string.pair_already_paired))
+            fun pairs(): Boolean = graph.standalone || graph.sync?.let { SyncInfo(it.link?.pairing, it.engine.state.value).unpaired } == true
+            val form = nav.currentDestination?.let(::isForm) == true
+            // A message of the app itself would lie behind the form.
+            if (form) Toast.makeText(context, if (pairs()) R.string.pair_link_waits else R.string.pair_already_paired, Toast.LENGTH_LONG).show()
+            if (pairs()) {
+                // Not over something the person is typing, it would be gone: the link waits until they are done with that.
+                nav.currentBackStackEntryFlow.first { !isForm(it.destination) }
+                // The page from which they opened the camera is the same one.
+                nav.navigate(PairRoute(link.serverUrl, link.code)) { popUpTo<PairRoute> { inclusive = true } }
+            } else if (!form) {
+                scope.launch { snackbar.showSnackbar(res.getString(R.string.pair_already_paired)) }
             }
+            onLinkUsed()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (openSync && nav.currentDestination?.hasRoute<TodayRoute>() == true) {
+            navigateTo(nav, Destination.More)
+            nav.navigate(SyncRoute)
         }
     }
     var toToday by remember { mutableStateOf<OpenToday?>(null) }
@@ -476,9 +517,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
         }
     }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
-    var tab by rememberSaveable { mutableStateOf(Destination.Today) }
     val back by nav.currentBackStackEntryAsState()
-    LaunchedEffect(back) { back?.destination?.let(::tabOf)?.let { tab = it } }
+    val tab = remember(back) { if (back == null) Destination.Today else tabOf(nav) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             invalid?.let {
@@ -627,6 +667,7 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                 openLicenses = { nav.navigate(LicensesRoute) },
                                 openData = { nav.navigate(DataRoute) },
                                 startSync = { nav.navigate(SyncStartRoute) },
+                                openJoin = { if (data.joins == null) nav.navigate(PairRoute()) else nav.navigate(JoinRoute) },
                                 openSync = { nav.navigate(SyncRoute) },
                                 openSettle = { nav.navigate(SettleRoute) },
                                 setReminder = { reminder ->
@@ -669,7 +710,37 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                         )
                     }
                     composable<PairRoute> { entry ->
-                        PairPage(graph, entry.toRoute<PairRoute>(), platform, Modifier, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
+                        PairPage(
+                            graph, entry.toRoute<PairRoute>(), platform, Modifier,
+                            onBack = { nav.popBackStack() },
+                            onDone = {
+                                // Paired anew from that page: it is there already.
+                                if (!graph.standalone || nav.previousBackStackEntry?.destination?.hasRoute<JoinRoute>() == true) {
+                                    nav.popBackStack()
+                                } else {
+                                    nav.navigate(JoinRoute) { popUpTo<PairRoute> { inclusive = true } }
+                                }
+                            },
+                        )
+                    }
+                    composable<JoinRoute> {
+                        val vm: JoinViewModel = viewModel { JoinViewModel(graph) }
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LifecycleStartEffect(Unit) {
+                            vm.load()
+                            onStopOrDispose {}
+                        }
+                        LaunchedEffect(state.over) { if (state.over) nav.popBackStack<JoinRoute>(inclusive = true) }
+                        JoinScreen(
+                            state,
+                            actions = JoinActions(
+                                back = { nav.popBackStack() },
+                                retry = vm::load,
+                                start = vm::start,
+                                pairAgain = { nav.navigate(PairRoute()) },
+                                drop = vm::drop,
+                            ),
+                        )
                     }
                     composable<SettleRoute> {
                         val vm: SettleViewModel = viewModel { SettleViewModel(graph) }
@@ -708,6 +779,8 @@ private fun MainFlow(graph: AppGraph, link: PairingLink?, onLinkUsed: () -> Unit
                                     } else {
                                         today.setDate(LocalDate.parse(issue.phone.fields.getValue("date") as String))
                                         navigateTo(nav, Destination.Today)
+                                        // Opened from there, this very question would lie over the day.
+                                        nav.popBackStack(TodayRoute, inclusive = false)
                                     }
                                 },
                             ),
@@ -1056,13 +1129,14 @@ private fun <I> ActivityResultLauncher<I>.tryLaunch(input: I) {
     }
 }
 
-/** The tab a screen belongs to when it is the tab's own start screen; null for screens opened from a tab. */
-private fun tabOf(destination: NavDestination): Destination? = when {
-    destination.hasRoute<TodayRoute>() -> Destination.Today
-    destination.hasRoute<HistoryRoute>() -> Destination.History
-    destination.hasRoute<ReactionsRoute>() -> Destination.Reactions
-    destination.hasRoute<MoreRoute>() -> Destination.More
-    else -> null
+/** The tab whose start screen lies below what is shown. Today lies below all others, and nothing else than one of them. */
+private fun tabOf(nav: NavHostController): Destination = Destination.entries.firstOrNull { it != Destination.Today && nav.holds(rootOf(it)) } ?: Destination.Today
+
+private fun NavHostController.holds(route: Any): Boolean = try {
+    getBackStackEntry(route)
+    true
+} catch (_: IllegalArgumentException) {
+    false
 }
 
 /** Sheets draw their own window, up to the edges of the screen. */

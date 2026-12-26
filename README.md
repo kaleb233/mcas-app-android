@@ -16,8 +16,7 @@ dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblic
 Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
 Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. **Phase 3f – Einfacher erfassen** bringt
 die Energie mit einem Tipp am Tag, die Dauermedikation, die ohne Eintragen zählt, die Abendfrage „Sonst alles wie immer?“ mit
-üblichen Mahlzeiten und Versuche; als Nächstes lassen sich Daten aus dem Standalone-Modus zum Server mitnehmen (3e-3). Plan
-und Entscheidungen:
+üblichen Mahlzeiten und Versuche. Plan und Entscheidungen:
 [Roadmap des Servers](https://github.com/kaleb233/mcas-backend/blob/main/docs/roadmap.md), Phase 3,
 [ADR 0021](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0021-standalone-core.md) (Standalone),
 [ADR 0022](https://github.com/kaleb233/mcas-backend/blob/main/docs/adr/0022-sync.md) (Abgleich),
@@ -112,6 +111,15 @@ Verbindung (außer im Client-Modus).
 - **Einrichtung:** „Auf dem Handy, mit dem Server abgleichen“ wählen und koppeln, oder im Client-Modus *Mehr → Daten
   auch auf dem Handy speichern*. Die App lädt zuerst alles in eine neue Datei; bis das fertig ist, ändert sich nichts.
   Bricht das Laden ab, geht es mit „Erneut versuchen“ weiter – oder vorerst nur online.
+- **Aus dem Standalone-Modus:** *Mehr → Mit Server abgleichen* und koppeln (oder den Link `mcas://pair` öffnen). Danach zeigt
+  eine Seite, was auf dem Handy und was auf dem Server ist und an wie vielen Tagen beide Einträge haben. **Vereint wird erst mit
+  „Jetzt vereinen“**; bis dahin bleibt alles wie bisher, auch über einen Neustart hinweg.
+  - Danach haben beide dieselben Einträge. Gleich benannte Lebensmittel, Medikamente und Tags werden eins; wo sich beide
+    widersprechen, fragt die App. Einträge vergleicht sie nicht: Was in App und Web getrennt erfasst wurde, steht danach zweimal da.
+  - Bricht der erste Abgleich ab, geht er beim nächsten Öffnen dort weiter, ohne Doppel. Die App lässt sich dabei benutzen.
+  - Der Stand davor bleibt auf dem Handy, der Server legt vorher selbst ein Backup an.
+  - Wer nach „Ohne Server weiter“ ein Backup einspielt und später wieder verbindet, wird bei allem gefragt, was sich unterscheidet, auch bei
+    Gelöschtem und Geleertem. Ein Backup aus der Zeit vor dem ersten Vereinen zählt dabei wie beim ersten Mal: Leere Felder werden ergänzt.
 - **Was aufs Handy kommt:** alles, was die App zeigt – Tagebuch, Reaktionen, Kataloge, Vitalwerte, Profil, Dauermedikation und
   Versuche. Labor, Austeste, Stehtests und Dokumente bleiben auf dem Server.
 - **Wann abgeglichen wird:** nur solange die App offen ist – beim Öffnen, eine Sekunde nach dem Speichern, bei
@@ -126,7 +134,9 @@ Verbindung (außer im Client-Modus).
   vorheriger Stand).
 - **Kopplung verloren:** Die Daten bleiben auf dem Handy und alles geht weiter; „Neu koppeln“ setzt den Abgleich fort.
 - **Beenden:** „Nur noch online arbeiten“ löscht die Daten auf dem Handy (vorher steht dort, wie viele Änderungen noch
-  nicht auf dem Server sind). „Ohne Server weiter“ trennt die Kopplung und behält sie; wieder verbinden kommt mit 3e-3.
+  nicht auf dem Server sind). „Ohne Server weiter“ trennt die Kopplung und behält sie; danach ist die App im Standalone-Modus.
+  Wieder verbinden geht wie von dort: Hat der Server die Daten noch, macht der Abgleich da weiter, wo beide sich getrennt haben.
+  Bei einem anderen Server wird alles neu verglichen. „Vorherigen Stand zurückholen“ geht erst nach dem Trennen.
 - **Backups** gehen wie im Standalone-Modus, aber ohne Erinnerung in „Heute“. Einspielen gibt es mit Abgleich nicht,
   weil gleich darauf wieder der Stand des Servers käme – zurück geht es mit einem Server-Backup in der Web-App.
 - **Schutz:** Die Gesundheitsdaten liegen dann auch auf dem Handy, geschützt wie alles dort mit der Displaysperre.
@@ -154,8 +164,8 @@ Verbindung (außer im Client-Modus).
   der Stand davor bleibt auf dem Handy und lässt sich mit „Vorherigen Stand zurückholen“ wiederherstellen.
 - **Daten beschädigt:** Lässt sich die Datenbank nicht öffnen, löscht die App nichts. Sie bietet an, ein Backup
   einzuspielen, die Datei zu sichern (z. B. um Hilfe zu holen) oder – zweistufig – zu löschen und neu zu beginnen.
-- **Modus wechseln:** Backup speichern, dann *Backups und Daten → Alle Daten löschen* und neu einrichten. Daten aus dem
-  Standalone-Modus zum Server mitnehmen kommt mit 3e-3. Android-Cloud-Backup bleibt aus.
+- **Modus wechseln:** Zum Abgleich nimmt man die Daten mit (*Mehr → Mit Server abgleichen*, siehe oben). Von vorn geht es mit
+  *Backups und Daten → Alle Daten löschen*, vorher ein Backup speichern. Android-Cloud-Backup bleibt aus.
 - **Notfallausweis, Profil und Dauermedikation** kommen im Standalone-Modus aus der Datenbank auf dem Handy. Wer die
   Medikamente bisher unter „Weitere Hinweise“ im Profil stehen hat, richtet sie jetzt als Dauermedikation ein und löscht sie
   dort, sonst stehen sie doppelt auf dem Ausweis.

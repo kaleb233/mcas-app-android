@@ -44,26 +44,27 @@ import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
 import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.backup.RestoreStep
-import io.github.kaleb233.mcas.ui.entry.EntryActions
-import io.github.kaleb233.mcas.ui.entry.EntrySheet
-import io.github.kaleb233.mcas.ui.entry.EntryUiState
-import io.github.kaleb233.mcas.ui.entry.MealDraft
-import io.github.kaleb233.mcas.ui.entry.Issue
-import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.catalog.CatalogItemState
 import io.github.kaleb233.mcas.ui.catalog.CatalogSheet
 import io.github.kaleb233.mcas.ui.catalog.CatalogSheetActions
 import io.github.kaleb233.mcas.ui.catalog.CatalogType
+import io.github.kaleb233.mcas.ui.entry.EntryActions
+import io.github.kaleb233.mcas.ui.entry.EntrySheet
+import io.github.kaleb233.mcas.ui.entry.EntryUiState
+import io.github.kaleb233.mcas.ui.entry.Issue
+import io.github.kaleb233.mcas.ui.entry.MealDraft
+import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.DataScreen
+import io.github.kaleb233.mcas.ui.screens.DiscardDialog
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
+import io.github.kaleb233.mcas.ui.screens.JoinScreen
 import io.github.kaleb233.mcas.ui.screens.LicensesScreen
 import io.github.kaleb233.mcas.ui.screens.LoadScreen
 import io.github.kaleb233.mcas.ui.screens.MoreActions
 import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
-import io.github.kaleb233.mcas.ui.screens.DiscardDialog
 import io.github.kaleb233.mcas.ui.screens.ProfileActions
 import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
@@ -96,8 +97,8 @@ import io.github.kaleb233.mcas.ui.trials.TrialEndSheet
 import io.github.kaleb233.mcas.ui.trials.TrialStartActions
 import io.github.kaleb233.mcas.ui.trials.TrialStartSheet
 import io.github.kaleb233.mcas.ui.trials.TrialsData
-import org.junit.Test
 import kotlin.math.roundToInt
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -481,6 +482,33 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun pairingConfirmSync() = shot("pairing_confirm_sync", long = true) { samples, scroll -> PairScreen(samples.pair(confirm = true, sync = true), scroll = scroll) }
 
+    @Test fun pairingConfirmJoin() = shot("pairing_confirm_join", long = true) { samples, scroll -> PairScreen(samples.pair(confirm = true, joins = true), scroll = scroll) }
+
+    @Composable
+    private fun Join(samples: Samples, kind: Samples.Join, scroll: ScrollState = rememberScrollState()) = AppScaffold(Destination.More, {}) { JoinScreen(samples.join(kind), scroll = scroll) }
+
+    @Test fun join() = shot("join", long = true) { samples, scroll -> Join(samples, Samples.Join.Both, scroll) }
+
+    @Test fun joinFull() = full("join", 1250, largestDp = 2900) { samples -> Join(samples, Samples.Join.Both) }
+
+    @Test fun joinEmptyFull() = full("join_empty", 1100) { samples -> Join(samples, Samples.Join.Empty) }
+
+    @Test fun joinKnownFull() = full("join_known", 1200) { samples -> Join(samples, Samples.Join.Known) }
+
+    @Test fun joinSameFull() = full("join_same", 1200) { samples -> Join(samples, Samples.Join.Same) }
+
+    @Test fun joinFailedFull() = full("join_failed", 1200) { samples -> Join(samples, Samples.Join.Failed) }
+
+    @Test fun joinNoSpaceFull() = full("join_no_space", 1450) { samples -> Join(samples, Samples.Join.Full) }
+
+    @Test fun joinRevokedFull() = full("join_revoked", 1200) { samples -> Join(samples, Samples.Join.Revoked) }
+
+    @Test fun moreStandalonePaired() = shot("more_standalone_paired") { samples, scroll ->
+        AppScaffold(Destination.More, {}) { MoreScreen(samples.moreStandalone(paired = true), scroll = scroll, appVersion = "0.1.0", zone = Samples.ZONE) }
+    }
+
+    @Test fun syncFirstFull() = full("sync_first", 1150) { samples -> Sync(samples, Samples.Sync.First) }
+
     @Test fun syncStart() = shot("sync_start", long = true) { _, scroll -> AppScaffold(Destination.More, {}) { SyncStartScreen(scroll = scroll) } }
 
     @Test fun syncLoad() = shot("sync_load") { samples, scroll -> LoadScreen(samples.load(), scroll = scroll) }
@@ -564,6 +592,8 @@ class ScreenshotTest(private val variant: Variant) {
     }
 
     @Test fun dataSyncFull() = full("data_sync", 1250) { samples -> DataScreen(samples.data(synced = true), zone = Samples.ZONE) }
+
+    @Test fun dataJoinedFull() = full("data_joined", 1250) { samples -> DataScreen(samples.data(synced = true, joined = true), zone = Samples.ZONE) }
 
     @Test fun unavailableSyncFull() = full("unavailable_sync", 950) { samples -> UnavailableScreen(samples.unavailable(synced = true), zone = Samples.ZONE) }
 

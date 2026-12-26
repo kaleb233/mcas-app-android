@@ -215,8 +215,12 @@ fun DataScreen(
                     !state.synced -> OutlineButton(stringResource(R.string.action_choose_backup), actions.chooseBackup, icon = TablerIcons.DatabaseImport)
                 }
                 if (state.hasPrevious && !state.restoring && state.restore == null) {
-                    OutlineButton(stringResource(R.string.action_undo_restore), actions.undo, icon = TablerIcons.History)
-                    Hint(stringResource(if (state.synced) R.string.undo_load_text else R.string.undo_restore_text))
+                    if (state.synced && state.previousAlone) {
+                        Hint(stringResource(R.string.undo_join_text))
+                    } else {
+                        OutlineButton(stringResource(R.string.action_undo_restore), actions.undo, icon = TablerIcons.History)
+                        Hint(stringResource(if (state.synced) R.string.undo_load_text else R.string.undo_restore_text))
+                    }
                 }
             }
             Notice(stringResource(R.string.backup_unencrypted_title), Tone.Yellow, TablerIcons.Lock, text = stringResource(R.string.backup_unencrypted_text))

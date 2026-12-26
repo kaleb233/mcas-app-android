@@ -61,12 +61,15 @@ import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.local.HeldDays
 import io.github.kaleb233.mcas.local.SyncState
 import io.github.kaleb233.mcas.ui.LocalClock24
 import io.github.kaleb233.mcas.ui.currentLocale
+import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.formatInt
 import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.sync.IssueTexts
+import io.github.kaleb233.mcas.ui.sync.JoinPageState
 import io.github.kaleb233.mcas.ui.sync.LoadPageState
 import io.github.kaleb233.mcas.ui.sync.SettleItemState
 import io.github.kaleb233.mcas.ui.sync.SettleState
@@ -162,6 +165,125 @@ fun SyncStartScreen(
     }
 }
 
+// ---- Joining this phone's own data with the server's -----------------------------------------------
+
+data class JoinActions(
+    val back: () -> Unit = {},
+    val retry: () -> Unit = {},
+    val start: () -> Unit = {},
+    val pairAgain: () -> Unit = {},
+    val drop: (force: Boolean) -> Unit = {},
+)
+
+/** Before this phone's own data is joined with the server's: what is on both sides, what becomes of it, and the start. */
+@Composable
+fun JoinScreen(state: JoinPageState, modifier: Modifier = Modifier, scroll: ScrollState = rememberScrollState(), actions: JoinActions = JoinActions()) {
+    val res = LocalResources.current
+    val locale = currentLocale
+    val preview = state.preview
+    val invalid = (state.problem as? Problem.Server)?.pairingInvalid == true
+    Page(stringResource(R.string.join_title), actions.back, modifier, scroll) {
+        McasCard {
+            CardTitle(stringResource(R.string.join_sides))
+            val asking = if (state.problem == null) stringResource(R.string.join_asking) else null
+            JoinSide(TablerIcons.DeviceMobile, stringResource(R.string.settle_phone), preview?.phone, asking)
+            JoinSide(TablerIcons.Server, stringResource(R.string.settle_server), preview?.server, asking, address = state.pairing?.baseUrl)
+        }
+        if (invalid) {
+            Notice(stringResource(R.string.pairing_invalid_title), Tone.Red, TablerIcons.PlugConnectedX, text = stringResource(R.string.pairing_invalid_text))
+            PrimaryButton(stringResource(R.string.pairing_invalid_action), actions.pairAgain, Modifier.fillMaxWidth(), icon = TablerIcons.Qrcode)
+        } else {
+            state.problem?.let { problem ->
+                val text = problemText(problem, res)
+                Notice(text.title, Tone.Red, TablerIcons.AlertCircle, text = text.text)
+                OutlineButton(stringResource(R.string.action_retry), actions.retry, Modifier.fillMaxWidth(), icon = TablerIcons.Refresh)
+            }
+        }
+        if (preview != null && (preview.known || preview.same)) {
+            Notice(
+                stringResource(R.string.join_known_title), Tone.Blue, TablerIcons.InfoCircle,
+                text = stringResource(if (preview.known) R.string.join_known_text else R.string.join_same_text),
+            )
+        } else if (preview != null && preview.both > 0) {
+            Notice(
+                pluralStringResource(R.plurals.join_both, preview.both, formatInt(preview.both, locale)), Tone.Yellow, TablerIcons.AlertTriangle,
+                text = stringResource(R.string.join_both_text),
+            )
+        }
+        McasCard {
+            CardTitle(stringResource(R.string.join_how))
+            for ((icon, text) in listOf(
+                TablerIcons.Refresh to R.string.join_how_all,
+                TablerIcons.Tag to R.string.join_how_names,
+                TablerIcons.HelpCircle to R.string.join_how_ask,
+                TablerIcons.History to R.string.join_how_kept,
+                TablerIcons.Clock to R.string.sync_start_open,
+                TablerIcons.Server to R.string.sync_start_server,
+            )) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    ToneIcon(icon, Tone.Teal)
+                    Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        state.startProblem?.let { Notice(stringResource(R.string.join_failed), Tone.Red, TablerIcons.AlertCircle, text = startProblemText(it)) }
+        if (!invalid) {
+            PrimaryButton(
+                stringResource(if (state.starting) R.string.join_starting else R.string.join_start), actions.start, Modifier.fillMaxWidth(),
+                icon = TablerIcons.Refresh, enabled = preview != null && !state.starting && !state.ending,
+            )
+        }
+        McasCard {
+            CardTitle(stringResource(R.string.join_drop_title))
+            Body(stringResource(R.string.join_drop_text))
+            // Once it has started, there is nothing left to take back here.
+            if (!state.starting) DisconnectButtons(state.ending, state.endProblem, actions.drop)
+        }
+    }
+}
+
+/** Why both could not be joined; nothing has changed then. */
+@Composable
+private fun startProblemText(problem: Problem.Local): String =
+    if (problem.reason == LocalReason.StorageFull) stringResource(R.string.join_failed_full) else problemText(problem, LocalResources.current).text.orEmpty()
+
+/** One side: on how many days it has entries, and from when to when. */
+@Composable
+private fun JoinSide(icon: ImageVector, name: String, days: HeldDays?, asking: String?, address: String? = null) {
+    val locale = currentLocale
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        ToneIcon(icon, Tone.Teal)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            address?.let { Hint(it) }
+            when {
+                days == null -> asking?.let { Hint(it) }
+                days.count == 0 -> Body(stringResource(R.string.join_nothing))
+                else -> {
+                    Body(pluralStringResource(R.plurals.join_days, days.count, formatInt(days.count, locale)))
+                    val (first, last) = formatDate(days.first!!, locale) to formatDate(days.last!!, locale)
+                    Hint(if (first == last) first else stringResource(R.string.join_range, first, last))
+                }
+            }
+        }
+    }
+}
+
+/** Disconnecting at the server, in two steps; if it does not answer, on this phone only. */
+@Composable
+private fun DisconnectButtons(ending: Boolean, problem: Problem?, disconnect: (force: Boolean) -> Unit) {
+    if (problem != null) {
+        Notice(stringResource(R.string.settings_disconnect_failed), Tone.Red, TablerIcons.AlertCircle, text = problemText(problem, LocalResources.current).title)
+        OutlineButton(stringResource(R.string.settings_disconnect_local), { disconnect(true) })
+    }
+    if (!ending && problem == null) {
+        ConfirmDeleteButton(
+            stringResource(R.string.settings_disconnect), stringResource(R.string.settings_disconnect_confirm), { disconnect(false) }, icon = TablerIcons.PlugConnectedX,
+        )
+    }
+    if (ending) Hint(stringResource(R.string.settings_disconnecting))
+}
+
 // ---- The page "Sync" -------------------------------------------------------------------------------
 
 data class SyncActions(
@@ -201,10 +323,12 @@ fun SyncScreen(
         McasCard {
             SyncBadge(state.info)
             LastSync(sync, zone)
+            if (sync.toLoad > 0) Body(pluralStringResource(R.plurals.sync_to_load, sync.toLoad, formatInt(sync.toLoad, currentLocale)))
             if (sync.pending > 0) {
                 Body(pluralStringResource(R.plurals.sync_pending, sync.pending, sync.pending))
                 sync.pendingSince?.let { Hint(stringResource(R.string.sync_pending_since, dateTimeText(it, zone))) }
             }
+            if (sync.running && sync.lastSuccess == null) Hint(stringResource(R.string.sync_first_text))
             // The decisions above say why it stopped; everything else is a connection that comes back by itself.
             if (sync.problem != null && notice !is SyncNotice.Replaced && notice !is SyncNotice.Unpaired && notice !is SyncNotice.Incompatible) {
                 val text = problemText(sync.problem!!, res, offline = !state.online)
@@ -269,16 +393,7 @@ private fun EndCard(state: SyncPageState, actions: SyncActions) {
         }
         Text(stringResource(R.string.sync_leave_server), style = MaterialTheme.typography.titleSmall)
         Body(stringResource(R.string.sync_leave_server_text))
-        state.leaveProblem?.let { problem ->
-            Notice(stringResource(R.string.settings_disconnect_failed), Tone.Red, TablerIcons.AlertCircle, text = problemText(problem, res).title)
-            OutlineButton(stringResource(R.string.settings_disconnect_local), { actions.leaveServer(true) })
-        }
-        if (!state.ending && state.leaveProblem == null) {
-            ConfirmDeleteButton(
-                stringResource(R.string.settings_disconnect), stringResource(R.string.settings_disconnect_confirm), { actions.leaveServer(false) }, icon = TablerIcons.PlugConnectedX,
-            )
-        }
-        if (state.ending) Hint(stringResource(R.string.settings_disconnecting))
+        DisconnectButtons(state.ending, state.leaveProblem, actions.leaveServer)
     }
 }
 

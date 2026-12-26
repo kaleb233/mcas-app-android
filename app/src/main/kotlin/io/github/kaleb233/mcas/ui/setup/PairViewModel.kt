@@ -44,21 +44,26 @@ data class PairUiState(
     val storeFailed: Boolean = false,
     /** The data comes to this phone as well (ADR 0022); it is loaded after pairing. */
     val sync: Boolean = false,
+    /** This phone has data of its own: pairing alone does nothing with it. */
+    val joins: Boolean = false,
     val done: Boolean = false,
 )
 
 /**
  * Pairing in two steps: check the address (`GET /api/info`), show what answered, then exchange the code for a token.
  * A link never pairs on its own and never switches the certificate check off. With [sync], the phone keeps the data as
- * well, so the server has to be one that syncs. A phone that syncs already is paired again: it goes on with its data.
+ * well, so the server has to be one that syncs. A phone that syncs already is paired again: it goes on with its data. One
+ * that keeps its data to itself goes on doing so, too; after pairing, the page for joining both follows.
  */
 class PairViewModel(private val graph: AppGraph, private val handle: SavedStateHandle, defaultDeviceName: String, sync: Boolean = false) : ViewModel() {
     private val again = graph.sync != null
-    private val needsSync = sync || again
+    private val joins = graph.standalone
+    private val needsSync = sync || again || joins
     private val _state = MutableStateFlow(
         PairUiState(
             handle.get<String>(FORM)?.let { kotlinx.serialization.json.Json.decodeFromString(PairForm.serializer(), it) } ?: PairForm(deviceName = defaultDeviceName),
-            sync = sync && !again,
+            sync = sync && !again && !joins,
+            joins = joins,
         ),
     )
     val state: StateFlow<PairUiState> = _state.asStateFlow()

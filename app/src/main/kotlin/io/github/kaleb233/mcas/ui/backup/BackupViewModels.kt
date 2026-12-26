@@ -64,6 +64,8 @@ data class DataPageState(
     val synced: Boolean = false,
     /** The state before the last restore is kept on this phone. */
     val hasPrevious: Boolean = false,
+    /** It is from before the data was joined with the server's: brought back while syncing, it would be joined again. */
+    val previousAlone: Boolean = false,
     val saving: Boolean = false,
     val saved: Boolean = false,
     val saveFailure: BackupFailure? = null,
@@ -162,8 +164,8 @@ class DataViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     private suspend fun refreshPrevious() {
-        val previous = graph.session.hasPrevious()
-        _state.update { it.copy(hasPrevious = previous) }
+        val (previous, alone) = graph.session.hasPrevious() to graph.session.previousIsAlone()
+        _state.update { it.copy(hasPrevious = previous, previousAlone = alone) }
     }
 
     override fun onCleared() = pending.discardLater()
