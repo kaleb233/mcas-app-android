@@ -74,6 +74,13 @@ object TablerIcons {
     val ArrowsExchange: ImageVector by lazy { icon("arrows-exchange", "M7 10h14l-4 -4", "M17 14h-14l4 4") }
     val CalendarPause: ImageVector by lazy { icon("calendar-pause", "M13 21h-7a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v6", "M16 3v4", "M8 3v4", "M4 11h16", "M17 17v5", "M21 17v5") }
     val PlayerStop: ImageVector by lazy { icon("player-stop", "M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10") }
+    val Run: ImageVector by lazy { icon("run", "M11.007 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 17l5 1l.75 -1.5", "M15 21v-4l-4 -3l1 -6", "M7 12v-3l5 -1l3 3l3 1") }
+    val Repeat: ImageVector by lazy { icon("repeat", "M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3", "M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3") }
+    val TrendingUp: ImageVector by lazy { icon("trending-up", "M3 17l6 -6l4 4l8 -8", "M14 7l7 0l0 7") }
+    val TrendingDown: ImageVector by lazy { icon("trending-down", "M3 7l6 6l4 -4l8 8", "M21 10l0 7l-7 0") }
+    val Equal: ImageVector by lazy { icon("equal", "M5 10h14", "M5 14h14") }
+    val Hourglass: ImageVector by lazy { icon("hourglass", "M6.5 7h11", "M6.5 17h11", "M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1", "M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1") }
+    val HelpCircle: ImageVector by lazy { icon("help-circle", "M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0", "M12 16v.01", "M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483") }
 
     private fun icon(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(

@@ -236,7 +236,7 @@ class RemoteApi(
         if (response.contentType()?.match(ContentType.Application.Json) != true) return Problem.NotMcas(status)
         val error = runCatching { McasJson.decodeFromString(ErrorDto.serializer(), response.bodyAsText()) }.getOrNull()
             ?: return Problem.NotMcas(status)
-        return Problem.Server(status, error.error, error.message)
+        return Problem.Server(status, error.error, error.message, error.details)
     }
 }
 

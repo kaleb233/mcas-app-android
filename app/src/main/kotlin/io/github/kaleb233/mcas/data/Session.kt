@@ -430,7 +430,7 @@ class Session(
         val scope = childScope()
         val sync = if (synced) {
             val link = pairing?.let { ServerLink(it, connect(it), scope, clock, phoneZone) }
-            Sync(link, SyncEngine(database, link?.api, scope, clock, io))
+            Sync(link, SyncEngine(database, link?.api, scope, clock, io, phoneZone))
         } else {
             null
         }

@@ -119,6 +119,12 @@ fun conflictFieldLabel(field: String): Int? = when (field) {
     "excipients" -> R.string.medication_excipients
     "organSystem" -> R.string.symptom_organ_system
     "taken" -> R.string.field_intake
+    "title" -> R.string.trial_what
+    "startDate" -> R.string.trial_from
+    "endDate" -> R.string.trial_last_day
+    "amount" -> R.string.trial_how_much
+    "skippedDates" -> R.string.field_skipped_days
+    "verdict" -> R.string.trial_verdict
     else -> null
 }
 

@@ -1,23 +1,10 @@
 package io.github.kaleb233.mcas.ui.standing
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,87 +12,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.mcas.core.Rules
 import io.github.kaleb233.mcas.R
-import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.designsystem.component.ConfirmDeleteButton
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
 import io.github.kaleb233.mcas.designsystem.component.LabeledField
 import io.github.kaleb233.mcas.designsystem.component.Notice
-import io.github.kaleb233.mcas.designsystem.component.OutlineButton
 import io.github.kaleb233.mcas.designsystem.component.PickerField
-import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
 import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.SheetSurface
-import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
-import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.ui.LocalClock24
-import io.github.kaleb233.mcas.ui.components.DatePickerDialog
+import io.github.kaleb233.mcas.ui.components.DayField
+import io.github.kaleb233.mcas.ui.components.Hint
+import io.github.kaleb233.mcas.ui.components.SaveNotices
 import io.github.kaleb233.mcas.ui.components.SearchSelectDialog
 import io.github.kaleb233.mcas.ui.components.SelectOption
-import io.github.kaleb233.mcas.ui.components.TimePickerDialog
+import io.github.kaleb233.mcas.ui.components.SheetButtons
+import io.github.kaleb233.mcas.ui.components.TimesField
+import io.github.kaleb233.mcas.ui.components.attention
 import io.github.kaleb233.mcas.ui.currentLocale
-import io.github.kaleb233.mcas.ui.entry.EntryTime
 import io.github.kaleb233.mcas.ui.formatDate
 import io.github.kaleb233.mcas.ui.formatDateShort
-import io.github.kaleb233.mcas.ui.problemText
-import io.github.kaleb233.mcas.ui.timeText
 import java.time.LocalDate
-import java.time.LocalTime
 
 /** How doses, times and plans read on this phone. */
 @Composable
 fun standingTexts(): StandingTexts = StandingTexts(LocalResources.current, currentLocale, LocalClock24.current)
-
-@Composable
-private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** What [SaveNotices] has to say; when it changes, the sheet goes back to the top where it stands. */
-private fun attention(unknown: Boolean, outdated: Boolean, problem: Problem?, loadProblem: Problem?): Any? =
-    if (unknown) "unknown" else if (outdated) "outdated" else problem ?: loadProblem
-
-/** What the person has to know about the last attempt to save, the most important first. */
-@Composable
-private fun SaveNotices(unknown: Boolean, outdated: Boolean, problem: Problem?, loadProblem: Problem?) {
-    val res = LocalResources.current
-    when {
-        unknown -> Notice(stringResource(R.string.save_unknown_title), Tone.Yellow, TablerIcons.AlertCircle, text = stringResource(R.string.save_unknown_text))
-        outdated -> Notice(stringResource(R.string.standing_outdated), Tone.Yellow, TablerIcons.AlertCircle, text = stringResource(R.string.standing_outdated_text))
-        problem != null -> problemText(problem, res, writing = true).let { Notice(it.title, Tone.Red, TablerIcons.AlertCircle, text = it.text) }
-    }
-    loadProblem?.let { problemText(it, res) }?.let { Notice(it.title, Tone.Red, TablerIcons.AlertCircle, text = it.text) }
-}
-
-/** Something on the left at most, cancel and save on the right; with a very large font they wrap. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Buttons(save: String, saving: Boolean, unknown: Boolean, enabled: Boolean, onClose: () -> Unit, onSave: () -> Unit, left: (@Composable () -> Unit)? = null) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        left?.invoke()
-        Spacer(Modifier.weight(1f))
-        OutlineButton(stringResource(R.string.action_cancel), onClose)
-        val label = when {
-            saving -> stringResource(R.string.action_saving)
-            unknown -> stringResource(R.string.action_send_again)
-            else -> save
-        }
-        PrimaryButton(label, onSave, enabled = enabled && !saving)
-    }
-}
 
 // ---- The intakes of a day --------------------------------------------------------------------
 
@@ -128,7 +67,7 @@ fun IntakeSheet(state: IntakeUiState, actions: IntakeActions, modifier: Modifier
         modifier,
         closeLabel = stringResource(R.string.action_close),
         attention = attention(state.unknown, state.outdated, state.problem, state.loadProblem),
-        actions = { Buttons(stringResource(R.string.action_save), state.saving, state.unknown, !state.intakes.isNullOrEmpty(), actions.close, actions.save) },
+        actions = { SheetButtons(stringResource(R.string.action_save), state.saving, state.unknown, !state.intakes.isNullOrEmpty(), actions.close, actions.save) },
     ) {
         SaveNotices(state.unknown, state.outdated, state.problem, state.loadProblem)
         val intakes = state.intakes
@@ -183,7 +122,7 @@ fun PauseSheet(state: PauseUiState, actions: PauseActions, modifier: Modifier = 
         attention = attention(state.unknown, state.outdated, state.problem, state.loadProblem),
         actions = {
             val save = stringResource(if (state.ending) R.string.standing_end_now else if (state.off) R.string.action_save else R.string.standing_pause_now)
-            Buttons(save, state.saving, state.unknown, state.medication != null || state.unknown, actions.close, actions.save)
+            SheetButtons(save, state.saving, state.unknown, state.medication != null || state.unknown, actions.close, actions.save)
         },
     ) {
         SaveNotices(state.unknown, state.outdated, state.problem, state.loadProblem)
@@ -210,34 +149,6 @@ fun PauseSheet(state: PauseUiState, actions: PauseActions, modifier: Modifier = 
             )
         }
         Hint(stringResource(R.string.standing_discuss))
-    }
-}
-
-/** A day field with its own calendar; [onClear] for a day that need not be there. */
-@Composable
-private fun DayField(
-    label: String,
-    day: LocalDate?,
-    earliest: LocalDate?,
-    latest: LocalDate,
-    enabled: Boolean,
-    onPick: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier,
-    empty: String = "–",
-    hint: String? = null,
-    error: String? = null,
-    onClear: (() -> Unit)? = null,
-) {
-    var open by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        PickerField(label, day?.let { formatDate(it, currentLocale) } ?: empty, { open = true }, icon = TablerIcons.Calendar, enabled = enabled, error = error)
-        if (hint != null && error == null) Hint(hint)
-    }
-    if (open) {
-        DatePickerDialog(day, latest, { open = false }, earliest, onClear = onClear?.let { clear -> { open = false; clear() } }) { picked ->
-            open = false
-            onPick(picked)
-        }
     }
 }
 
@@ -272,7 +183,7 @@ fun PhaseSheet(state: PhaseUiState, actions: PhaseActions, modifier: Modifier = 
         closeLabel = stringResource(R.string.action_close),
         attention = attention(state.unknown, state.outdated, state.problem, state.loadProblem) ?: (state.confirmingDelete || state.over).takeIf { it },
         actions = {
-            Buttons(
+            SheetButtons(
                 stringResource(R.string.action_save), state.saving, state.unknown, state.draft != null, actions.close, actions.save,
                 left = if (state.mode != PhaseMode.Edit || state.unknown || state.phase == null) {
                     null
@@ -368,7 +279,10 @@ private fun Plan(draft: PhaseDraft, state: PhaseUiState, edit: ((PhaseDraft) -> 
         stringResource(R.string.standing_dose), draft.dose, { text -> edit { it.copy(dose = text) } }, mark(PhaseIssue.DoseInvalid), suffix = unit, number = true, enabled = enabled,
         error = stringResource(R.string.issue_dose).takeIf { range(PhaseIssue.DoseInvalid) },
     )
-    Times(draft.times, enabled, stringResource(R.string.standing_times_missing).takeIf { range(PhaseIssue.TimesMissing) }, edit, mark(PhaseIssue.TimesMissing))
+    TimesField(
+        stringResource(R.string.standing_times_title), draft.times, enabled, stringResource(R.string.standing_times_missing).takeIf { range(PhaseIssue.TimesMissing) },
+        { change -> edit { it.copy(times = change(it.times)) } }, mark(PhaseIssue.TimesMissing),
+    )
     LabeledField(
         stringResource(R.string.standing_rhythm), draft.everyDays, { text -> edit { it.copy(everyDays = text) } }, mark(PhaseIssue.EveryDaysRange), integer = true, enabled = enabled,
         error = stringResource(R.string.issue_range, Rules.EVERY_DAYS.first, Rules.EVERY_DAYS.last).takeIf { range(PhaseIssue.EveryDaysRange) },
@@ -395,43 +309,4 @@ private fun Plan(draft: PhaseDraft, state: PhaseUiState, edit: ((PhaseDraft) -> 
         hint = stringResource(R.string.standing_ramp_up_hint),
         error = stringResource(R.string.issue_range, Rules.RAMP_UP_DAYS.first, Rules.RAMP_UP_DAYS.last).takeIf { range(PhaseIssue.RampUpRange) },
     )
-}
-
-/** The clock times of a day: tap one to move it, the cross takes it away. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Times(times: List<String>, enabled: Boolean, error: String?, edit: ((PhaseDraft) -> PhaseDraft) -> Unit, modifier: Modifier = Modifier) {
-    // The time that is being moved; an empty one is new.
-    var picking by remember { mutableStateOf<String?>(null) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        FieldLabel(stringResource(R.string.standing_times_title))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs), itemVerticalAlignment = Alignment.CenterVertically) {
-            for (time in times) TimeChip(LocalTime.parse(time), enabled, { picking = time }) { edit { it.copy(times = it.times - time) } }
-            if (times.size < Rules.INTAKES_PER_DAY.last) SubtleButton(stringResource(R.string.standing_add_time), { if (enabled) picking = "" }, icon = TablerIcons.Plus)
-        }
-        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
-    picking?.let { moving ->
-        val initial = if (moving.isEmpty()) nextTime(times.map(LocalTime::parse)) else LocalTime.parse(moving)
-        TimePickerDialog(initial, { picking = null }) { picked ->
-            picking = null
-            edit { it.withTime(picked.format(EntryTime.HH_MM), instead = moving.ifEmpty { null }) }
-        }
-    }
-}
-
-@Composable
-private fun TimeChip(time: LocalTime, enabled: Boolean, onClick: () -> Unit, onRemove: () -> Unit) {
-    val text = timeText(time)
-    Surface(shape = RoundedCornerShape(50), color = McasTheme.extra.card, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            )
-            IconButton(onRemove, Modifier.size(40.dp), enabled = enabled) {
-                Icon(TablerIcons.X, stringResource(R.string.standing_remove_time, text), modifier = Modifier.size(16.dp))
-            }
-        }
-    }
 }

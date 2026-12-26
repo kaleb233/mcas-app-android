@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.local
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.SyncPageDto
 import com.mcas.core.merge.FieldValues
+import com.mcas.core.service.TrialService
 import com.mcas.core.store.RowStore
 import com.mcas.core.sync.PhoneSync
 import com.mcas.core.sync.SyncAnswer
@@ -17,6 +18,7 @@ import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -78,10 +80,16 @@ class SyncEngine(
     private val scope: CoroutineScope,
     clock: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    zone: () -> ZoneId = ZoneId::systemDefault,
     private val retryMs: List<Long> = listOf(30_000, 60_000, 120_000, 300_000),
 ) {
-    /** The phone's half of the sync; [LocalApi] asks it where an edit meets a change of the server. */
-    val phone = PhoneSync(database.forSync, RowStore(clock, database))
+    private val store = RowStore(clock, database)
+
+    /**
+     * The phone's half of the sync; [LocalApi] asks it where an edit meets a change of the server. What it hears of a severe
+     * reaction may hold a trial back that was planned here.
+     */
+    val phone = PhoneSync(database.forSync, store) { TrialService.holdBack(it, store, zone()) }
 
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()

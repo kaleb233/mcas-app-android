@@ -52,6 +52,7 @@ import io.github.kaleb233.mcas.ui.reactions.reactionHistory
 import io.github.kaleb233.mcas.ui.standing.standingTexts
 import io.github.kaleb233.mcas.ui.reactions.reactionOverview
 import io.github.kaleb233.mcas.ui.timeText
+import io.github.kaleb233.mcas.ui.trials.trialTexts
 import java.time.ZoneId
 
 data class ReactionActions(
@@ -171,16 +172,8 @@ private fun History(data: ReactionData, zone: ZoneId, actions: ReactionActions) 
             Text(stringResource(R.string.label_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@McasCard
         }
-        if (timeline.standing.isNotEmpty()) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(stringResource(R.string.standing_title)) }
-                    append(": ")
-                    append(standingTexts().summary(timeline.standing, data.catalog))
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        if (timeline.standing.isNotEmpty()) Constant(stringResource(R.string.standing_title), standingTexts().summary(timeline.standing, data.catalog))
+        trialTexts().summary(timeline.trials, data.catalog)?.let { Constant(stringResource(R.string.trial_during), it) }
         val entries = reactionHistory(timeline, data.catalog, episode.startTime, zone, res, locale)
         if (entries.isEmpty()) {
             Text(stringResource(R.string.reaction_history_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -198,6 +191,17 @@ private fun History(data: ReactionData, zone: ZoneId, actions: ReactionActions) 
         }
     }
 }
+
+/** What went on all the time and has no line of its own: the regular medication, a trial. */
+@Composable
+private fun Constant(title: String, text: String) = Text(
+    buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(title) }
+        append(": ")
+        append(text)
+    },
+    style = MaterialTheme.typography.bodySmall,
+)
 
 /**
  * One line of the history: the kind's icon, then time and "x h before" above what happened – the content keeps the

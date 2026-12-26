@@ -7,6 +7,7 @@ import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.ScheduleInput
 import com.mcas.core.api.ScheduleSuggestionDto
 import io.github.kaleb233.mcas.data.RowSave
+import io.github.kaleb233.mcas.ui.components.withTime
 import io.github.kaleb233.mcas.ui.entry.parseDecimal
 import io.github.kaleb233.mcas.ui.entry.plainNumber
 import kotlinx.serialization.Serializable
@@ -40,7 +41,7 @@ data class PhaseDraft(
     val startDate: LocalDate get() = LocalDate.parse(start)
     val endDate: LocalDate? get() = end?.let(LocalDate::parse)
 
-    fun withTime(time: String, instead: String? = null) = copy(times = (times - listOfNotNull(instead).toSet() + time).distinct().sorted())
+    fun withTime(time: String, instead: String? = null) = copy(times = times.withTime(time, instead))
 }
 
 fun ScheduleDto.toDraft() = PhaseDraft(

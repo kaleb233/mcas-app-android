@@ -10,14 +10,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -37,21 +37,30 @@ import com.mcas.core.api.MealInput
 import com.mcas.core.api.MedicationDefInput
 import com.mcas.core.api.ScheduleInput
 import com.mcas.core.api.ScheduleSuggestionDto
-import com.mcas.core.api.UsualMealInput
 import com.mcas.core.api.TagInput
-import io.github.kaleb233.mcas.data.reminder.OpenToday
-import io.github.kaleb233.mcas.data.reminder.Ratings
+import com.mcas.core.api.TrialInput
+import com.mcas.core.api.TrialStartInput
+import com.mcas.core.api.UsualMealInput
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.client.update
+import io.github.kaleb233.mcas.data.reminder.OpenToday
+import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.local.InProcessServer
 import io.github.kaleb233.mcas.ui.McasApp
 import io.github.kaleb233.mcas.ui.Platform
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,13 +77,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * The app itself, operated as a person would: navigation, screens and view models on the phone's real SQLite, with a
@@ -604,6 +606,87 @@ class AppFlowTest {
         until { compose.onAllNodesWithText("5 mg · 22:00").fetchSemanticsNodes().isEmpty() }
         until { graph.sync!!.engine.state.value.let { it.issues.isEmpty() && it.pending == 0 } }
         for (api in listOf(server.web, graph.session.connection!!.api)) assertEquals(listOf<Pair<String, Double?>>("22:00" to 10.0), intakes(api))
+    }
+
+    // ---- Trials (ADR 0025) -------------------------------------------------------------------
+
+    private fun trial(api: McasApi) = runBlocking { api.get(Endpoints.trialList) }.single().let { group -> group.trials.first() to group.state }
+
+    /** So much time passes while nobody looks at the app. */
+    private fun comeBackAfter(days: Int) {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        later += days * 24 * 3_600_000L
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    @Test
+    fun `a trial is started, left out for a day, ended early and judged`() {
+        setUpWithSync()
+        tap("More")
+        tap("Trials")
+        waitFor("No trial yet.", substring = true)
+        tap("Start a trial")
+        tap("Something in everyday life")
+        // Without a word about what it is, nothing is started.
+        tap("Start today")
+        waitFor("Please say what it is about.")
+        type(0, "Evening walk")
+        tap("Start today")
+        waitFor("Day 1 of 5 · Trial 1")
+        until { runBlocking { server.web.get(Endpoints.trialList) }.isNotEmpty() }
+
+        // It counts by itself; only a day without it has to be said.
+        tap("Today")
+        waitFor("counts as done")
+        tap("Not today")
+        waitFor("not done")
+        until { trial(server.web).first.skippedDates == listOf(today) }
+        comeBackAfter(days = 1)
+        waitFor("TRIAL · DAY 2 OF 5")
+        tap("End …")
+        waitFor("Yesterday was the last day · Fri 20 Nov")
+        tap("Today was the last day · Sat 21 Nov")
+        until { trial(server.web).first.let { it.endDate == "2026-11-21" && it.endsAt != null } }
+        waitFor("TRIAL · ENDED AT", substring = true)
+
+        // Two weeks as usual, and Today says that there is something to look at.
+        comeBackAfter(days = 17)
+        tap("Look at it")
+        waitFor("Your verdict")
+        tap("better")
+        until { trial(server.web).let { (trial, state) -> trial.verdict to state } == "BETTER" to "OVER" }
+        // It never was, after all: with it goes its page.
+        compose.onNodeWithContentDescription("Edit trial").performScrollTo().performClick()
+        tap("Delete")
+        waitFor("Only for trials that never took place")
+        tap("Really delete?")
+        until { runBlocking { server.web.get(Endpoints.trialList) }.isEmpty() }
+        waitFor("Tuesday 8 December")
+    }
+
+    @Test
+    fun `another dose stands beside the regular medication, and as usual is one tap`() {
+        runBlocking {
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
+            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", dose = 10.0, times = listOf("22:00"), countsFrom = TestData.NOW - 19 * 86_400_000L, id = Ids.newId()))
+            server.web.create(
+                Endpoints.trials,
+                TrialInput("DOSE", medicationDefId = medication, dose = 20.0, startDate = today, endDate = "2026-11-24", id = Ids.newId(), createdAt = TestData.NOW - 86_400_000, start = TrialStartInput()),
+            )
+        }
+        setUpWithSync()
+        waitFor("Cetirizine 20\u00a0mg")
+        tap("As usual today")
+        until { intakes(server.web) == listOf<Pair<String, Double?>>("22:00" to 10.0) }
+        tap("The other dose after all")
+        until { intakes(server.web) == listOf<Pair<String, Double?>>("22:00" to 20.0) }
+        tap("More")
+        tap("Regular medication")
+        waitFor("On trial until Tue 24 Nov: 20\u00a0mg")
+        tap("Cetirizine")
+        tap("To the trial")
+        waitFor("5 days from Fri 20 Nov")
+        assertEquals(listOf(10.0), runBlocking { server.web.get(Endpoints.scheduleList) }.map { it.dose })
     }
 
     private fun waitFor(text: String, substring: Boolean) =

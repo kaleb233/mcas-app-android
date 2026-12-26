@@ -44,14 +44,20 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 
+/** With [onClear] the dialog also offers to remove the time (optional fields). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimePickerDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+fun TimePickerDialog(initial: LocalTime, onDismiss: () -> Unit, onClear: (() -> Unit)? = null, onPick: (LocalTime) -> Unit) {
     val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour = LocalClock24.current)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton({ onPick(LocalTime.of(state.hour, state.minute)) }) { Text(stringResource(R.string.action_ok)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = {
+            Row {
+                if (onClear != null) TextButton(onClear) { Text(stringResource(R.string.action_clear)) }
+                TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
         text = { TimePicker(state) },
     )
 }
@@ -99,7 +105,15 @@ fun DatePickerDialog(
     ) { DatePicker(state) }
 }
 
-data class SelectOption(val id: String, val label: String, val group: String? = null)
+data class SelectOption(
+    val id: String,
+    val label: String,
+    val group: String? = null,
+    /** Its name alone, where the [label] says more. */
+    val name: String = label,
+    /** Shows only to whoever looks for it, so that nobody adds it once more. */
+    val hidden: Boolean = false,
+)
 
 /**
  * Search and pick from a catalogue: one or several entries; with [onCreate] a name that is not there yet can be
@@ -117,8 +131,8 @@ fun SearchSelectDialog(
 ) {
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(selected) }
-    val filtered = options.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
-    val exact = options.any { it.label.equals(query.trim(), ignoreCase = true) }
+    val filtered = options.filter { if (query.isBlank()) !it.hidden || it.id in selected else it.label.contains(query.trim(), ignoreCase = true) }
+    val exact = options.any { option -> listOf(option.name, option.label).any { it.trim().equals(query.trim(), ignoreCase = true) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

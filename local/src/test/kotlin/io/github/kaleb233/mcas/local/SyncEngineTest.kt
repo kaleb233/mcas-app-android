@@ -4,10 +4,14 @@ import com.mcas.core.api.API_REVISION
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EpisodeInput
 import com.mcas.core.api.EveningInput
 import com.mcas.core.api.FoodInput
 import com.mcas.core.api.MealInput
-import com.mcas.core.api.UsualMealInput
+import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.ScheduleInput
+import com.mcas.core.api.TrialInput
+import com.mcas.core.api.TrialStartInput
 import com.mcas.core.store.Migrations
 import com.mcas.core.store.Sql
 import com.mcas.core.store.exec
@@ -25,6 +29,13 @@ import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.delete
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.client.update
+import java.io.File
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,12 +52,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** When the sync runs, what it tells the screens, and how it gets over failures – with a server in the same process. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,7 +65,7 @@ class SyncEngineTest {
     private inner class Phone(test: TestScope, val server: InProcessServer, val database: LocalDatabase, paired: Boolean = true) {
         val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler) + SupervisorJob())
         val network = server.api()
-        val engine = SyncEngine(database, network.takeIf { paired }, scope, { test.now() }, Dispatchers.Unconfined, retryMs = listOf(30_000, 60_000))
+        val engine = SyncEngine(database, network.takeIf { paired }, scope, { test.now() }, Dispatchers.Unconfined, { berlin }, retryMs = listOf(30_000, 60_000))
         val api = LocalApi(database, { test.now() }, { berlin }, Dispatchers.Unconfined, clash = engine.phone)
         val state get() = engine.state.value
 
@@ -159,6 +164,31 @@ class SyncEngineTest {
         runCurrent()
         assertNull(phone.state.problem)
         assertEquals(listOf(100), phone.server.web.drinks().map { it.volumeMl })
+    }
+
+    @Test
+    fun `a trial planned here waits as soon as the phone hears of a severe reaction`() = syncing({ it.create(Endpoints.foods, FoodInput("Oats")) }) { phone ->
+        val oats = phone.api.get(Endpoints.catalog).foods.single().id
+        val today = LocalDate.parse(day)
+        suspend fun states() = listOf(phone.api, phone.server.web).map { side -> side.get(Endpoints.trialList).map { it.state } }
+        phone.network.down = Problem.Unreachable
+        phone.api.create(Endpoints.trials, TrialInput("FOOD", oats, startDate = "${today.plusDays(3)}", endDate = "${today.plusDays(5)}", start = TrialStartInput()))
+        phone.server.web.create(Endpoints.episodes, EpisodeInput(day, now() - 3_600_000, grade = 4, suspectedFoodIds = listOf(oats)))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertEquals(listOf(listOf("PLANNED"), emptyList()), states())
+
+        // The connection breaks after the news have come, before the plan has gone out.
+        phone.network.down = null
+        phone.network.before = { if (it === Endpoints.syncPush) throw McasException(Problem.ConnectionLost) }
+        phone.engine.now()
+        runCurrent()
+        assertEquals(Problem.ConnectionLost, phone.state.problem)
+        assertEquals(listOf(listOf("HELD"), emptyList()), states())
+        phone.network.before = {}
+        phone.engine.now()
+        runCurrent()
+        assertEquals(listOf(listOf("HELD"), listOf("HELD")), states())
+        assertEquals(emptyList(), phone.state.issues)
     }
 
     @Test
@@ -338,11 +368,11 @@ class SyncEngineTest {
         // An older server version was installed again, or the app was updated first: the reason is the server's version, not
         // a missing page or a table it does not know.
         phone.network.down = null
-        for (revision in 2..4) {
+        for (revision in 2..5) {
             phone.server.revision = revision
             phone.engine.start()
             advanceUntilIdle()
-            assertEquals(Problem.Incompatible(1, revision, "0.0.0", needed = 5), phone.state.problem)
+            assertEquals(Problem.Incompatible(1, revision, "0.0.0", needed = 6), phone.state.problem)
         }
         phone.server.revision = API_REVISION
         phone.engine.start()
@@ -425,31 +455,29 @@ class SyncEngineTest {
         assertEquals(LocalReason.Failed, assertIs<Problem.Local>(phone.state.problem).reason)
     }
 
-    /**
-     * Turns the database in [file] into the one the app before the evening answer (schema 9) would have left: no usual meals and
-     * no columns for the answer. Of the server's rows it had noted everything, also what it had no column for.
-     */
+    /** Turns the database in [file] into the one the app before trials (schema 10) would have left: it knew nothing of them. */
     private fun makeOlder(file: File) = raw(file) { sql ->
-        val added = listOf("thirst", "nightRating", "complaints")
-        sql.exec("DROP TABLE usual_meals")
-        for (column in added) sql.exec("ALTER TABLE daily_logs DROP COLUMN $column")
-        for (table in listOf("change_log", "sync_rows")) sql.exec("DELETE FROM $table WHERE tbl = 'usual_meals'")
-        sql.exec("UPDATE change_log SET snapshot = json_remove(snapshot, ${added.joinToString { "'$.$it'" }}) WHERE tbl = 'daily_logs'")
-        sql.exec("UPDATE sync_state SET value = ? WHERE key = 'loaded'", "9:" + SyncTables.all.map { it.name }.filter { it != "usual_meals" }.joinToString(","))
-        sql.exec("PRAGMA user_version = 9")
+        sql.exec("DROP TABLE trials")
+        sql.exec("ALTER TABLE food_challenges DROP COLUMN safetyConfirmedFor")
+        for (table in listOf("change_log", "sync_rows")) sql.exec("DELETE FROM $table WHERE tbl = 'trials'")
+        sql.exec("UPDATE sync_state SET value = ? WHERE key = 'loaded'", "10:" + SyncTables.all.map { it.name }.filter { it != "trials" }.joinToString(","))
+        sql.exec("PRAGMA user_version = 10")
         fun schema(db: Sql) = db.query("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name") { it.string(1) to it.string(2) }.toMap()
-        val before = raw(File(folder.newFolder(), "schema9.db")) { Migrations.migrate(it, 9); schema(it) }
+        val before = raw(File(folder.newFolder(), "schema10.db")) { Migrations.migrate(it, 10); schema(it) }
         assertEquals(before, schema(sql), "this is what the old app had")
-        assertTrue(sql.query("SELECT base FROM sync_rows WHERE tbl = 'daily_logs'") { it.string(1) }.all { "\"complaints\":1" in it }, "and noted")
     }
 
     @Test
     fun `an app that keeps more than the one before it loads that once, and what waited goes out`() = runTest {
         InProcessServer(folder.newFolder("server"), driver, { now() }, berlin).use { server ->
             suspend fun McasApi.log() = get(Endpoints.day, path = mapOf("date" to day)).dailyLog!!.let { listOf(it.energyLevel, it.thirst, it.nightRating, it.complaints) }
-            // Answered in the web app while the phone still had the old app.
-            val oats = server.web.create(Endpoints.foods, FoodInput("Oats")).id
-            val breakfast = server.web.create(Endpoints.usualMeals, UsualMealInput("Breakfast", "08:00", listOf(oats)))
+            suspend fun McasApi.taken() = get(Endpoints.day, path = mapOf("date" to day)).standing.map { it.dose }
+            // Another dose, started in the web app while the phone still had the old app.
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Famotidine", "mg")).id
+            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", dose = 20.0, times = listOf("08:00"), countsFrom = START - 10 * 86_400_000L))
+            val trial = server.web.create(
+                Endpoints.trials, TrialInput("DOSE", medicationDefId = medication, dose = 40.0, startDate = "2026-11-18", endDate = "2026-11-22", createdAt = START - 5 * 86_400_000L, start = TrialStartInput()),
+            )
             server.web.call(Endpoints.evening, EveningInput(0, -1, 1), mapOf("date" to day))
             val store = LocalStore(folder.newFolder("phone"), driver) { now() }
             store.adopt(ServerLoad(store, server.api(), { now() }, Dispatchers.Unconfined).load()).use {
@@ -465,12 +493,13 @@ class SyncEngineTest {
             val phone = Phone(this, server, store.open())
             try {
                 assertTrue(store.isSynced(phone.database))
-                assertEquals(listOf(2, null, null, null), phone.api.log(), "the old app knew nothing of it")
+                assertEquals(listOf<Double?>(20.0), phone.api.taken(), "the old app knew nothing of it")
                 phone.engine.start()
                 advanceUntilIdle()
                 for (api in listOf(phone.api, server.web)) {
-                    assertEquals(listOf(2, 0, -1, 1), api.log(), "what the old app did not know is not what the person cleared")
-                    assertEquals(listOf(breakfast.id), api.get(Endpoints.catalog).usualMeals.map { it.id })
+                    assertEquals(listOf(2, 0, -1, 1), api.log(), "one value changed, the others stay")
+                    assertEquals(listOf(trial.id), api.get(Endpoints.trialList).map { it.trialId })
+                    assertEquals(listOf<Double?>(40.0), api.taken())
                 }
                 assertEquals(listOf(200), server.web.drinks().map { it.volumeMl })
                 assertEquals(0 to 0, phone.state.pending to phone.state.issues.size)

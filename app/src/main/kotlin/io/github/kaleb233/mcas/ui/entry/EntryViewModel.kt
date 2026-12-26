@@ -52,7 +52,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** A food or tag from the 24 hours before a reaction, offered as suspect (never chosen by the app itself). */
-data class SuspectOption(val id: String, val isFood: Boolean, val hoursBefore: Int)
+/** [hoursBefore] is null if it is only known on which day it was. */
+data class SuspectOption(val id: String, val isFood: Boolean, val hoursBefore: Int?)
 
 data class EntryUiState(
     val kind: EntryKind,
@@ -451,12 +452,15 @@ class EntryViewModel(
             }
             val tags = _state.value.catalog?.tags?.associateBy(TagDto::id).orEmpty()
             fun hours(at: Long) = ((start - at) / HOUR_MS).toInt().coerceAtLeast(0)
-            val foods = timeline.meals.sortedByDescending { it.timestamp }.flatMap { meal -> meal.foodIds.map { it to hours(meal.timestamp) } }
-                .distinctBy { it.first }.map { (id, h) -> SuspectOption(id, isFood = true, hoursBefore = h) }
+            val eaten = timeline.meals.flatMap { meal -> meal.foodIds.map { it to meal.timestamp } }
+            // What is tried is eaten without an entry; if there is one, that tells when it was.
+            val tried = timeline.trials.filter { it.done && !it.logged }.mapNotNull { day -> day.trial.foodItemId?.let { it to day.timestamp } }
+            val foods = (eaten + tried).filter { (_, at) -> at == null || at in start - DAY_MS..start }.sortedByDescending { it.second ?: start }
+                .distinctBy { it.first }.map { (id, at) -> SuspectOption(id, isFood = true, hoursBefore = at?.let(::hours)) }
             val dayTags = timeline.dayTags.filter { tags[it.tagId]?.category != "SYMPTOM" }
                 .sortedByDescending { it.timestamp ?: 0 }
                 .distinctBy { it.tagId }
-                .map { SuspectOption(it.tagId, isFood = false, hoursBefore = it.timestamp?.let(::hours) ?: 0) }
+                .map { SuspectOption(it.tagId, isFood = false, hoursBefore = it.timestamp?.let(::hours)) }
             _state.update { it.copy(suspects = foods + dayTags) }
         }
     }

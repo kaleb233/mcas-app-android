@@ -119,11 +119,11 @@ class ServerLoadTest {
     @Test
     fun `a server without the sync is too old`(): Unit = runBlocking {
         server().use { server ->
-            for (revision in 2..4) {
+            for (revision in 2..5) {
                 server.revision = revision
                 val store = store()
                 val problem = assertFailsWith<McasException> { ServerLoad(store, server.api(), { now }).load() }.problem
-                assertEquals(5, assertIs<Problem.Incompatible>(problem).needed)
+                assertEquals(6, assertIs<Problem.Incompatible>(problem).needed)
                 assertEquals(emptyList(), tmp(store))
             }
         }

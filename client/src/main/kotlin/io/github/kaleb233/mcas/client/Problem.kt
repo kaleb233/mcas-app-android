@@ -16,6 +16,7 @@ import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Why a call failed, told apart so the app can say what to do about it. [outcomeUnknown] marks failures after which
@@ -59,8 +60,8 @@ sealed interface Problem {
         override val outcomeUnknown get() = status >= 500
     }
 
-    /** The server answered with an error ([ErrorCodes]); 5xx may have happened after the write. */
-    data class Server(val status: Int, val code: String, val message: String? = null) : Problem {
+    /** The server answered with an error ([ErrorCodes]) and what there is to say about it; 5xx may have happened after the write. */
+    data class Server(val status: Int, val code: String, val message: String? = null, val details: JsonElement? = null) : Problem {
         override val outcomeUnknown get() = status >= 500
 
         /** The token no longer works: the device was disconnected in the web app or the data was replaced. */

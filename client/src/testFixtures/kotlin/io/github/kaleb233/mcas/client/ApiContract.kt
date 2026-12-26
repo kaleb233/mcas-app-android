@@ -2,6 +2,7 @@ package io.github.kaleb233.mcas.client
 
 import com.mcas.core.Ids
 import com.mcas.core.Rules
+import com.mcas.core.api.ApplyVerdictInput
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
@@ -21,11 +22,11 @@ import com.mcas.core.api.ScheduleInput
 import com.mcas.core.api.ScheduleResumeInput
 import com.mcas.core.api.ScheduleStopInput
 import com.mcas.core.api.TagInput
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Test
+import com.mcas.core.api.TrialDayInput
+import com.mcas.core.api.TrialEndInput
+import com.mcas.core.api.TrialInput
+import com.mcas.core.api.TrialStartInput
+import com.mcas.core.api.TrialVerdictInput
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.test.assertEquals
@@ -33,6 +34,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Test
 
 /** The stored profile as the input that keeps it, on its own rev. */
 fun ProfileDto.asInput() = ProfileInput(
@@ -43,7 +49,7 @@ fun ProfileDto.asInput() = ProfileInput(
 /**
  * What every [McasApi] keeps, whether the paired server answers ([RemoteApi], run against the real server in the
  * integration tests) or the phone's own database (`LocalApi`, module `:local`): creates that may be repeated, merging
- * with someone else's edits, check-in, final deletes, catalogue entries in use, the regular medication and the profile.
+ * with someone else's edits, check-in, final deletes, catalogue entries in use, the regular medication, trials and the profile.
  * Each test writes on days of its own, so a server shared by all tests keeps them apart.
  */
 abstract class ApiContract {
@@ -249,6 +255,54 @@ abstract class ApiContract {
         // Never true after all: phases go, and their notes with them.
         for (row in phone.get(Endpoints.scheduleList).filter { it.medicationDefId == medication.id }) phone.delete(Endpoints.schedules, row.id, row.rev, later())
         assertEquals(emptyList(), intakes(day))
+        phone.delete(Endpoints.medications, medication.id, medication.rev, later())
+    }
+
+    @Test
+    fun `a trial stands beside the regular medication and is compared, ended and judged`(): Unit = runBlocking {
+        val day = LocalDate.of(2026, 9, 21)
+        val medication = phone.create(Endpoints.medications, MedicationDefInput("Contract tried ${Ids.newId().take(8)}", id = Ids.newId(), createdAt = created()))
+        val phase = phone.create(
+            Endpoints.schedules, ScheduleInput(medication.id, "2026-09-01", dose = 10.0, times = listOf("08:00"), countsFrom = at(day.minusDays(10), 0), id = Ids.newId(), createdAt = created()),
+        )
+        suspend fun doses(vararg days: Long) = days.map { n -> phone.get(Endpoints.day, path = mapOf("date" to day.plusDays(n).toString())).standing.single { it.medicationDefId == medication.id }.dose }
+
+        // Started once, however often it is sent; one at a time.
+        val input = TrialInput(
+            "DOSE", medicationDefId = medication.id, dose = 20.0, startDate = day.toString(), endDate = day.plusDays(4).toString(), id = Ids.newId(), createdAt = created(), start = TrialStartInput(),
+        )
+        val trial = phone.create(Endpoints.trials, input)
+        assertEquals(trial, phone.create(Endpoints.trials, input))
+        assertEquals(listOf<Double?>(10.0, 20.0, 20.0, 10.0), doses(-1, 0, 4, 5))
+        val question = mapOf("kind" to "HABIT", "title" to "Walk", "startDate" to day.plusDays(4).toString(), "endDate" to day.plusDays(6).toString())
+        assertEquals(trial.id, phone.get(Endpoints.trialCheck, query = question).overlaps?.id)
+        assertEquals(ErrorCodes.TRIAL_OVERLAP, refused { phone.create(Endpoints.trials, input.copy(kind = "OMIT", dose = null, id = Ids.newId())) })
+        assertEquals(ErrorCodes.IN_USE, refused { phone.delete(Endpoints.medications, medication.id, medication.rev, later()) })
+
+        // Left out on one day here, described there. Whoever ends it has seen what it is now.
+        val path = mapOf("id" to trial.id)
+        val without = phone.call(Endpoints.setTrialDay, TrialDayInput(false, trial.rev), path + ("date" to day.plusDays(1).toString()), editedAt = later()).value
+        assertEquals(listOf<Double?>(20.0, 10.0), doses(0, 1))
+        val described = other.update(
+            Endpoints.trials, trial.id, input.copy(skippedDates = without.skippedDates, comment = "with water", baseRev = without.rev, id = null, createdAt = null, start = null), later(),
+        ).value
+        val end = TrialEndInput(day.plusDays(2).toString(), without.rev)
+        assertEquals(ErrorCodes.STALE, refused { phone.call(Endpoints.endTrial, end, path, editedAt = later()) })
+        val ended = phone.call(Endpoints.endTrial, end.copy(baseRev = described.rev), path, editedAt = later()).value
+        assertEquals(ended, phone.call(Endpoints.endTrial, end.copy(baseRev = described.rev), path, editedAt = later()).value, "sent again it changes nothing")
+        assertEquals(listOf(day.plusDays(2).toString(), listOf(day.plusDays(1).toString()), "with water"), listOf(ended.endDate, ended.skippedDates, ended.comment))
+        assertEquals(listOf<Double?>(20.0, 10.0), doses(2, 3))
+
+        val judged = phone.call(Endpoints.setTrialVerdict, TrialVerdictInput("BETTER", ended.rev), path, editedAt = later()).value
+        val report = phone.get(Endpoints.trialReport, path = path)
+        assertEquals(listOf(trial.id, "OVER", "BETTER"), report.group.let { listOf(it.trialId, it.state, it.verdict) })
+        assertEquals(listOf("TRIAL", "SKIPPED", "TRIAL", "NEXT"), report.parts.single().days.filter { it.date in day.toString()..day.plusDays(3).toString() }.map { it.part })
+        assertEquals(ErrorCodes.NO_VERDICT, refused { phone.call(Endpoints.applyTrialVerdict, ApplyVerdictInput(1), path, editedAt = later()) })
+
+        // It never was: with it goes what it made of its days.
+        phone.delete(Endpoints.trials, trial.id, judged.rev, later())
+        assertEquals(listOf<Double?>(10.0, 10.0), doses(0, 2))
+        phone.delete(Endpoints.schedules, phase.id, phase.rev, later())
         phone.delete(Endpoints.medications, medication.id, medication.rev, later())
     }
 

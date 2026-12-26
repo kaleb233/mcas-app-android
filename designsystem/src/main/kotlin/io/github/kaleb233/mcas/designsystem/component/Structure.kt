@@ -140,7 +140,7 @@ fun SheetSurface(
                 IconButton(onClose) { Icon(TablerIcons.X, closeLabel) }
             }
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.md),
+                Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(start = Spacing.md, end = Spacing.md, bottom = if (actions == null) Spacing.md else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 content = content,
             )

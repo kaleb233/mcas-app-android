@@ -11,18 +11,16 @@ import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.SymptomDefDto
-import io.github.kaleb233.mcas.data.reminder.Ratings
+import com.mcas.core.api.TrialGroupDto
 import io.github.kaleb233.mcas.client.Answer
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.Pairing
 import io.github.kaleb233.mcas.client.TrustMode
-import io.github.kaleb233.mcas.local.InProcessServer
-import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AppSettings
 import io.github.kaleb233.mcas.data.Connectivity
-import io.github.kaleb233.mcas.data.PairingStore
 import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.PairingStore
 import io.github.kaleb233.mcas.data.ReminderSetting
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.Session
@@ -33,14 +31,21 @@ import io.github.kaleb233.mcas.data.backup.BackupScheduler
 import io.github.kaleb233.mcas.data.backup.BackupService
 import io.github.kaleb233.mcas.data.backup.BackupStore
 import io.github.kaleb233.mcas.data.backup.Documents
+import io.github.kaleb233.mcas.data.reminder.Ratings
+import io.github.kaleb233.mcas.local.InProcessServer
+import io.github.kaleb233.mcas.local.LocalStore
+import java.io.File
+import java.nio.file.Files
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -49,10 +54,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
-import java.io.File
-import java.nio.file.Files
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 /** One call as the fake server saw it. */
 data class Call(val endpoint: Endpoint<*, *>, val input: Any?, val path: Map<String, String>, val query: Map<String, String?>, val editedAt: Long?)
@@ -71,6 +72,7 @@ class FakeApi : McasApi {
         on(Endpoints.catalog) { CATALOG }
         on(Endpoints.info) { INFO }
         on(Endpoints.days) { emptyList<DaySummaryDto>() }
+        on(Endpoints.trialList) { emptyList<TrialGroupDto>() }
     }
 
     fun on(endpoint: Endpoint<*, *>, answer: suspend (Call) -> Any?) {

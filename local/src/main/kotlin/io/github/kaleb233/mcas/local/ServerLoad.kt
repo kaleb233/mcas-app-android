@@ -46,7 +46,8 @@ class ServerLoad(
             database = it
             _progress.value = LoadProgress()
         }
-        val phone = PhoneSync(db.forSync, RowStore(clock, db))
+        // What follows from the entries the server has settled; the first sync looks once more.
+        val phone = PhoneSync(db.forSync, RowStore(clock, db)) { }
         try {
             phone.run(
                 changes = { position ->
