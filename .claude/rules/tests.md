@@ -14,8 +14,9 @@ paths:
 
 - Tests: JUnit 4 + Robolectric 4.18 (`@Config(sdk = [36])`, `@GraphicsMode(NATIVE)`) + Roborazzi 1.79. Die eigene
   Datenbank läuft in Unit-Tests auf echtem SQLite (Bibliothek des Rechners, siehe Stolpersteine) und je CI-Lauf auf
-  Emulatoren mit Android 10 und 16 (`app/src/androidTest`: `StandaloneDeviceTest`, `SyncDeviceTest`, `ReminderDeviceTest` –
-  der tippt mit UI Automator auf die Benachrichtigung; Bilder davon als Artefakt `shade-android-…`). Abgleich: `core`s
+  Emulatoren mit Android 10 und 16 (`app/src/androidTest`: `StandaloneDeviceTest`, `SyncDeviceTest`, `ReminderDeviceTest`,
+  `ReactionDeviceTest` – die beiden letzten tippen mit UI Automator auf Benachrichtigung und Kachel (`Screen`); Bilder davon als Artefakt
+  `shade-android-…`). Abgleich: `core`s
   `SyncContract` auf diesem SQLite, `SyncEngineTest` mit `InProcessServer`, `:local:integrationTest` gegen den echten
   Server. `:app:appFlowTest` (`AppFlowTest`) bedient die ganze App: Navigation, Ansichten, ViewModels, SQLite. Update-Test
   (`scripts/update_test.py`, Emulator mit Android 16): vorige Version einrichten und etwas erfassen, diese darüber

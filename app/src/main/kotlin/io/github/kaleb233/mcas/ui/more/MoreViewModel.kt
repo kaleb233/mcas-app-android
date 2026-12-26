@@ -43,6 +43,10 @@ data class MoreData(
     val backup: BackupState = BackupState(),
     /** Android does not show the app's notifications: the reminder has no effect. */
     val reminderBlocked: Boolean = false,
+    /** The same for a reaction that goes on: only Today knows about it. */
+    val reactionBlocked: Boolean = false,
+    /** Android was asked for the permission since this page was opened: it does not ask again after a no. */
+    val askedToNotify: Boolean = false,
 )
 
 class MoreViewModel(private val graph: AppGraph) : ViewModel() {
@@ -73,7 +77,9 @@ class MoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /** The person comes to this screen, maybe from the phone's settings. */
-    fun shown() = _state.update { it.copy(reminderBlocked = !graph.reminder.allowed) }
+    fun shown() = _state.update { it.copy(reminderBlocked = !graph.reminder.allowed, reactionBlocked = !graph.reactions.allowed) }
+
+    fun askedToNotify() = _state.update { it.copy(askedToNotify = true) }
 
     fun setReminder(setting: ReminderSetting) {
         graph.appScope.launch { graph.reminder.set(setting) }

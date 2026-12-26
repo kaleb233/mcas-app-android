@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The button on the home screen (ReactionWidget). Drawn by the launcher: only views that RemoteViews know. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:contentDescription="@string/quick_button"
+    android:foreground="?android:attr/selectableItemBackground"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="8dp"
+    tools:targetApi="31">
+
+    <ImageView
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/widget_icon"
+        android:importantForAccessibility="no"
+        android:padding="7dp"
+        android:src="@drawable/ic_reaction" />
+
+    <!-- Two words on two lines where it is narrow, as large as there is room: never broken within a word. -->
+    <TextView
+        android:id="@+id/reaction_text"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:layout_weight="1"
+        android:autoSizeMaxTextSize="16sp"
+        android:autoSizeMinTextSize="9dp"
+        android:autoSizeTextType="uniform"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical"
+        android:hyphenationFrequency="none"
+        android:importantForAccessibility="no"
+        android:maxLines="2"
+        android:text="@string/quick_button"
+        android:textColor="@color/widget_text" />
+</LinearLayout>

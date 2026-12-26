@@ -106,7 +106,7 @@ suspend fun <I, O> sendRow(
     endpoint: Endpoint<I, O>,
     serializer: KSerializer<I>,
     fresh: () -> I,
-    persist: (RowSave) -> Unit,
+    persist: suspend (RowSave) -> Unit,
     path: Map<String, String> = emptyMap(),
     query: Map<String, String?> = emptyMap(),
     arrived: (suspend (I) -> O?)? = null,

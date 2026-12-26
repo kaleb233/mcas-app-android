@@ -22,4 +22,15 @@
     <color name="reminder_yes">#006B5E</color>
     <color name="on_reminder_yes">#FFFFFF</color>
     <color name="reminder_outline">#6F7975</color>
+
+    <!-- The button on the home screen, drawn by the launcher: the app's card and the red of a reaction (Palette, Tone.Red). -->
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_text">#171D1B</color>
+    <color name="widget_red">#C92A2A</color>
+    <color name="widget_red_light">#FFE3E3</color>
+
+    <!-- Behind the signs in the menu of the app's icon, the same by day and night. -->
+    <color name="shortcut_reaction">#FFE3E3</color>
+    <color name="shortcut_drink">#D0EBFF</color>
+    <color name="shortcut_meal">#FFE8CC</color>
 </resources>

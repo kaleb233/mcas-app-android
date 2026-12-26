@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on the app's icon. The package is the build's own (application_id), for previews stand beside the release. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_reaction"
+        android:shortcutId="reaction"
+        android:shortcutLongLabel="@string/quick_button"
+        android:shortcutShortLabel="@string/quick_button">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.kaleb233.mcas.ui.reaction.QuickReactionActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_drink"
+        android:shortcutId="drink"
+        android:shortcutLongLabel="@string/kind_drink"
+        android:shortcutShortLabel="@string/kind_drink">
+        <intent
+            android:action="io.github.kaleb233.mcas.NEW_ENTRY"
+            android:data="mcas-entry:Drink"
+            android:targetClass="io.github.kaleb233.mcas.MainActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_meal"
+        android:shortcutId="meal"
+        android:shortcutLongLabel="@string/kind_meal"
+        android:shortcutShortLabel="@string/kind_meal">
+        <intent
+            android:action="io.github.kaleb233.mcas.NEW_ENTRY"
+            android:data="mcas-entry:Meal"
+            android:targetClass="io.github.kaleb233.mcas.MainActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+</shortcuts>

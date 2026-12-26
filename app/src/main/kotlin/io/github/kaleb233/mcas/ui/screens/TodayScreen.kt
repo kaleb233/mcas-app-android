@@ -47,6 +47,8 @@ import com.mcas.core.api.Protocol.DailyLogFields
 import com.mcas.core.api.TrialDayDto
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
+import io.github.kaleb233.mcas.data.RowState
+import io.github.kaleb233.mcas.data.reaction.QuickReaction
 import io.github.kaleb233.mcas.data.reminder.Filled
 import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.designsystem.component.ActionChip
@@ -56,9 +58,12 @@ import io.github.kaleb233.mcas.designsystem.component.ChipGroup
 import io.github.kaleb233.mcas.designsystem.component.ChoiceChip
 import io.github.kaleb233.mcas.designsystem.component.ConnectionBanner
 import io.github.kaleb233.mcas.designsystem.component.DateSwitcher
+import io.github.kaleb233.mcas.designsystem.component.DoctorBadge
+import io.github.kaleb233.mcas.designsystem.component.EmergencyButton
 import io.github.kaleb233.mcas.designsystem.component.EmptyState
 import io.github.kaleb233.mcas.designsystem.component.EnergyPicker
 import io.github.kaleb233.mcas.designsystem.component.FieldLabel
+import io.github.kaleb233.mcas.designsystem.component.GradeTile
 import io.github.kaleb233.mcas.designsystem.component.LabeledField
 import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.Notice
@@ -74,6 +79,7 @@ import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.TimelineRow
 import io.github.kaleb233.mcas.designsystem.component.TonalButton
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
+import io.github.kaleb233.mcas.designsystem.theme.DomainTones
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
 import io.github.kaleb233.mcas.designsystem.theme.wholeWords
@@ -88,6 +94,9 @@ import io.github.kaleb233.mcas.ui.formatDateShort
 import io.github.kaleb233.mcas.ui.formatDayHeader
 import io.github.kaleb233.mcas.ui.formatDecimal
 import io.github.kaleb233.mcas.ui.formatInt
+import io.github.kaleb233.mcas.ui.gradeHint
+import io.github.kaleb233.mcas.ui.gradeLabel
+import io.github.kaleb233.mcas.ui.gradeWord
 import io.github.kaleb233.mcas.ui.problemText
 import io.github.kaleb233.mcas.ui.standing.IntakeMark
 import io.github.kaleb233.mcas.ui.standing.IntakeState
@@ -133,6 +142,7 @@ data class TodayActions(
     /** The energy of a day the card on top asks about; null takes the value back. */
     val fillEnergy: (LocalDate, Int?) -> Unit = { _, _ -> },
     val evening: EveningActions = EveningActions(),
+    val reaction: ReactionTodayActions = ReactionTodayActions(),
     /** Enters a usual meal on this day. */
     val enterMeal: (DayUsualMealDto) -> Unit = {},
     val openUsualMeals: () -> Unit = {},
@@ -149,6 +159,16 @@ data class TodayActions(
     val openBackups: () -> Unit = {},
     val openSync: () -> Unit = {},
     val openSettle: () -> Unit = {},
+)
+
+/** Reactions that are open: how severe one is, that it is over, that it was none, and the sheets for the rest. */
+data class ReactionTodayActions(
+    val grade: (QuickReaction, Int) -> Unit = { _, _ -> },
+    val over: (QuickReaction) -> Unit = {},
+    val mistake: (QuickReaction) -> Unit = {},
+    val symptoms: (QuickReaction) -> Unit = {},
+    val edit: (QuickReaction) -> Unit = {},
+    val dial: (String) -> Unit = {},
 )
 
 /** The evening question (ADR 0024): "yes" for a day, "no" and later changes open the form. */
@@ -217,6 +237,8 @@ fun TodayScreen(
                 OutlineButton(stringResource(R.string.action_open_backups), actions.openBackups, icon = TablerIcons.Database)
             }
             data.syncNotice?.let { SyncNoticeView(it, zone, actions) }
+            // Before everything else: nothing here is as urgent as a reaction that goes on.
+            if (data.date == data.today) for (reaction in data.reactions) OpenReactionCard(reaction, data, zone, actions.reaction)
             val form = data.eveningForm
             if (form != null && !form.inCheckIn) McasCard { EveningFields(form, data.today, actions) }
             val open = openDays(data.energyDays, data.evenings.filter { it.date != form?.date })
@@ -280,6 +302,59 @@ fun TodayScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A reaction that was begun with one tap or goes on: first how severe it is, then whether it is over and what came with it. */
+@Composable
+private fun OpenReactionCard(reaction: QuickReaction, data: TodayData, zone: ZoneId, actions: ReactionTodayActions) {
+    val time = timeText(Instant.ofEpochMilli(reaction.start).atZone(zone).toLocalTime())
+    val grade = reaction.grade
+    val end = reaction.end
+    McasCard(highlighted = true) {
+        if (grade == null) {
+            val day = LocalDate.parse(reaction.day)
+            CardTitle(if (day == data.today) stringResource(R.string.quick_today_ask, time) else stringResource(R.string.quick_today_ask_day, formatDateShort(day, currentLocale), time))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                // With a very large font, two by two.
+                maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4,
+            ) {
+                for (level in Rules.EPISODE_GRADE.map { it.toInt() }) {
+                    GradeTile(
+                        level, stringResource(gradeWord(level)), spoken = "${stringResource(gradeLabel(level))}. ${stringResource(gradeHint(level))}",
+                        onClick = { actions.grade(reaction, level) }, modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            SubtleButton(stringResource(R.string.quick_mistake), { actions.mistake(reaction) })
+            return@McasCard
+        }
+        val span = if (end == null) stringResource(R.string.quick_since, time) else stringResource(R.string.quick_was, "$time – ${timeText(Instant.ofEpochMilli(end).atZone(zone).toLocalTime())}")
+        // The badge goes below the title where a large font needs the room.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Spacing.xxs), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(span, Modifier.padding(end = Spacing.xs), style = MaterialTheme.typography.titleMedium.wholeWords())
+            StatusBadge(stringResource(gradeLabel(grade)), DomainTones.grade(grade), caps = false)
+        }
+        if (Rules.discussWithDoctor(grade, emptyList())) DoctorBadge(stringResource(R.string.reaction_doctor))
+        if (grade >= 4 && end == null) {
+            Notice(stringResource(R.string.reaction_emergency_title), Tone.Red, TablerIcons.AlertTriangle, text = stringResource(R.string.reaction_emergency_text))
+            EmergencyButton(stringResource(R.string.quick_call), { actions.dial(EMERGENCY_CALL) })
+        }
+        val failed = reaction.id in data.reactionProblems
+        when {
+            failed -> FailedNotice(Filled.Failed(data.reactionProblems[reaction.id]))
+            reaction.waits -> Notice(stringResource(R.string.energy_waiting), Tone.Yellow, TablerIcons.Clock)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (end == null) PrimaryButton(stringResource(R.string.quick_over), { actions.over(reaction) }, icon = TablerIcons.Check)
+            // The sheets work on what the journal has.
+            if (!reaction.waits) {
+                OutlineButton(stringResource(R.string.quick_symptoms), { actions.symptoms(reaction) }, icon = TablerIcons.Stethoscope)
+                SubtleButton(stringResource(R.string.quick_edit), { actions.edit(reaction) }, icon = TablerIcons.Pencil)
+            }
+            if (failed && reaction.row.state == RowState.Pending) SubtleButton(stringResource(R.string.quick_mistake), { actions.mistake(reaction) })
         }
     }
 }

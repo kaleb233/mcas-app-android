@@ -28,6 +28,9 @@ import io.github.kaleb233.mcas.data.backup.AndroidDocuments
 import io.github.kaleb233.mcas.data.backup.BackupService
 import io.github.kaleb233.mcas.data.backup.DataStoreBackupStore
 import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
+import io.github.kaleb233.mcas.data.reaction.AndroidReactionNotifier
+import io.github.kaleb233.mcas.data.reaction.DataStoreReactionStore
+import io.github.kaleb233.mcas.data.reaction.QuickReactions
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderAlarm
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderNotifier
 import io.github.kaleb233.mcas.data.reminder.DailyEnergy
@@ -90,6 +93,8 @@ class AppGraph(
     val energy: DailyEnergy,
     val evening: DailyEvening,
     val reminder: Reminder,
+    /** Reactions begun with one tap, until the journal has all of them. */
+    val reactions: QuickReactions,
     /** Saves continue here when their sheet is closed (ADR 0018: a save is never cut off by navigation). */
     val appScope: CoroutineScope,
     val clock: () -> Long = System::currentTimeMillis,
@@ -174,8 +179,8 @@ class AppGraph(
 
     /** Saves the answers of the person that wait; false as long as one still has to. */
     suspend fun deliver(): Boolean {
-        val energy = energy.deliver()
-        return evening.deliver() && energy
+        // Each in any case, whatever becomes of the others.
+        return listOf(reactions.deliver(), energy.deliver(), evening.deliver()).all { it }
     }
 
     /** Answers that wait are saved as soon as there is data to save them in, and forgotten when there is none any more. */
@@ -184,7 +189,10 @@ class AppGraph(
             session.state.collect { state ->
                 when (state) {
                     is SessionState.Ready -> deliver()
-                    SessionState.NotSetUp -> reminder.forget()
+                    SessionState.NotSetUp -> {
+                        reminder.forget()
+                        reactions.forget()
+                    }
                     else -> Unit
                 }
             }
@@ -211,7 +219,8 @@ class AppGraph(
             val energy = DailyEnergy(session, reminders, retry)
             val evening = DailyEvening(session, reminders, retry)
             val reminder = Reminder(session, energy, evening, settings, reminders, AndroidReminderAlarm(context), AndroidReminderNotifier(context))
-            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, evening, reminder, scope)
+            val reactions = QuickReactions(session, DataStoreReactionStore(context), retry, AndroidReactionNotifier(context))
+            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, evening, reminder, reactions, scope)
             scope.launch {
                 session.load()
                 backups.ensureScheduled()

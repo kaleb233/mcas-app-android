@@ -33,6 +33,7 @@ import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.designsystem.theme.Radii
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
+import io.github.kaleb233.mcas.designsystem.theme.wholeWords
 
 /**
  * A notice in the web app's alert style: tinted background, icon, title and text. [filled] is reserved for
@@ -57,7 +58,7 @@ fun Notice(
     ) {
         Icon(icon, null, tint = content, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = content)
+            Text(title, style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.Bold, color = content)
             if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, color = content)
             for (line in lines) Text("• $line", style = MaterialTheme.typography.bodySmall, color = content)
         }

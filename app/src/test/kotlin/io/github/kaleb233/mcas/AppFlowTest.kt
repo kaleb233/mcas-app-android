@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -40,6 +41,8 @@ import com.mcas.core.PairingLink
 import com.mcas.core.api.DrinkDto
 import com.mcas.core.api.DrinkInput
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EpisodeInput
+import com.mcas.core.api.EpisodeSummaryDto
 import com.mcas.core.api.FoodInput
 import com.mcas.core.api.MealInput
 import com.mcas.core.api.MedicationDefInput
@@ -57,10 +60,10 @@ import io.github.kaleb233.mcas.client.create
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.client.update
 import io.github.kaleb233.mcas.data.LocalConnection
-import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.local.InProcessServer
+import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.McasApp
 import io.github.kaleb233.mcas.ui.Platform
 import io.github.kaleb233.mcas.ui.formatDayHeader
@@ -114,9 +117,10 @@ class AppFlowTest {
     private lateinit var network: InProcessServer.DeviceApi
     private lateinit var graph: AppGraph
     private val reminders = ReminderFakes()
+    private val reactions = ReactionFakes()
 
-    /** The reminder's notification was tapped beside its scale. */
-    private var openToday by mutableStateOf<OpenToday?>(null)
+    /** The app was opened from outside: a notification, the app's icon, the window of a reaction. */
+    private var opening by mutableStateOf<Opening?>(null)
 
     /** The camera has opened the link of a QR code. */
     private var link by mutableStateOf<PairingLink?>(null)
@@ -127,8 +131,10 @@ class AppFlowTest {
     }
 
     /** With [different], "no" was tapped. Written outside the app: once other tests have run in this JVM, nobody else passes it on. */
-    private fun tapReminder(different: LocalDate? = null) {
-        openToday = OpenToday(different)
+    private fun tapReminder(different: LocalDate? = null) = open(OpenToday(different))
+
+    private fun open(from: Opening) {
+        opening = from
         Snapshot.sendApplyNotifications()
     }
 
@@ -146,12 +152,12 @@ class AppFlowTest {
         server = testServer(folder.newFolder("server"), ::now)
         network = server.api()
         runBlocking { server.web.create(Endpoints.drinks, drink(250)) }
-        graph = syncGraph(folder.root.resolve("phone"), network, scope, MemoryPairingStore(), clock = ::now, reminders = reminders)
+        graph = syncGraph(folder.root.resolve("phone"), network, scope, MemoryPairingStore(), clock = ::now, reminders = reminders, reactions = reactions)
         compose.activityRule.scenario.onActivity { graph.runWhileVisible(it.lifecycle) }
         scope.launch { graph.session.load() }
         val platform = Platform(openCamera = { true }, deviceName = "Pixel 9", language = { LanguageChoice.System }, setLanguage = null)
         compose.setContent {
-            McasTheme { McasApp(graph, link, onLinkUsed = { link = null }, platform = platform, openToday = openToday, onTodayOpened = { openToday = null }) }
+            McasTheme { McasApp(graph, link, onLinkUsed = { link = null }, platform = platform, opening = opening, onOpened = { opening = null }) }
         }
     }
 
@@ -179,9 +185,9 @@ class AppFlowTest {
         throw AssertionError("waited in vain, the screen shows: $texts\nsync: ${graph.sync?.engine?.state?.value}", e)
     }
 
-    private fun waitFor(text: String): SemanticsNodeInteraction {
-        until { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-        return compose.onAllNodesWithText(text).onFirst()
+    private fun waitFor(text: String, substring: Boolean = false, ignoreCase: Boolean = false): SemanticsNodeInteraction {
+        until { compose.onAllNodesWithText(text, substring, ignoreCase).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onAllNodesWithText(text, substring, ignoreCase).onFirst()
     }
 
     private fun tap(text: String) {
@@ -459,13 +465,13 @@ class AppFlowTest {
         waitFor("250 ml")
         until { !shows("Energy today?") }
         assertTrue(shows("Energy"))
-        assertNull(openToday)
+        assertNull(opening)
 
         // Nothing the person is typing is closed for the reminder.
         tap("Drink")
         waitFor("Container")
         tapReminder()
-        until { openToday == null }
+        until { opening == null }
         assertTrue(shows("Container"))
     }
 
@@ -504,6 +510,63 @@ class AppFlowTest {
         tap("History")
         waitFor("Open day")
         marked(day(27))
+    }
+
+    // ---- A reaction with one tap ------------------------------------------------------------
+
+    private fun tapGrade(grade: String) {
+        until { compose.onAllNodes(hasContentDescription(grade, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription(grade, substring = true)).performClick()
+    }
+
+    private fun reactions(): List<EpisodeSummaryDto> = runBlocking { server.web.get(Endpoints.episodeList) }
+
+    @Test
+    fun `a reaction from the tap over its symptoms to its end, all of it in the journal of the server`() {
+        setUpWithSync()
+        // What the tile does. The window was closed with "later".
+        scope.launch { graph.reactions.begin() }
+        until { compose.onAllNodesWithText("how severe?", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(emptyList(), reactions())
+        tapGrade("Grade 2")
+        waitFor("Reaction since", substring = true)
+        tap("What came with it?")
+        waitFor("Part of reaction")
+        tap("Flushing")
+        tap("Itching")
+        tap("Save 2 symptoms")
+        tap("It’s over")
+        until { compose.onAllNodesWithText("Reaction since", substring = true).fetchSemanticsNodes().isEmpty() }
+        until { reactions().singleOrNull()?.episode?.endTime != null }
+        val reaction = reactions().single()
+        assertEquals(2 to 2, reaction.episode.grade to reaction.symptomDefIds.size)
+        assertEquals(emptyList(), reactions.store.state.value)
+    }
+
+    @Test
+    fun `one that was begun in the web app is ended here, and the notification leads to its symptoms`() {
+        val begun = runBlocking { server.web.create(Endpoints.episodes, EpisodeInput(today, now() - 30 * 60_000, grade = 3)) }
+        setUpWithSync()
+        waitFor("Reaction since", substring = true)
+        waitFor("Discuss with a doctor", ignoreCase = true)
+        open(OpenSymptoms(begun.id, LocalDate.parse(today)))
+        waitFor("Part of reaction")
+        compose.onNodeWithContentDescription("Close").performClick()
+        tap("It’s over")
+        until { reactions().single().episode.endTime != null }
+    }
+
+    @Test
+    fun `the app's icon leads to a new entry, but not away from one, unless the emergency card is needed`() {
+        setUpWithSync()
+        open(OpenEntry(EntryKind.Meal))
+        waitFor("Meal · ", substring = true)
+        open(OpenEntry(EntryKind.Drink))
+        until { opening == null }
+        waitFor("Meal · ", substring = true)
+        open(OpenCard)
+        until { compose.onAllNodesWithText("Emergency card", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodesWithText("Meal · ", substring = true).fetchSemanticsNodes().size)
     }
 
     // ---- Everything as usual (ADR 0024) -----------------------------------------------------
@@ -571,7 +634,7 @@ class AppFlowTest {
         // A tap beside the buttons leaves what was filled in.
         waitFor("What was different?")
         tapReminder()
-        until { openToday == null }
+        until { opening == null }
         assertTrue(shows("What was different?") && shows("Log a symptom"))
         tap("Save")
         until { runBlocking { server.web.get(Endpoints.day, path = mapOf("date" to "$yesterday")) }.let { Ratings.of(it.dailyLog) == Ratings(0, 0, 1) && it.meals.size == 1 } }
@@ -653,7 +716,7 @@ class AppFlowTest {
         waitFor("Choose a medication.")
         waitFor("At least one time, so it can count without entries.")
         tapReminder()
-        until { openToday == null }
+        until { opening == null }
         waitFor("Choose a medication.")
         tap("Cancel")
         tap("Today")

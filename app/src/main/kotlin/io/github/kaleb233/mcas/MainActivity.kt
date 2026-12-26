@@ -1,8 +1,12 @@
 package io.github.kaleb233.mcas
 
 import android.app.LocaleManager
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,7 +19,9 @@ import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -23,11 +29,12 @@ import androidx.compose.runtime.getValue
 import com.mcas.core.PairingLink
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.ThemeChoice
-import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
 import io.github.kaleb233.mcas.ui.LocalClock24
 import io.github.kaleb233.mcas.ui.McasApp
 import io.github.kaleb233.mcas.ui.Platform
+import io.github.kaleb233.mcas.ui.reaction.ReactionTile
+import io.github.kaleb233.mcas.ui.reaction.ReactionWidget
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -35,8 +42,8 @@ class MainActivity : ComponentActivity() {
     /** A pairing link waiting to be shown; taken once, never again from the recent-apps list. */
     private val link = MutableStateFlow<PairingLink?>(null)
 
-    /** Opened from the reminder: the app goes to Today, where it asks. */
-    private val toToday = MutableStateFlow<OpenToday?>(null)
+    /** Where the app was opened from outside: the reminder, a reaction, the app's icon. */
+    private val opening = MutableStateFlow<Opening?>(null)
 
     @Volatile
     private var ready = false
@@ -48,6 +55,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         if (savedInstanceState == null) take(intent) else link.value = savedInstanceState.getString(LINK)?.let(PairingLink::parse)
         val graph = (application as McasApplication).graph
+        ReactionWidget.refresh(this)
 
         // The first frame waits until settings and data are read, so the setup never flashes up for an app in use.
         val content = findViewById<View>(android.R.id.content)
@@ -66,23 +74,20 @@ class MainActivity : ComponentActivity() {
             setLanguage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::setLanguage else null,
             dial = ::dial,
             openNotificationSettings = ::openNotificationSettings,
+            addReactionTile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::addReactionTile else null,
+            addReactionButton = if (AppWidgetManager.getInstance(this)?.isRequestPinAppWidgetSupported == true) ::addReactionButton else null,
         )
         setContent {
             val settings by graph.settings.settings.collectAsState(initial = null)
             val session by graph.session.state.collectAsState()
             val pending by link.collectAsState()
-            val openToday by toToday.collectAsState()
+            val open by opening.collectAsState()
             // Read here, not in the effect: only what the composition itself reads runs it again when it changes.
             val loaded = settings != null && session != SessionState.Loading
             SideEffect { ready = loaded }
-            val dark = when (settings?.theme) {
-                ThemeChoice.Light -> false
-                ThemeChoice.Dark -> true
-                else -> isSystemInDarkTheme()
-            }
             CompositionLocalProvider(LocalClock24 provides DateFormat.is24HourFormat(this)) {
-                McasTheme(darkTheme = dark) {
-                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform, openToday = openToday, onTodayOpened = { toToday.value = null })
+                McasTheme(darkTheme = isDark(settings?.theme)) {
+                    McasApp(graph, pending, onLinkUsed = { link.value = null }, platform = platform, opening = open, onOpened = { opening.value = null })
                 }
             }
         }
@@ -101,8 +106,8 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        OpenToday.of(intent)?.let {
-            toToday.value = it
+        Opening.of(intent)?.let {
+            opening.value = it
             return
         }
         val data = intent.dataString ?: return
@@ -127,6 +132,19 @@ class MainActivity : ComponentActivity() {
         } catch (e: ActivityNotFoundException) {
             // A tablet without telephony: the number stays visible on the card.
         }
+    }
+
+    /** Android asks the person whether they want the tile, and knows if it is there already. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun addReactionTile() {
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, ReactionTile::class.java), getString(R.string.quick_tile), Icon.createWithResource(this, R.drawable.ic_reaction), mainExecutor,
+        ) {}
+    }
+
+    /** The home screen asks the person where to put the button. */
+    private fun addReactionButton() {
+        AppWidgetManager.getInstance(this).requestPinAppWidget(ComponentName(this, ReactionWidget::class.java), null, null)
     }
 
     /** The system's page with the notifications of this app. */
@@ -154,4 +172,12 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val LINK = "link"
     }
+}
+
+/** Whether the app is dark: as the person chose in the app, otherwise like the phone. */
+@Composable
+internal fun isDark(choice: ThemeChoice?): Boolean = when (choice) {
+    ThemeChoice.Light -> false
+    ThemeChoice.Dark -> true
+    else -> isSystemInDarkTheme()
 }

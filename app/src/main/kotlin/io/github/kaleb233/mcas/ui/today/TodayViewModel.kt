@@ -20,6 +20,8 @@ import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.backup.BackupState
+import io.github.kaleb233.mcas.data.reaction.Kept
+import io.github.kaleb233.mcas.data.reaction.QuickReaction
 import io.github.kaleb233.mcas.data.reminder.DailyEvening
 import io.github.kaleb233.mcas.data.reminder.EveningAnswer
 import io.github.kaleb233.mcas.data.reminder.Filled
@@ -96,6 +98,10 @@ data class TodayData(
     /** They could not be loaded: whether to stop is not known then, and that has to be said. */
     val trialsUnknown: Boolean = false,
     val savingTrial: Boolean = false,
+    /** Reactions that nobody has said yet how severe or that go on, and those the journal does not have yet; the latest first. */
+    val reactions: List<QuickReaction> = emptyList(),
+    /** Why the journal did not take one of them, by its id. */
+    val reactionProblems: Map<String, Problem?> = emptyMap(),
 ) {
     /** Another form would take the place of this one, and with it what the person has said there. */
     val canOpenEvening: Boolean get() = eveningForm?.let { it.changed || it.saving } != true
@@ -199,6 +205,11 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         }
         viewModelScope.launch { graph.evening.waiting.combine(graph.evening.outcomes, ::Pair).collect { (waiting, became) -> showWaitingEvenings(waiting, became) } }
         viewModelScope.launch { graph.settings.settings.collect { settings -> reminderTime = settings.reminder.takeIf { it.on }?.time } }
+        viewModelScope.launch {
+            graph.reactions.kept.combine(graph.reactions.problems, ::Pair).collect { (kept, problems) ->
+                _state.update { it.copy(reactions = kept.filter(::isOpen).sortedByDescending(QuickReaction::start), reactionProblems = problems) }
+            }
+        }
         load()
     }
 
@@ -284,6 +295,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
                     showEnergy()
                     // On any day of a trial: something severe is often entered for the day before.
                     if (date == today() || day.trials.isNotEmpty()) launch { loadTrials(api) }
+                    if (date == today()) launch { loadReactions(api, date) }
                     learnEvenings(api, day, recent?.await().orEmpty())
                     showEvenings()
                 }
@@ -302,6 +314,41 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
             return _state.update { it.copy(trialsUnknown = true) }
         }
         _state.update { it.copy(trials = trials, trialsUnknown = false) }
+    }
+
+    // ---- Reactions that are open -----------------------------------------------------------
+
+    private fun isOpen(reaction: QuickReaction): Boolean = reaction.grade == null || reaction.waits || reaction.goesOn(graph.clock())
+
+    /** Those of the web app and of other devices, too: what is over or gone there is not asked about here. */
+    private suspend fun loadReactions(api: McasApi, today: LocalDate) {
+        val from = today.minusDays(1)
+        try {
+            graph.reactions.learn(from, today) { api.get(Endpoints.episodeList, query = mapOf("from" to from.toString(), "to" to today.toString())).map { it.episode } }
+        } catch (e: McasException) {
+            // The day says what is wrong; the reactions stay as they were.
+        }
+    }
+
+    fun gradeReaction(reaction: QuickReaction, grade: Int) = say { graph.reactions.grade(reaction.id, grade) }
+
+    fun overReaction(reaction: QuickReaction) = graph.clock().let { at -> say { graph.reactions.over(reaction.id, at) } }
+
+    fun discardReaction(reaction: QuickReaction) {
+        graph.appScope.launch { graph.reactions.discard(reaction.id) }
+    }
+
+    /** Goes on when the person leaves the screen. What has not reached the journal says so in its card. */
+    private fun say(what: suspend () -> Kept) {
+        // What is being loaded was read before that.
+        loadJob?.cancel()
+        graph.appScope.launch {
+            when (what()) {
+                Kept.Saved -> graph.notify(Notice.Saved())
+                Kept.Gone -> graph.notify(Notice.GoneMeanwhile)
+                Kept.Waiting, is Kept.Failed -> load(quiet = true)
+            }
+        }
     }
 
     private suspend fun loadDay(api: McasApi, date: LocalDate): DayDetailDto =

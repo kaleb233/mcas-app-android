@@ -29,8 +29,11 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           Trennen des gekoppelten Servers), Writes (RowSave, sendRow: sicheres Speichern), Connectivity
 ├── data/reminder/          Outbox (Antworten, die auf den Server warten, ohne Fremdes zu überschreiben), DailyEnergy und DailyEvening
 │                           (die beiden Fragen), Reminder (wann gefragt wird, ReminderTimes), ReminderNotification (Skala, Ja/Nein;
-│                           EnergyTap, EveningYes, OpenToday), ReminderStore, ReminderAndroid (AlarmManager, Empfänger,
+│                           EnergyTap, EveningYes), ReminderStore, ReminderAndroid (AlarmManager, Empfänger,
 │                           WorkManager-Wiederholung)
+├── Opening.kt              wohin die App von außen geöffnet wird: Heute, Symptome einer Reaktion, neuer Eintrag, Notfallausweis
+├── data/reaction/          QuickReactions (Reaktion mit einem Tipp: erst festhalten, dann fragen, dann speichern), ReactionStore,
+│                           ReactionNotification (mit Empfänger für „Vorbei“)
 ├── data/backup/            BackupService (von Hand mit SHA-256-Prüfung, täglich mit .partial und Aufbewahrung,
 │                           Prüfen vor dem Einspielen), BackupState (DataStore), BackupWork (WorkManager),
 │                           Documents (SAF)
@@ -48,6 +51,7 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           Fragen in Worten)
 ├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel; Curves (Reihen und Mittel aus
 │                           den Tagen, reine Funktionen), Scale (runde Skalen), CurvesViewModel (Zeitraum, gewählter Tag)
+├── ui/reaction/            das Fenster nach dem Tipp (QuickReactionActivity mit ViewModel), ReactionTile, ReactionWidget
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
 ├── ui/catalog/             Fünf Kataloge und die üblichen Mahlzeiten: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei
 │                           in_use
@@ -61,14 +65,15 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 ├── ui/components/          Zeit-/Datumsauswahl, Suchauswahl mit Neuanlage, Felder einer Mahlzeit (MealParts), SheetParts (Meldungen, Knöpfe,
 │                           Datum und Uhrzeiten der Blätter von Dauermedikation und Versuchen)
 └── ui/screens/             Setup, Koppeln, Heute, Verlauf (Kalender, Kurven), Reaktionen, Reaktion, Kataloge, Notfallausweis, Profil,
-                            Mehr, Übliche Mahlzeiten, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
+                            Mehr, Übliche Mahlzeiten, QuickReactionScreen, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
                             (Vereinen, Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments), TrialScreens
-app/src/main/res/layout/    nur die Benachrichtigung der Erinnerung (RemoteViews; Farben in values/, values-night/)
-app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ScreenshotTest
+app/src/main/res/layout/    die Benachrichtigung der Erinnerung und der Knopf für den Startbildschirm (RemoteViews; Farben in values/, values-night/)
+app/src/main/res/xml/       shortcuts (langer Druck aufs App-Symbol), reaction_widget, Netz, Sprachen, Datensicherung
+app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ReactionFakes, ScreenshotTest
                             (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
                             AppFlowTest (die ganze App, eigener Task), StringsTest, LabelsTest, ViewModel-, Entwurfs-,
                             Speicher-, Sitzungs-, Abgleich- und Backup-Tests; androidx/sqlite/SQLiteException (Test-Ersatz)
-app/src/androidTest/kotlin/…  StandaloneDeviceTest, SyncDeviceTest, ReminderDeviceTest (nur auf den CI-Emulatoren)
+app/src/androidTest/kotlin/…  StandaloneDeviceTest, SyncDeviceTest, ReminderDeviceTest, ReactionDeviceTest, Screen (nur auf den CI-Emulatoren)
 app/src/test/screenshots/   Referenzbilder <ansicht>/<variante>.png
 designsystem/…/designsystem/{theme, component, icon, catalog}   component/Charts: Balken, Linien, Zellen und Spannen auf gemeinsamer Achse
 backend/                    Git-Submodul kaleb233/mcas-backend (core)

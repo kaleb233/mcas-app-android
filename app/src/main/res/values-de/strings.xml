@@ -1344,4 +1344,62 @@
     <string name="curves_empty">In diesem Zeitraum gibt es keine Einträge.</string>
     <string name="curves_energy_value">Energie Ø %1$s</string>
     <string name="curves_wakes_value">%1$d× nachts aufgewacht</string>
+
+    <!-- A reaction with one tap: tile, home screen, app icon, window, notification -->
+    <string name="quick_title">Reaktion mit einem Tipp</string>
+    <string name="quick_text">Ein Tipp hält fest, wann es losging, auch ohne Verbindung. Danach fragt die App nur noch, wie stark.</string>
+    <string name="quick_channel">Laufende Reaktion</string>
+    <string name="quick_tile">Reaktion</string>
+    <string name="quick_tile_hint">Antippen: jetzt</string>
+    <string name="quick_button">Reaktion jetzt</string>
+    <string name="quick_button_text">Hält mit einem Tipp fest, wann eine Reaktion losging.</string>
+    <string name="quick_since">Reaktion seit %1$s</string>
+    <string name="quick_was">Reaktion %1$s</string>
+    <string name="quick_goes_on">Es läuft schon eine Reaktion</string>
+    <string name="quick_earlier">Ging es schon früher los?</string>
+    <string name="quick_now">jetzt</string>
+    <string name="quick_minutes_ago" tools:ignore="PluralsCandidate">vor %1$d min</string>
+    <string name="quick_minutes" tools:ignore="PluralsCandidate">%1$d min</string>
+    <string name="quick_hours" tools:ignore="PluralsCandidate">%1$d h</string>
+    <string name="quick_how">Wie stark?</string>
+    <string name="quick_how_now">Wie stark ist sie inzwischen?</string>
+    <string name="quick_ask">Wie stark? Antippen und eintragen</string>
+    <string name="quick_mistake">War ein Versehen</string>
+    <string name="quick_later">Später</string>
+    <string name="quick_over">Vorbei</string>
+    <string name="quick_symptoms">Was war dabei?</string>
+    <string name="quick_another">Neue Reaktion um %1$s</string>
+    <string name="quick_change_grade">Anderer Grad</string>
+    <string name="quick_call">112 wählen</string>
+    <string name="quick_call_locked">Handy gesperrt? Ein Notruf geht auch über „Notruf“ auf dem Sperrbildschirm.</string>
+    <string name="quick_kept">Festgehalten: Reaktion seit %1$s</string>
+    <string name="quick_kept_over">Festgehalten: vorbei um %1$s</string>
+    <string name="quick_over_saved">Das Ende ist eingetragen.</string>
+    <string name="quick_not_kept">Konnte nicht festgehalten werden</string>
+    <string name="quick_not_kept_time">Merk dir die Uhrzeit.</string>
+    <string name="quick_not_kept_space">Schaffe Platz auf dem Handy und versuche es noch einmal.</string>
+    <string name="quick_not_kept_again">Versuche es noch einmal.</string>
+    <string name="quick_no_journal">Richte zuerst die App ein</string>
+    <string name="quick_no_journal_text">Vorher gibt es kein Tagebuch, in dem eine Reaktion stehen könnte.</string>
+    <string name="quick_open_app">App öffnen</string>
+    <string name="quick_today_ask">Reaktion um %1$s: wie stark?</string>
+    <string name="quick_today_ask_day">Reaktion am %1$s um %2$s: wie stark?</string>
+    <string name="quick_edit">Bearbeiten</string>
+    <string name="quick_add_tile">Kachel hinzufügen</string>
+    <string name="quick_tile_text">In den Schnelleinstellungen: von oben wischen, antippen, fertig.</string>
+    <string name="quick_tile_manual">Eine Kachel gibt es in den Schnelleinstellungen: ganz nach unten wischen, auf den Stift tippen und „Reaktion“ nach oben ziehen.</string>
+    <string name="quick_add_button">Knopf auf den Startbildschirm</string>
+    <string name="quick_icon_text">Genauso schnell geht es mit einem langen Druck auf das App-Symbol.</string>
+    <string name="quick_blocked">An eine laufende Reaktion erinnert dich so nur „Heute“. Mit Benachrichtigungen steht sie auch oben im Handy, mit „Vorbei“ zum Antippen.</string>
+    <string name="quick_allow">Benachrichtigungen erlauben</string>
+    <string name="symptom_often">Hattest du zuletzt oft</string>
+    <plurals name="symptom_save">
+        <item quantity="one">%d Symptom speichern</item>
+        <item quantity="other">%d Symptome speichern</item>
+    </plurals>
+    <string name="grade_word_1">leicht</string>
+    <string name="grade_word_2">mittel</string>
+    <string name="grade_word_3">schwer</string>
+    <string name="grade_word_4">Notfall</string>
+    <string name="grade_hint_4_short">Anaphylaxie-Zeichen (Atemnot, Kreislauf)</string>
 </resources>

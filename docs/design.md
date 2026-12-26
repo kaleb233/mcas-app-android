@@ -351,6 +351,27 @@ keine eigene Seite.
 - Jedes Medikament und jeder Versuch hat seinen Streifen direkt unter seinem Namen; mehrere Streifen in einer Farbe ließen sich sonst nicht zuordnen.
 - Dazu kamen die Pfeile für frühere Zeiträume, die Anzahl neben jeder Zeile der Abendantworten und der Weg von einer Woche des Jahres zu vier Wochen.
 
+**Mit 3g-2** kam die **Reaktion mit einem Tipp** (Entwurf mit dem Plan freigegeben, Freigabe der Ansichten mit dem PR):
+
+- **Kleines Fenster nach dem Tipp** (`quick`): Titel mit dem Beginn, „Ging es schon früher los?“ als Auswahl, darunter vier große Knöpfe in den
+  Farben der Grade mit Zahl, Wort und Bedeutung. „War ein Versehen“ und „Später“ stehen unten, ein Tipp daneben heißt „Später“.
+- **Grad 4** zeigt sofort „Notfall: 112 anrufen“ mit dem einzigen gefüllten roten Knopf der App und dem Weg zum Notfallausweis
+  (`quick_emergency`), Grad 3 „Mit Ärztin/Arzt besprechen“ und das Notfall-Labor (`quick_severe`). „Anderer Grad“ führt nach einem Vertipper zurück.
+- **Läuft schon eine Reaktion,** geht es im Fenster um sie: Der Grad ist markiert, dazu „Vorbei“ und „Neue Reaktion“ (`quick_goes_on`).
+- **In „Heute“ steht sie ganz oben** (`today_reaction`): ohne Grad mit vier Kacheln, sonst mit „Vorbei“, „Was war dabei?“ und „Bearbeiten“.
+- **„Was war dabei?“** ist das Blatt „Symptom“ mit ausgefüllter Reaktion und Uhrzeit (`sheet_reaction_symptoms`). „Hattest du zuletzt oft“ steht
+  auch im gewöhnlichen Blatt vorn, und der Knopf nennt, wie viele Symptome es werden.
+- **Knopf für den Startbildschirm** (`quick_widget`): ein Wort je Zeile, wo er schmal ist, nie mitten im Wort getrennt.
+- Bei sehr großer Schrift entfallen die Erklärungen der Grade, damit alle vier ohne Scrollen zu sehen sind.
+
+**Abweichungen vom Entwurf (3g-2):**
+
+- Läuft schon eine Reaktion, legt der nächste Tipp keine zweite an, sondern fragt nach ihr; „Neue Reaktion um …“ behält die Uhrzeit des Tipps.
+- Auf dem Sperrbildschirm nennt das Fenster weder Uhrzeit noch Grad einer Reaktion, die schon läuft, nur dass es eine gibt.
+- „112 wählen“ verlangt dort das Entsperren, einen öffentlichen Weg darum herum gibt es in Android nicht. Das Fenster nennt deshalb „Notruf“ auf dem
+  Sperrbildschirm.
+- „Alle“ im Symptom-Blatt bleibt nach Organsystemen gegliedert wie bisher.
+
 ## Wortwahl
 
 Texte nur in `res/values/strings.xml` (Englisch, britische Schreibweise wie im Web) und `res/values-de/strings.xml`,

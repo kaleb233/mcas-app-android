@@ -40,7 +40,45 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mcas" android:host="pair" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- A reaction with one tap: the window that asks for the rest, also over the lock screen, and the ways to it. -->
+        <activity
+            android:name=".ui.reaction.QuickReactionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mcas.Window" />
+        <service
+            android:name=".ui.reaction.ReactionTile"
+            android:exported="true"
+            android:icon="@drawable/ic_reaction"
+            android:label="@string/quick_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".ui.reaction.ReactionWidget"
+            android:exported="true"
+            android:label="@string/quick_button">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/reaction_widget" />
+        </receiver>
+        <!-- "It's over" in the notification of a reaction. -->
+        <receiver
+            android:name=".data.reaction.ReactionReceiver"
+            android:exported="false" />
 
         <!-- The reminder's alarm and the taps on its scale. -->
         <receiver

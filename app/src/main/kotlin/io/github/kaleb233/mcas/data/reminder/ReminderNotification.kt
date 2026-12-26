@@ -12,8 +12,9 @@ import android.view.View
 import android.widget.RemoteViews
 import com.mcas.core.Rules
 import com.mcas.core.api.McasJson
-import io.github.kaleb233.mcas.MainActivity
+import io.github.kaleb233.mcas.OpenToday
 import io.github.kaleb233.mcas.R
+import io.github.kaleb233.mcas.openApp
 import io.github.kaleb233.mcas.ui.energyLabel
 import io.github.kaleb233.mcas.ui.energyNumber
 import io.github.kaleb233.mcas.ui.energyText
@@ -154,7 +155,7 @@ object ReminderNotification {
                     is EveningNote -> style = Notification.BigTextStyle().bigText(text ?: date)
                 }
             }
-            .setContentIntent(open(context))
+            .setContentIntent(openApp(context, OpenToday()))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setTimeoutAfter(timeoutMs)
@@ -231,31 +232,9 @@ object ReminderNotification {
         setTextViewText(R.id.evening_yes_text, context.getString(R.string.evening_yes))
         setTextViewText(R.id.evening_no_text, context.getString(R.string.evening_no))
         setOnClickPendingIntent(R.id.evening_yes, broadcast(context, EveningYes(day, note.meals).putInto(Intent(context, ReminderReceiver::class.java))))
-        setOnClickPendingIntent(R.id.evening_no, activity(context, OpenToday(different = day)))
+        setOnClickPendingIntent(R.id.evening_no, openApp(context, OpenToday(different = day)))
     }
 
     private fun broadcast(context: Context, intent: Intent): PendingIntent =
         PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
-    private fun open(context: Context): PendingIntent = activity(context, OpenToday())
-
-    private fun activity(context: Context, open: OpenToday): PendingIntent = PendingIntent.getActivity(
-        context, 0, open.putInto(Intent(context, MainActivity::class.java)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-}
-
-/** The reminder was tapped: the app goes to Today, where it asks – with [different], to say what was different about that day. */
-data class OpenToday(val different: LocalDate? = null) {
-    /** The day in the address tells the two apart for Android. */
-    fun putInto(intent: Intent): Intent = intent.setAction(ACTION).setData(different?.let { Uri.Builder().scheme(SCHEME).authority(it.toString()).build() })
-
-    companion object {
-        const val ACTION = "io.github.kaleb233.mcas.OPEN_TODAY"
-        private const val SCHEME = "mcas-day"
-
-        fun of(intent: Intent): OpenToday? {
-            if (intent.action != ACTION) return null
-            return OpenToday(intent.data?.takeIf { it.scheme == SCHEME }?.authority?.let(LocalDate::parse))
-        }
-    }
 }

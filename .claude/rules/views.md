@@ -19,3 +19,5 @@ paths:
   (`tabOf`, über `getBackStackEntry`). Ihn sich beim Wechsel zu merken reicht nicht: Von zwei Sprüngen in einem Bild sieht man nur den letzten. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 - Parallele Anfragen (`async`) immer in `coroutineScope { }` innerhalb von `try`: Ein scheiterndes `async` direkt im
   `viewModelScope.launch` bricht die Coroutine ab, statt im `catch` zu landen.
+- Tipps, die nichts bewirken sollen (Blatt, abgedunkelter Hintergrund), fängt `Modifier.takesTaps`, nie `clickable`: Das macht für Screenreader alles
+  darin zu einem einzigen Element. Knöpfe mit eigener Ansage bekommen `semantics {}` am Knopf und `clearAndSetSemantics {}` an seinem Inhalt.

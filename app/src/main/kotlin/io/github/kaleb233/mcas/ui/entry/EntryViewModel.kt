@@ -38,6 +38,8 @@ import io.github.kaleb233.mcas.data.RowState
 import io.github.kaleb233.mcas.data.sendRow
 import io.github.kaleb233.mcas.ui.EntryKind
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
 import java.time.Instant
@@ -74,6 +77,10 @@ data class EntryUiState(
     val suspects: List<SuspectOption> = emptyList(),
     /** Reactions of the day, for "part of reaction" on a symptom. */
     val episodes: List<EpisodeDto> = emptyList(),
+    /** New symptoms are entered for one of them: it was begun with one tap, or is open on Today. */
+    val forReaction: Boolean = false,
+    /** Symptoms the person had in several reactions of the last months, the most frequent first. */
+    val often: List<String> = emptyList(),
     /** The regular medication of the day, for a new medication entry: what counts by itself need not be entered. */
     val standing: List<StandingIntakeDto> = emptyList(),
     /** When the sheet was opened. */
@@ -103,6 +110,8 @@ class EntryViewModel(
     val kind: EntryKind,
     private val date: LocalDate,
     private val entryId: String?,
+    /** The reaction that new symptoms came with. */
+    private val reactionId: String? = null,
 ) : ViewModel() {
     private val zone: ZoneId get() = graph.zone()
     private val api: McasApi? get() = graph.session.connection?.api
@@ -134,8 +143,14 @@ class EntryViewModel(
 
     private suspend fun start(saved: Draft?) {
         val needsDay = saved == null && entryId != null || kind == EntryKind.Symptom
-        val day = if (needsDay) loadDay() ?: return else null
-        if (day != null) _state.update { it.copy(episodes = day.episodes) }
+        // A reaction begun with one tap may still be on its way into the journal.
+        if (reactionId != null) graph.reactions.deliver()
+        // Both at once, and before the sheet shows its fields: later, they would move under the finger.
+        val (day, often) = coroutineScope {
+            val often = if (kind == EntryKind.Symptom && entryId == null) async { frequentSymptoms() } else null
+            (if (needsDay) loadDay() ?: return@coroutineScope null else null) to often?.await().orEmpty()
+        } ?: return
+        if (day != null) _state.update { state -> state.copy(episodes = day.episodes, forReaction = day.episodes.any { it.id == reactionId }, often = often) }
         val draft = saved ?: if (entryId != null) {
             val found = day?.let(::existing) ?: run {
                 _state.update { it.copy(loadProblem = Problem.Server(404, "not_found")) }
@@ -148,6 +163,17 @@ class EntryViewModel(
         if (saved == null) setDraft(draft)
         if (draft is ReactionDraft) loadSuspects(draft)
         if (draft is MedicationDraft && entryId == null) loadStanding()
+    }
+
+    /** What came with several reactions of the last three months. Without an answer the sheet only lists them all. */
+    private suspend fun frequentSymptoms(): List<String> {
+        val reactions = try {
+            withTimeoutOrNull(OFTEN_MS) { api?.get(Endpoints.episodeList, query = mapOf("from" to today.minusDays(OFTEN_DAYS).toString(), "to" to today.toString())) } ?: return emptyList()
+        } catch (e: McasException) {
+            return emptyList()
+        }
+        // The newest reactions come first: among symptoms that came equally often, the one that came last does so, too.
+        return reactions.flatMap { it.symptomDefIds.distinct() }.groupingBy { it }.eachCount().filterValues { it > 1 }.entries.sortedByDescending { it.value }.take(OFTEN_MAX).map { it.key }
     }
 
     /** Extra: the sheet does not wait for it, and without it there is only no hint. */
@@ -201,7 +227,7 @@ class EntryViewModel(
                 val morning = date == today && Instant.ofEpochMilli(openedAt).atZone(zone).hour < 12
                 NightDraft(evening = (if (morning) date.minusDays(1) else date).toString())
             }
-            EntryKind.Symptom -> SymptomDraft(time)
+            EntryKind.Symptom -> _state.value.episodes.find { it.id == reactionId }?.let { SymptomDraft(EntryTime.of(it.startTime, zone), episodeId = it.id) } ?: SymptomDraft(time)
             EntryKind.Reaction -> ReactionDraft(time)
             EntryKind.Vitals -> VitalDraft(time, position = graph.settings.settings.first().vitalPosition)
         }
@@ -478,6 +504,10 @@ class EntryViewModel(
         private const val NEW_TAG = "tag:"
         private const val NEW_MEDICATION = "medication:"
         private val NEW_ITEMS = listOf(NEW_FOOD, NEW_TAG, NEW_MEDICATION)
+        /** How far back "often" looks, how many it names, and how long the sheet waits for it. */
+        private const val OFTEN_DAYS = 90L
+        private const val OFTEN_MAX = 6
+        private const val OFTEN_MS = 2_000L
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 24 * HOUR_MS
 

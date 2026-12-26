@@ -12,8 +12,8 @@ Kein Medizinprodukt. Bei Anzeichen einer Anaphylaxie sofort 112 anrufen.
 ## Stand
 
 **Phase 3g – Sehen, was war, und festhalten, wann es losgeht.** Die App arbeitet mit dem eigenen MCAS-Server (Client-Modus: alles über dessen REST-API, auf
-dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblichen Mahlzeiten und Antworten, die noch auf den
-Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
+dem Handy liegen nur Einstellungen, der Geräte-Schlüssel, die Namen der üblichen Mahlzeiten, Reaktionen, die noch
+laufen, und Antworten, die noch auf den Server warten), ganz ohne Server mit einer eigenen Datenbank (Standalone) oder mit beidem (Abgleich). Alle Modi rechnen mit demselben Code: Prüfregeln, Speichern, Tagesansichten,
 Reaktionen und die Regeln des Abgleichs kommen aus dem Modul `core` des Servers. Seit **Phase 3f – Einfacher erfassen** reicht ein
 Tipp am Tag für die Energie, die Dauermedikation zählt ohne Eintragen, und die Abendfrage „Sonst alles wie immer?“ trägt übliche
 Mahlzeiten ein. Phase 3g zeigt, was daraus wird, zuerst als Kurven im Verlauf. Plan und Entscheidungen:
@@ -187,6 +187,12 @@ Verbindung (außer im Client-Modus).
   nebeneinander, für 4 Wochen, 3 Monate oder ein Jahr: Energie mit 7-Tage-Mittel, die Antworten vom Abend, Reaktionen mit Grad, Aufwachen,
   Trinken, Gewicht, Urin, Ruhepuls und Blutdruck, jeweils nur, wenn es eingetragen ist. Darüber steht, was anders war: Versuche und geänderte
   Medikamente. Ein Tipp auf einen Tag markiert ihn in jeder Kurve. Die Kurven zeigen nur und deuten nichts; Lücken bleiben Lücken.
+- **Reaktion mit einem Tipp:** eine Kachel in den Schnelleinstellungen, ein Knopf auf dem Startbildschirm oder ein langer Druck aufs
+  App-Symbol (*Mehr → Reaktion mit einem Tipp* bietet sie an). Der Beginn ist mit dem Tipp festgehalten, auch ohne Verbindung. Danach fragt ein
+  kleines Fenster nur noch „Wie stark?“, ab Android 14 auch über dem Sperrbildschirm. Bei Grad 4 führt es sofort zu 112 und zum
+  Notfallausweis. Solange die Reaktion läuft, steht sie in den Benachrichtigungen und oben in „Heute“, mit „Vorbei“ und „Was war dabei?“ für die
+  Symptome, die häufigsten zuerst. Ohne Grad entsteht kein Eintrag: „Heute“ fragt noch drei Tage lang nach, die App nimmt nie selbst einen
+  an. Was die Person gesagt hat, liegt auf dem Handy, bis es im Tagebuch steht, und wird nie doppelt eingetragen.
 - **Reaktionen:** Liste (90 Tage, 1 Jahr, alles) und Detail mit Symptomen, Medikamenten und der Vorgeschichte der
   24/48/72 Stunden davor. Lebensmittel und Tags dort antippen markiert sie als Verdacht – nur der Mensch entscheidet.
   Ab Grad 3 oder bei Atemwegen/Kreislauf steht „Mit Ärztin/Arzt besprechen“, ab Grad 3 das Notfall-Labor, bei Grad 4

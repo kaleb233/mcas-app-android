@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.SwitchRow
+import io.github.kaleb233.mcas.designsystem.component.TonalButton
 import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
@@ -71,6 +73,11 @@ data class MoreActions(
     val openSettle: () -> Unit = {},
     val setReminder: (ReminderSetting) -> Unit = {},
     val openNotificationSettings: () -> Unit = {},
+    /** Offers the tile of a reaction; null before Android 13, where the person has to put it there. */
+    val addReactionTile: (() -> Unit)? = null,
+    /** Offers the button for the home screen; null if that takes none. */
+    val addReactionButton: (() -> Unit)? = null,
+    val allowNotifications: () -> Unit = {},
 )
 
 /** Emergency card, catalogues, connection, appearance, this device and about. */
@@ -155,7 +162,10 @@ fun MoreScreen(
                     )
                 }
             }
-            if (pairing != null || data.standalone || data.sync != null) ReminderCard(data.settings.reminder, data.reminderBlocked, actions)
+            if (pairing != null || data.standalone || data.sync != null) {
+                QuickReactionCard(data.reactionBlocked, actions)
+                ReminderCard(data.settings.reminder, data.reminderBlocked, actions)
+            }
             McasCard {
                 SectionLabel(stringResource(R.string.settings_appearance))
                 FieldLabel(stringResource(R.string.settings_color_scheme))
@@ -208,6 +218,27 @@ fun MoreScreen(
                 Text(stringResource(R.string.setup_disclaimer_title), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 NavRow(stringResource(R.string.settings_licenses), TablerIcons.FileText, Tone.Gray, actions.openLicenses)
             }
+        }
+    }
+}
+
+/** The ways to a reaction with one tap: the tile, the button on the home screen, the app's icon. */
+@Composable
+private fun QuickReactionCard(blocked: Boolean, actions: MoreActions) {
+    McasCard {
+        SectionLabel(stringResource(R.string.quick_title))
+        Text(stringResource(R.string.quick_text), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(if (actions.addReactionTile != null) R.string.quick_tile_text else R.string.quick_tile_manual) + " " + stringResource(R.string.quick_icon_text),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            actions.addReactionTile?.let { TonalButton(stringResource(R.string.quick_add_tile), it, icon = TablerIcons.Plus) }
+            actions.addReactionButton?.let { TonalButton(stringResource(R.string.quick_add_button), it, icon = TablerIcons.Plus) }
+        }
+        if (blocked) {
+            Notice(stringResource(R.string.reminder_blocked_title), Tone.Yellow, TablerIcons.AlertTriangle, text = stringResource(R.string.quick_blocked))
+            OutlineButton(stringResource(R.string.quick_allow), actions.allowNotifications, icon = TablerIcons.Settings)
         }
     }
 }
