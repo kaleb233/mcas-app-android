@@ -18,6 +18,7 @@ import com.mcas.core.api.UsualMealEntryInput
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
 import io.github.kaleb233.mcas.data.LocalConnection
+import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.SessionState
 import io.github.kaleb233.mcas.data.backup.BackupState
 import io.github.kaleb233.mcas.data.reaction.Kept
@@ -31,6 +32,7 @@ import io.github.kaleb233.mcas.data.reminder.Look
 import io.github.kaleb233.mcas.data.reminder.Ratings
 import io.github.kaleb233.mcas.data.reminder.ReminderTimes
 import io.github.kaleb233.mcas.data.reminder.mayPass
+import io.github.kaleb233.mcas.client.Compatibility
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.McasException
@@ -38,6 +40,8 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.Update
+import io.github.kaleb233.mcas.ui.standing.RegularMedication
+import io.github.kaleb233.mcas.ui.standing.regularMedications
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.trials.TrialState
@@ -98,6 +102,8 @@ data class TodayData(
     /** They could not be loaded: whether to stop is not known then, and that has to be said. */
     val trialsUnknown: Boolean = false,
     val savingTrial: Boolean = false,
+    /** Where each regular medication stands today; empty on another day. */
+    val medications: List<RegularMedication> = emptyList(),
     /** Reactions that nobody has said yet how severe or that go on, and those the journal does not have yet; the latest first. */
     val reactions: List<QuickReaction> = emptyList(),
     /** Why the journal did not take one of them, by its id. */
@@ -230,7 +236,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         val newDay = today != _state.value.today
         openJob?.cancel()
         handle[DATE] = date.toString()
-        _state.update { it.copy(date = date, today = today, day = null, pendingCheckIn = emptyMap(), checkInProblem = null, eveningForm = null) }
+        _state.update { it.copy(date = date, today = today, day = null, medications = emptyList(), pendingCheckIn = emptyMap(), checkInProblem = null, eveningForm = null) }
         settleEnergy()
         settleEvenings()
         if (newDay) viewModelScope.launch { expectEnergy() }
@@ -295,7 +301,10 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
                     showEnergy()
                     // On any day of a trial: something severe is often entered for the day before.
                     if (date == today() || day.trials.isNotEmpty()) launch { loadTrials(api) }
-                    if (date == today()) launch { loadReactions(api, date) }
+                    if (date == today()) {
+                        launch { loadReactions(api, date) }
+                        launch { loadMedications(date) }
+                    }
                     learnEvenings(api, day, recent?.await().orEmpty())
                     showEvenings()
                 }
@@ -314,6 +323,20 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
             return _state.update { it.copy(trialsUnknown = true) }
         }
         _state.update { it.copy(trials = trials, trialsUnknown = false) }
+    }
+
+    /** For what the planned intakes do not say. Without it the day is there all the same. An older server knows no intakes that count by themselves. */
+    private suspend fun loadMedications(today: LocalDate) {
+        val connection = graph.session.connection ?: return
+        val phases = try {
+            val info = (connection as? RemoteConnection)?.let { it.server.status.value?.info ?: it.api.get(Endpoints.info) }
+            if (info != null && Compatibility.problem(info, Compatibility.STANDING_REVISION) != null) return
+            connection.api.get(Endpoints.scheduleList)
+        } catch (e: McasException) {
+            return
+        }
+        val names = connection.catalog.value?.medications.orEmpty().associate { it.id to it.name }
+        _state.update { if (it.date == today) it.copy(medications = regularMedications(phases, today) { id -> names[id].orEmpty() }) else it }
     }
 
     // ---- Reactions that are open -----------------------------------------------------------

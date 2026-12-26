@@ -859,9 +859,8 @@
     <!-- Regular medication (3f-3), wording of the web app: therapy, standing -->
     <string name="standing_title">Regular medication</string>
     <string name="standing_all">All</string>
-    <string name="standing_hint">Counts as taken. Tap when something was different.</string>
     <string name="standing_state_taken">counts as taken</string>
-    <string name="standing_state_later">still planned</string>
+    <string name="standing_state_later">counts as taken by itself at %1$s</string>
     <string name="standing_skipped">left out</string>
     <string name="standing_skipped_name">%1$s left out</string>
     <string name="standing_other_dose">another dose</string>
@@ -909,6 +908,7 @@
     <string name="standing_count_now">Count without entries …</string>
     <string name="standing_start_now">Start now</string>
     <string name="standing_take_again">Take again</string>
+    <string name="standing_take_again_open">Take again …</string>
     <string name="standing_history">History</string>
     <string name="standing_history_hint">Tap a phase to correct or delete it.</string>
     <string name="standing_suggestions">Suggestions from your intakes</string>

@@ -74,8 +74,9 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
   (jeden Tag oder alle n Tage). Als Beginn den echten Tag nehmen, auch wenn er lange her ist: Danach richtet sich
   „Vorher/Nachher“ in der Web-App. Ohne Eintragen zählt es ab heute, auch was heute schon fällig war; was heute schon eingetragen
   ist, zählt nicht doppelt, und frühere Tage bleiben, wie sie erfasst sind.
-- **In „Heute“** steht je Medikament eine Zeile mit den Uhrzeiten. War etwas anders, antippen und „ausgelassen“ oder „andere
-  Dosis“ wählen, auch für frühere Tage.
+- **Im Tagesverlauf** von „Heute“ steht jede Einnahme an ihrer Uhrzeit, ohne dass ein Eintrag entsteht. Grau heißt: kommt noch und zählt
+  dann von selbst. War etwas anders, antippen und „ausgelassen“ oder „andere Dosis“ wählen, auch für frühere Tage; heute lässt sie sich dort
+  auch pausieren. Was nur mit Eintrag zählt, steht mit da, bis es eingetragen ist, mit „Ohne Eintragen zählen …“.
 - **Ändern:** Der Schalter gilt ab jetzt. „Pausieren …“ geht bis zu einem Tag (danach läuft es von selbst weiter) oder bis auf
   Weiteres, „Dosis oder Zeiten ändern“ für immer oder nur für eine Weile. Beendetes bleibt im Verlauf stehen; Löschen ist nur
   für falsch Angelegtes. Eine Dosis schlägt die App nie vor: Änderungen mit Ärztin/Arzt besprechen.

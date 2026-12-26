@@ -8,8 +8,11 @@ paths:
 
 - **Dauermedikation** (ADR 0023): Was eine Phase bedeutet, rechnet nur `core` (`SchedulePlan`, `StandingIntakes`); die App
   schickt, was die Person will, mit der `rev` und dem Zeitpunkt (`at`), die sie sah.
-  - Einnahmen (`standing` in Tag und Zeitleiste) sind abgeleitet: zeigen, nie als Einträge speichern. In „Heute“, Verlauf und
-    Vorgeschichte fällt nur auf, was anders war (`StandingIntakeDto.isDifferent`).
+  - Einnahmen (`standing` in Tag und Zeitleiste) sind abgeleitet: zeigen, nie als Einträge speichern. Im Tagesverlauf hat jede ihre Zeile an
+    ihrer Uhrzeit (`timeline`), grau und mit „zählt dann von selbst“, solange sie noch kommt. In Verlauf und Vorgeschichte fällt nur auf, was
+    anders war (`StandingIntakeDto.isDifferent`).
+  - Nichts Eingerichtetes darf heute fehlen: Was nur mit Eintrag zählt (`withoutEntry`) und was heute ausgeschaltet wurde (`switchedOff`), steht
+    über dem Tagesverlauf, mit dem Weg, es zu ändern. Beides gilt nur für heute.
   - Einrichten zählt ab dem Beginn von heute, sonst fehlt es im heutigen Tagesverlauf; nach einem Eintrag von heute erst zwei Stunden danach
     (`countsSince`, wie im Web). Der Schalter gilt ab jetzt.
   - Phasen und Notizen mergt niemand: Bei `stale` zeigt das Blatt den neuen Stand (`outdated`), und die Person entscheidet noch

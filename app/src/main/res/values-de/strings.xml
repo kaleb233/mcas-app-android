@@ -859,9 +859,8 @@
     <!-- Dauermedikation (3f-3), Wortwahl der Web-App: therapy, standing -->
     <string name="standing_title">Dauermedikation</string>
     <string name="standing_all">Alle</string>
-    <string name="standing_hint">Zählt als genommen. Antippen, wenn etwas anders war.</string>
     <string name="standing_state_taken">zählt als genommen</string>
-    <string name="standing_state_later">noch geplant</string>
+    <string name="standing_state_later">zählt um %1$s von selbst als genommen</string>
     <string name="standing_skipped">ausgelassen</string>
     <string name="standing_skipped_name">%1$s ausgelassen</string>
     <string name="standing_other_dose">andere Dosis</string>
@@ -909,6 +908,7 @@
     <string name="standing_count_now">Ohne Eintragen zählen …</string>
     <string name="standing_start_now">Jetzt starten</string>
     <string name="standing_take_again">Wieder nehmen</string>
+    <string name="standing_take_again_open">Wieder nehmen …</string>
     <string name="standing_history">Verlauf</string>
     <string name="standing_history_hint">Antippen, um eine Phase zu berichtigen oder zu löschen.</string>
     <string name="standing_suggestions">Vorschläge aus deinen Einnahmen</string>

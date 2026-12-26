@@ -213,7 +213,7 @@ auf dem alten stehen und nannte ihn weiter „Heute“).
 **Mit 3f-3** kam die **Dauermedikation** dazu (Freigabe mit dem PR): einmal einrichten, dann zählt sie jeden Tag, und
 eingetragen wird nur, was anders war.
 
-- **Heute:** eine Karte direkt über dem Tagesverlauf, je Medikament eine Zeile mit seinen Uhrzeiten. Violett mit Häkchen
+- **Heute** (bis 3g-2, seitdem im Tagesverlauf selbst): eine Karte direkt über dem Tagesverlauf, je Medikament eine Zeile mit seinen Uhrzeiten. Violett mit Häkchen
   zählt schon, Kontur mit Uhr kommt noch, Orange mit Kreuz wurde ausgelassen, Orange mit Pfeilen steht für eine andere
   Dosis. Die ganze Zeile ist der Knopf. Das Blatt dahinter zeigt jede Uhrzeit des Tages mit „wie geplant“, „ausgelassen“
   und „andere Dosis“.
@@ -363,6 +363,11 @@ keine eigene Seite.
   auch im gewöhnlichen Blatt vorn, und der Knopf nennt, wie viele Symptome es werden.
 - **Knopf für den Startbildschirm** (`quick_widget`): ein Wort je Zeile, wo er schmal ist, nie mitten im Wort getrennt.
 - Bei sehr großer Schrift entfallen die Erklärungen der Grade, damit alle vier ohne Scrollen zu sehen sind.
+
+**Dauermedikation im Tagesverlauf** (Rückmeldung vom 26.12.2026, `today`, `today_medication`, `sheet_intake_pause`): Die eigene Karte in „Heute“
+ist weg. Jede Einnahme steht als Zeile an ihrer Uhrzeit, wie im Web: lila „zählt als genommen“, grau mit Uhr „zählt um … von selbst als
+genommen“, orange, wenn etwas anders war. Je Mittel eine Zeile, die sich als Ganzes antippen lässt; „Pausieren …“ steht im Blatt der Einnahmen
+von heute. Darüber steht nur, was die Zeilen nicht sagen: heute ausgeschaltet, oder zählt nur mit Eintrag.
 
 **Abweichungen vom Entwurf (3g-2):**
 

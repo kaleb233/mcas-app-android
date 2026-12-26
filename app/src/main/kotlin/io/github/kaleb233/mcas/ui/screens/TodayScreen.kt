@@ -44,6 +44,7 @@ import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DayDetailDto
 import com.mcas.core.api.DayUsualMealDto
 import com.mcas.core.api.Protocol.DailyLogFields
+import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.TrialDayDto
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
@@ -78,6 +79,7 @@ import io.github.kaleb233.mcas.designsystem.component.StatusBadge
 import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.TimelineRow
 import io.github.kaleb233.mcas.designsystem.component.TonalButton
+import io.github.kaleb233.mcas.designsystem.component.ToneIcon
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.DomainTones
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
@@ -98,11 +100,9 @@ import io.github.kaleb233.mcas.ui.gradeHint
 import io.github.kaleb233.mcas.ui.gradeLabel
 import io.github.kaleb233.mcas.ui.gradeWord
 import io.github.kaleb233.mcas.ui.problemText
-import io.github.kaleb233.mcas.ui.standing.IntakeMark
-import io.github.kaleb233.mcas.ui.standing.IntakeState
-import io.github.kaleb233.mcas.ui.standing.StandingLine
-import io.github.kaleb233.mcas.ui.standing.standingLines
 import io.github.kaleb233.mcas.ui.standing.standingTexts
+import io.github.kaleb233.mcas.ui.standing.switchedOff
+import io.github.kaleb233.mcas.ui.standing.withoutEntry
 import io.github.kaleb233.mcas.ui.sync.SyncNotice
 import io.github.kaleb233.mcas.ui.timeText
 import io.github.kaleb233.mcas.ui.today.EnergyDay
@@ -150,7 +150,10 @@ data class TodayActions(
     val openCard: () -> Unit = {},
     /** The planned intakes of a medication on this day, to say what was different. */
     val openIntakes: (medicationId: String) -> Unit = {},
-    val openStanding: () -> Unit = {},
+    /** The page of a regular medication, where it is switched on again. */
+    val openMedication: (medicationId: String) -> Unit = {},
+    /** The form in which a phase that counts with entries only can count by itself. */
+    val countMedication: (ScheduleDto) -> Unit = {},
     val openTrial: (trialId: String) -> Unit = {},
     /** The person did without what is tried on this day, or not after all. */
     val setTrialDay: (TrialDayDto, done: Boolean) -> Unit = { _, _ -> },
@@ -275,11 +278,11 @@ fun TodayScreen(
                 StatTile(stringResource(R.string.day_meals), formatInt(stats.meals, locale), Modifier.weight(1f).fillMaxHeight())
                 StatTile(stringResource(R.string.day_wakes), "${stats.wakes}×", Modifier.weight(1f).fillMaxHeight())
             }
-            if (day.standing.isNotEmpty()) StandingCard(standingLines(day.standing, data.catalog, now, standingTexts()), actions)
             McasCard {
                 CardTitle(stringResource(R.string.timeline_title)) {
                     if (data.live == LiveState.Live) StatusBadge(stringResource(R.string.live_badge), Tone.Green, icon = TablerIcons.CircleCheck)
                 }
+                StandingNotes(day, data, zone, actions)
                 val untimed = untimedTags(day, data.catalog)
                 if (untimed.isNotEmpty()) {
                     FieldLabel(stringResource(R.string.timeline_untimed_tags))
@@ -289,14 +292,21 @@ fun TodayScreen(
                         }
                     }
                 }
-                val items = timeline(day, data.catalog, zone, res, locale, LocalClock24.current)
+                val items = timeline(day, data.catalog, zone, res, locale, LocalClock24.current, now)
                 if (items.isEmpty() && untimed.isEmpty()) {
                     EmptyState(TablerIcons.Book2, stringResource(R.string.timeline_empty))
                 } else {
                     for (item in items) {
-                        val open: (() -> Unit)? = if (item.id != null) ({ actions.open(item.kind, item.id) }) else item.trialId?.let { id -> { actions.openTrial(id) } }
+                        val open: (() -> Unit)? = when {
+                            item.id != null -> ({ actions.open(item.kind, item.id) })
+                            item.trialId != null -> ({ actions.openTrial(item.trialId) })
+                            item.medicationId != null -> ({ actions.openIntakes(item.medicationId) })
+                            else -> null
+                        }
                         TimelineRow(
-                            timeText(item.at.toLocalTime()), item.kind.icon, item.tone, item.title, details = item.details,
+                            timeText(item.at.toLocalTime()), if (item.later) TablerIcons.Clock else item.kind.icon, item.tone, item.title, details = item.details, faint = item.later,
+                            // What a planned intake means has to be readable in full.
+                            detailLines = if (item.medicationId != null) Int.MAX_VALUE else 1,
                             modifier = if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier,
                         )
                     }
@@ -360,41 +370,36 @@ private fun OpenReactionCard(reaction: QuickReaction, data: TodayData, zone: Zon
 }
 
 /**
- * The regular medication of the day (ADR 0023): it counts by itself, so this only shows what counts and is the way to say
- * what was different. One line per medication, all of it one button: times are too small to be hit one by one.
+ * What the timeline cannot tell about the regular medication today (ADR 0023): what was switched off, and what is taken but counts with
+ * entries only, until it is entered.
  */
 @Composable
-private fun StandingCard(lines: List<StandingLine>, actions: TodayActions) {
-    McasCard {
-        CardTitle(stringResource(R.string.standing_title)) { SubtleButton(stringResource(R.string.standing_all), actions.openStanding) }
-        for (line in lines) {
-            Column(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.openIntakes(line.medicationId) }.padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(listOfNotNull(line.name, line.dose).joinToString(" "), style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.SemiBold)
-                ChipGroup { for (intake in line.intakes) IntakeBadge(intake) }
-            }
-        }
-        Text(stringResource(R.string.standing_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StandingNotes(day: DayDetailDto, data: TodayData, zone: ZoneId, actions: TodayActions) {
+    val texts = standingTexts()
+    val locale = currentLocale
+    val medications = data.catalog?.medications.orEmpty().associateBy { it.id }
+    for (item in switchedOff(data.medications, data.date, zone)) {
+        val back = item.planned.firstOrNull()?.let { formatDateShort(LocalDate.parse(it.startDate), locale) }
+        val state = if (back != null) stringResource(R.string.standing_resumes, back) else stringResource(R.string.standing_off_open)
+        StandingNote(medications[item.medicationId]?.name ?: "?", "${stringResource(R.string.standing_off)}, $state", stringResource(R.string.standing_take_again_open)) { actions.openMedication(item.medicationId) }
+    }
+    val known = day.standing.map { it.medicationDefId } + day.medications.map { it.medicationDefId }
+    for (item in withoutEntry(data.medications, data.date, known.toSet())) {
+        val medication = medications[item.medicationId]
+        val name = listOfNotNull(medication?.name ?: "?", texts.dose(item.phase.dose, medication?.unit)).joinToString(" ")
+        StandingNote(name, stringResource(R.string.standing_only_entries), stringResource(R.string.standing_count_now)) { actions.countMedication(item.phase) }
     }
 }
 
-/** A planned intake: counted, still to come, left out, or with another dose – always with its own icon. */
 @Composable
-private fun IntakeBadge(intake: IntakeMark) {
-    val spoken = when (intake.state) {
-        IntakeState.Taken -> stringResource(R.string.standing_state_taken)
-        IntakeState.Later -> stringResource(R.string.standing_state_later)
-        IntakeState.Skipped -> stringResource(R.string.standing_skipped)
-        IntakeState.Other -> stringResource(R.string.standing_other_dose)
-    }
-    val said = Modifier.semantics { contentDescription = listOfNotNull(intake.time, spoken, intake.dose).joinToString(", ") }
-    when (intake.state) {
-        IntakeState.Taken -> StatusBadge(intake.time, Tone.Grape, said, icon = TablerIcons.Check, caps = false)
-        IntakeState.Later -> StatusBadge(intake.time, Tone.Gray, said, BadgeStyle.Outline, TablerIcons.Clock, caps = false)
-        IntakeState.Skipped -> StatusBadge("${intake.time} · $spoken", Tone.Orange, said, BadgeStyle.Filled, TablerIcons.X, caps = false)
-        IntakeState.Other -> StatusBadge(listOfNotNull(intake.time, intake.dose ?: spoken).joinToString(" · "), Tone.Orange, said, icon = TablerIcons.ArrowsExchange, caps = false)
+private fun StandingNote(name: String, state: String, action: String, onAction: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ToneIcon(TablerIcons.Pill, Tone.Grape)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.SemiBold)
+            Text(state, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TonalButton(action, onAction)
+        }
     }
 }
 

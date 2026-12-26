@@ -24,6 +24,7 @@ import io.github.kaleb233.mcas.designsystem.component.Notice
 import io.github.kaleb233.mcas.designsystem.component.PickerField
 import io.github.kaleb233.mcas.designsystem.component.SegmentedPicker
 import io.github.kaleb233.mcas.designsystem.component.SheetSurface
+import io.github.kaleb233.mcas.designsystem.component.SubtleButton
 import io.github.kaleb233.mcas.designsystem.component.SwitchRow
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
@@ -52,6 +53,7 @@ data class IntakeActions(
     val edit: (time: String, (IntakeDraft) -> IntakeDraft) -> Unit = { _, _ -> },
     val save: () -> Unit = {},
     val close: () -> Unit = {},
+    val pause: () -> Unit = {},
 )
 
 /** What was different about the planned intakes of one medication: each time with its own choice. */
@@ -99,6 +101,9 @@ fun IntakeSheet(state: IntakeUiState, actions: IntakeActions, modifier: Modifier
                     )
                 }
             }
+        }
+        if (state.running && intakes.orEmpty().any { it.intake.trialId == null }) {
+            SubtleButton(stringResource(R.string.standing_pause), actions.pause, enabled = state.canPause, icon = TablerIcons.CalendarPause)
         }
     }
 }

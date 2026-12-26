@@ -392,6 +392,24 @@ class StandingViewModelsTest {
         notices.clear()
         sheet().also { it.save() }.also { assertTrue(it.state.value.done, "nothing to save") }
         assertEquals(emptyList(), notices.toList())
+        assertFalse(sheet().state.value.running, "pausing is about now, not about yesterday")
+    }
+
+    @Test
+    fun `what is taken today can be paused from its intakes, but not over something unsaved`() = runTest {
+        val graph = standalone()
+        val id = graph.medication()
+        val phase = graph.running(id)
+        fun sheet() = IntakeViewModel(graph, SavedStateHandle(), id, today).also { advanceUntilIdle() }
+        val vm = sheet()
+        assertTrue(vm.state.value.canPause)
+        vm.edit("22:00") { it.copy(choice = IntakeChoice.Skipped) }
+        assertFalse(vm.state.value.canPause)
+        vm.edit("22:00") { it.copy(choice = IntakeChoice.Planned) }
+        assertTrue(vm.state.value.canPause)
+        now += 3_600_000
+        graph.api.call(Endpoints.stopMedication, ScheduleStopInput(baseRev = phase.rev), path = mapOf("id" to id))
+        assertFalse(sheet().state.value.running)
     }
 
     // ---- With a server ---------------------------------------------------------------------------

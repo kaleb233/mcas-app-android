@@ -190,6 +190,9 @@ class AppFlowTest {
         return compose.onAllNodesWithText(text, substring, ignoreCase).onFirst()
     }
 
+    /** The message about something lies over the end of the page for a while, and a tap there would hit it instead. */
+    private fun messageGone(text: String) = until { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+
     private fun tap(text: String) {
         waitFor(text)
         // Buttons further down a page are scrolled to; those of the navigation bar cannot be.
@@ -765,15 +768,19 @@ class AppFlowTest {
         waitFor("What it says here counts. Only change what was different.")
         tap("left out")
         tap("Save")
-        waitFor("08:00 · left out")
+        waitFor("Regular medication · left out")
         until { intakes(server.web) == listOf("08:00" to null, "22:00" to 10.0) }
+        messageGone("Saved")
 
-        tap("All")
-        tap("Cetirizine")
+        // Paused right from the day, which then says so and leads to the switch.
+        tap("Cetirizine 10 mg")
         tap("Pause …")
         tap("until further notice")
         tap("Pause")
         until { intakes(server.web).isEmpty() }
+        waitFor("switched off, until further notice")
+        messageGone("Saved")
+        tap("Take again …")
         val switch = compose.onNodeWithContentDescription("Taking Cetirizine")
         until { runCatching { switch.assertIsOff() }.isSuccess }
         switch.performScrollTo().performClick()
@@ -790,13 +797,32 @@ class AppFlowTest {
     }
 
     @Test
+    fun `what counts with entries only is not missing in the day, and one tap changes that`() {
+        runBlocking {
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
+            server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", dose = 10.0, timesPerDay = 1, id = Ids.newId()))
+        }
+        setUpWithSync()
+        waitFor("Counts only with an entry.")
+        tap("Count without entries …")
+        waitFor("Since when")
+        tap("Time")
+        tap("OK")
+        tap("Save")
+        until { intakes(server.web) == listOf("08:00" to 10.0) }
+        waitFor("Regular medication · counts as taken by itself at 08:00")
+        until { compose.onAllNodesWithText("Counts only with an entry.").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun `a page left open overnight knows that a phase is over`() {
         runBlocking {
             val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
             server.web.create(Endpoints.schedules, ScheduleInput(medication, "2026-11-01", "2026-11-20", 10.0, times = listOf("22:00"), countsFrom = TestData.NOW))
         }
         setUpWithSync()
-        tap("All")
+        tap("More")
+        tap("Regular medication")
         tap("Cetirizine")
         waitFor("Change dose or times")
 
@@ -823,8 +849,7 @@ class AppFlowTest {
         tap("Really delete?")
         until { runBlocking { server.web.get(Endpoints.catalog) }.tags.none { it.name == "Walk" } }
 
-        // The message about it lies over the end of the page for a while.
-        until { compose.onAllNodesWithText("Deleted").fetchSemanticsNodes().isEmpty() }
+        messageGone("Deleted")
         compose.onNodeWithContentDescription("Back").performClick()
         tap("Disconnect")
         tap("Really disconnect?")

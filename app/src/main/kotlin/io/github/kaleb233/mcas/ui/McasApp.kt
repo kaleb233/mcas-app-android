@@ -590,7 +590,8 @@ private fun MainFlow(
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openIntakes = { id -> nav.navigate(IntakeRoute(id, data.date.toString())) },
-                                openStanding = { nav.navigate(StandingRoute) },
+                                openMedication = { id -> nav.navigate(StandingItemRoute(id)) },
+                                countMedication = { phase -> nav.navigate(PhaseRoute(PhaseMode.Edit.name, phase.id, count = true)) },
                                 reaction = ReactionTodayActions(
                                     grade = vm::gradeReaction,
                                     over = vm::overReaction,
@@ -1012,7 +1013,8 @@ private fun MainFlow(
                         val vm: IntakeViewModel = viewModel { IntakeViewModel(graph, createSavedStateHandle(), route.medicationId, LocalDate.parse(route.date)) }
                         val state by vm.state.collectAsStateWithLifecycle()
                         LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
-                        EntryDialog { IntakeSheet(state, IntakeActions(edit = vm::edit, save = vm::save, close = vm::close)) }
+                        val pause = { nav.navigate(PauseRoute(route.medicationId)) { popUpTo<IntakeRoute> { inclusive = true } } }
+                        EntryDialog { IntakeSheet(state, IntakeActions(edit = vm::edit, save = vm::save, close = vm::close, pause = pause)) }
                     }
                     dialog<PauseRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<PauseRoute>()

@@ -192,6 +192,11 @@ class ScreenshotTest(private val variant: Variant) {
         AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), zone = Samples.ZONE, now = samples.now) }
     }
 
+    /** What the timeline cannot tell by itself: something was switched off, something else counts with entries only. */
+    @Test fun todayMedication() = full("today_medication", 2100, largestDp = 4600) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today().copy(medications = samples.medicationsToday(), catalog = samples.standing().catalog), zone = Samples.ZONE, now = samples.now) }
+    }
+
     @Test fun todayEmptyOffline() = shot("today_empty_offline") { samples, scroll ->
         AppScaffold(Destination.Today, {}) {
             TodayScreen(samples.today(offline = true, empty = true), scroll = scroll, zone = Samples.ZONE, now = samples.now)
@@ -766,6 +771,10 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun intakeOutdatedFull() = full("sheet_intake_outdated", 640) { samples ->
         OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakes(outdated = true), IntakeActions()) }
+    }
+
+    @Test fun sheetIntakePause() = full("sheet_intake_pause", 760, largestDp = 1300) { samples ->
+        OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakesAsPlanned(), IntakeActions()) }
     }
 
     @Test fun medicationCountedSheet() = sheet("sheet_medication_counted") { it.entry(EntryKind.Medication, counted = true) }
