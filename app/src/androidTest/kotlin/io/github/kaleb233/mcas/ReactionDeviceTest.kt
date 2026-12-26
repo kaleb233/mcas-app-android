@@ -1,7 +1,10 @@
 package io.github.kaleb233.mcas
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,7 +37,8 @@ import kotlin.test.assertTrue
 
 /**
  * A reaction with one tap as a person meets it, on a real Android: the tile that the system draws and starts, the window it opens, also
- * over the lock screen, and the notification in the shade that ends it. The app is the installed one, in standalone mode.
+ * over the lock screen, the notification in the shade that ends it, and what the app's icon offers. The app is the installed one, in
+ * standalone mode.
  */
 @RunWith(AndroidJUnit4::class)
 class ReactionDeviceTest {
@@ -84,13 +88,17 @@ class ReactionDeviceTest {
 
     @After
     fun tearDown() {
+        screen.shell("cmd statusbar remove-tile $tile")
+        screen.shell("cmd statusbar collapse")
         if (pin) {
+            // With the window still over the lock screen, Android would ask for the PIN on the way out; and it forgets a removed one only when it locks again.
+            screen.back()
             screen.shell("locksettings clear --old $PIN")
+            screen.sleep()
+            Thread.sleep(1_000)
             screen.wakeUp()
             screen.shell("wm dismiss-keyguard")
         }
-        screen.shell("cmd statusbar remove-tile $tile")
-        screen.shell("cmd statusbar collapse")
         onMain {
             app.graph.session.deleteLocal()
             app.graph.reactions.forget()
@@ -98,8 +106,20 @@ class ReactionDeviceTest {
         screen.home()
     }
 
-    /** What a finger on the tile does, wherever it lies among the others. */
-    private fun tapTile() = screen.shell("cmd statusbar click-tile $tile")
+    /**
+     * A finger on the tile, which lies in front of the others. Android hands a tap on only while the quick settings are open, and on a
+     * locked phone it has to be a real one. They may still be moving; a second tap is about the same reaction.
+     */
+    private fun tapTile() {
+        val label = By.pkg("com.android.systemui").desc(Pattern.compile(Pattern.quote(app.getString(R.string.quick_tile)) + ".*"))
+        repeat(3) {
+            screen.shell("cmd statusbar expand-settings")
+            screen.settle()
+            screen.shown(label, "the tile").click()
+            if (runBlocking { withTimeoutOrNull(5_000) { while (kept().isEmpty()) delay(100) } } != null) return
+        }
+        error("the tile was tapped three times, and nothing is kept")
+    }
 
     @Test
     fun oneTapOnTheTileOneOnTheGradeAndOneWhenItIsOver() {
@@ -114,9 +134,8 @@ class ReactionDeviceTest {
         assertTrue(screen.gone(grade(2)), "the window stays")
 
         screen.shell("cmd statusbar expand-notifications")
-        screen.shown(beginning(R.string.quick_since))
         val over = By.text(Pattern.compile("(?i)" + Pattern.quote(app.getString(R.string.quick_over))))
-        if (screen.find(over, 2_000) == null) screen.find(By.res("android", "expand_button"), 2_000)?.click()
+        if (screen.find(over, 2_000) == null) screen.unfold(beginning(R.string.quick_since))
         screen.shown(over).click()
         screen.shown(By.text(app.getString(R.string.quick_over_saved)))
         val episode = entered("after it was over") { it.endTime != null }
@@ -124,7 +143,7 @@ class ReactionDeviceTest {
         assertEquals(emptyList(), kept())
     }
 
-    /** On a locked phone the start is kept in any case; from Android 14 on, the window shows over the lock screen. */
+    /** The window shows over the lock screen, and tells there only what the person has just said. */
     @Test
     fun onALockedPhoneTheTapIsNotLost() {
         screen.shell("locksettings set-pin $PIN")
@@ -133,13 +152,39 @@ class ReactionDeviceTest {
         Thread.sleep(1_000)
         screen.wakeUp()
         tapTile()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            screen.shown(grade(1)).click()
-            assertEquals(1, entered("over the lock screen") { it.grade == 1 }.grade)
-        } else {
-            val kept = runBlocking { withTimeoutOrNull(Screen.TIMEOUT) { while (kept().isEmpty()) delay(200); kept().single() } }
-            assertNull(assertNotNull(kept, "the tap is lost").grade)
+        assertTrue(app.getSystemService(KeyguardManager::class.java).isDeviceLocked)
+        screen.shown(grade(1)).click()
+        val begun = entered("over the lock screen") { it.grade == 1 }.startTime
+        assertTrue(screen.gone(grade(1)), "the window stays")
+        // Once more: about the same one, but since when is nobody's business.
+        tapTile()
+        screen.shown(By.text(app.getString(R.string.quick_goes_on)))
+        assertNull(screen.find(beginning(R.string.quick_since), 1_000))
+        screen.shown(grade(2)).click()
+        assertEquals(begun, entered("on a second tap") { it.grade == 2 }.startTime)
+    }
+
+    /** What a long press on the app's icon offers leads to where it says, in this very build. */
+    @Test
+    fun theIconOffersWaysThatOpen() {
+        fun open(intent: Intent) = app.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        open(Intent(app, MainActivity::class.java))
+        screen.shown(By.text(app.getString(R.string.nav_today)))
+        val offered = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts.associate { it.id to it.intent!! }
+        assertEquals(setOf("reaction", "drink", "meal"), offered.keys)
+        for ((id, title) in listOf("drink" to R.string.kind_drink, "meal" to R.string.kind_meal)) {
+            open(offered.getValue(id))
+            // With the day: the title of the sheet, not the button of the same name on the page below it.
+            val sheet = By.text(Pattern.compile(Pattern.quote(app.getString(title)) + " · .+"))
+            screen.shown(sheet, id)
+            screen.back()
+            assertTrue(screen.gone(sheet), "$id stays open")
         }
+        open(offered.getValue("reaction"))
+        screen.shown(beginning(R.string.quick_since))
+        screen.shown(By.text(app.getString(R.string.quick_mistake))).click()
+        assertTrue(screen.gone(By.text(app.getString(R.string.quick_mistake))))
+        assertEquals(emptyList(), kept())
     }
 
     private companion object {

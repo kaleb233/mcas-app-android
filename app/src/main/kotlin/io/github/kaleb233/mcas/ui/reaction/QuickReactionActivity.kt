@@ -7,12 +7,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,7 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.kaleb233.mcas.McasApplication
 import io.github.kaleb233.mcas.OpenCard
 import io.github.kaleb233.mcas.OpenSymptoms
@@ -50,6 +53,9 @@ class QuickReactionActivity : ComponentActivity() {
 
     private var locked by mutableStateOf(false)
 
+    private val graph get() = (application as McasApplication).graph
+    private val vm: QuickReactionViewModel by viewModels { viewModelFactory { initializer { QuickReactionViewModel(graph, createSavedStateHandle()) } } }
+
     private val keyguard: KeyguardManager get() = getSystemService(KeyguardManager::class.java)
 
     private data class Tap(val at: Long, val id: String?)
@@ -57,11 +63,11 @@ class QuickReactionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // As in the app itself: no picture of it in the task switcher.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         if (savedInstanceState == null) take(intent) else if (savedInstanceState.containsKey(AT)) tap.value = Tap(savedInstanceState.getLong(AT), savedInstanceState.getString(ID))
-        val graph = (application as McasApplication).graph
         setContent {
             val settings by graph.settings.settings.collectAsState(initial = null)
-            val vm: QuickReactionViewModel = viewModel { QuickReactionViewModel(graph, createSavedStateHandle()) }
             val next by tap.collectAsState()
             LaunchedEffect(next) {
                 next?.let { if (it.id != null) vm.open(it.id) else vm.tapped(it.at) }
@@ -88,7 +94,7 @@ class QuickReactionActivity : ComponentActivity() {
                             later = { close(QuickEnd.Closed) },
                             dial = ::dial,
                             openCard = { unlocked { openApp(this, OpenCard).send() } },
-                            openSymptoms = { data.reaction?.let { reaction -> unlocked { openApp(this, OpenSymptoms(reaction.id, LocalDate.parse(reaction.day))).send() } } },
+                            openSymptoms = { data.reaction?.let { reaction -> unlocked { openApp(this, OpenSymptoms(reaction.id, LocalDate.parse(reaction.day), data.tappedAt)).send() } } },
                             openApp = { unlocked { openApp(this, OpenToday()).send() } },
                             retry = vm::retry,
                         ),
@@ -101,6 +107,15 @@ class QuickReactionActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         locked = keyguard.isDeviceLocked
+        // Another tap brings something new.
+        if (tap.value == null) vm.seen(locked)
+    }
+
+    /** With the screen off nobody has to find here later what was asked or said, and nothing lies over the lock screen; an emergency stays. */
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || isFinishing) return
+        if (getSystemService(PowerManager::class.java).isInteractive || vm.state.value.emergency) vm.left() else finishAndRemoveTask()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -123,18 +138,23 @@ class QuickReactionActivity : ComponentActivity() {
 
     /** Says what the phone has kept, if the person said something: the window itself is gone then. */
     private fun close(end: QuickEnd) {
-        when (end) {
-            QuickEnd.Closed -> null
-            is QuickEnd.Graded -> getString(R.string.quick_kept, time(end.reaction.start))
-            is QuickEnd.Over -> end.reaction.end?.let { getString(R.string.quick_kept_over, time(it)) }
+        when {
+            end == QuickEnd.Closed -> null
+            // Not when it began: that is nothing for a locked phone.
+            locked && vm.state.value.old -> getString(R.string.quick_kept_locked)
+            else -> said(end)
         }?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
         finishAndRemoveTask()
     }
 
-    private fun time(at: Long): String {
-        val zone = (application as McasApplication).graph.zone()
-        return formatTime(Instant.ofEpochMilli(at).atZone(zone).toLocalTime(), DateFormat.is24HourFormat(this), resources.configuration.locales[0])
+    private fun said(end: QuickEnd): String? = when (end) {
+        QuickEnd.Closed -> null
+        is QuickEnd.Graded -> getString(R.string.quick_kept, time(end.reaction.start))
+        is QuickEnd.Over -> end.reaction.end?.let { getString(R.string.quick_kept_over, time(it)) }
     }
+
+    private fun time(at: Long): String =
+        formatTime(Instant.ofEpochMilli(at).atZone(graph.zone()).toLocalTime(), DateFormat.is24HourFormat(this), resources.configuration.locales[0])
 
     /** Opens the phone app with the number filled in; calling stays the person's tap (no permission needed). */
     private fun dial(number: String) = unlocked(leave = false) {

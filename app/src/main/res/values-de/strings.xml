@@ -1373,6 +1373,7 @@
     <string name="quick_call">112 wählen</string>
     <string name="quick_call_locked">Handy gesperrt? Ein Notruf geht auch über „Notruf“ auf dem Sperrbildschirm.</string>
     <string name="quick_kept">Festgehalten: Reaktion seit %1$s</string>
+    <string name="quick_kept_locked">Festgehalten</string>
     <string name="quick_kept_over">Festgehalten: vorbei um %1$s</string>
     <string name="quick_over_saved">Das Ende ist eingetragen.</string>
     <string name="quick_not_kept">Konnte nicht festgehalten werden</string>
@@ -1388,6 +1389,7 @@
     <string name="quick_add_tile">Kachel hinzufügen</string>
     <string name="quick_tile_text">In den Schnelleinstellungen: von oben wischen, antippen, fertig.</string>
     <string name="quick_tile_manual">Eine Kachel gibt es in den Schnelleinstellungen: ganz nach unten wischen, auf den Stift tippen und „Reaktion“ nach oben ziehen.</string>
+    <string name="quick_tile_there">Die Kachel ist schon in den Schnelleinstellungen.</string>
     <string name="quick_add_button">Knopf auf den Startbildschirm</string>
     <string name="quick_icon_text">Genauso schnell geht es mit einem langen Druck auf das App-Symbol.</string>
     <string name="quick_blocked">An eine laufende Reaktion erinnert dich so nur „Heute“. Mit Benachrichtigungen steht sie auch oben im Handy, mit „Vorbei“ zum Antippen.</string>

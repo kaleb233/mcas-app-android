@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import io.github.kaleb233.mcas.ui.EntryKind
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /** What the app was opened for from outside: a notification, the window of a reaction, or the app's icon. */
 sealed interface Opening {
@@ -27,14 +28,14 @@ data class OpenToday(val different: LocalDate? = null) : Opening {
 
         fun of(intent: Intent): OpenToday? {
             if (intent.action != ACTION) return null
-            return OpenToday(intent.data?.takeIf { it.scheme == SCHEME }?.authority?.let(LocalDate::parse))
+            return OpenToday(intent.data?.takeIf { it.scheme == SCHEME }?.authority?.let(::day))
         }
     }
 }
 
-/** What came with the reaction [id], which began on [day]. */
-data class OpenSymptoms(val id: String, val day: LocalDate) : Opening {
-    override fun putInto(intent: Intent): Intent = intent.setAction(ACTION).setData(address(SCHEME, day.toString(), id))
+/** What came with the reaction [id], which began on [day], or with the one that the [tap] at that time turns out to be about. */
+data class OpenSymptoms(val id: String, val day: LocalDate, val tap: Long? = null) : Opening {
+    override fun putInto(intent: Intent): Intent = intent.setAction(ACTION).setData(address(SCHEME, day.toString(), id, tap?.toString()))
 
     companion object {
         const val ACTION = "io.github.kaleb233.mcas.OPEN_SYMPTOMS"
@@ -42,12 +43,12 @@ data class OpenSymptoms(val id: String, val day: LocalDate) : Opening {
 
         fun of(intent: Intent): OpenSymptoms? {
             val uri = intent.data?.takeIf { intent.action == ACTION && it.scheme == SCHEME } ?: return null
-            return OpenSymptoms(uri.lastPathSegment ?: return null, LocalDate.parse(uri.authority))
+            return OpenSymptoms(uri.pathSegments.firstOrNull() ?: return null, uri.authority?.let(::day) ?: return null, uri.pathSegments.getOrNull(1)?.toLongOrNull())
         }
     }
 }
 
-/** A new entry of [kind] for today, from the app's icon (res/xml/shortcuts.xml). */
+/** A new entry of [kind] for today, from the app's icon ([io.github.kaleb233.mcas.ui.reaction.Shortcuts]). */
 data class OpenEntry(val kind: EntryKind) : Opening {
     override fun putInto(intent: Intent): Intent = intent.setAction(ACTION).setData(Uri.fromParts(SCHEME, kind.name, null))
 
@@ -69,8 +70,15 @@ data object OpenCard : Opening {
     override fun putInto(intent: Intent): Intent = intent.setAction(ACTION).setData(null)
 }
 
-private fun address(scheme: String, authority: String, path: String? = null): Uri =
-    Uri.Builder().scheme(scheme).authority(authority).apply { path?.let { appendPath(it) } }.build()
+/** Any app can send such an address: what is no day is ignored. */
+private fun day(text: String): LocalDate? = try {
+    LocalDate.parse(text)
+} catch (e: DateTimeParseException) {
+    null
+}
+
+private fun address(scheme: String, authority: String, vararg path: String?): Uri =
+    Uri.Builder().scheme(scheme).authority(authority).apply { path.filterNotNull().forEach { appendPath(it) } }.build()
 
 /** Opens the app for [opening]. */
 fun openApp(context: Context, opening: Opening): PendingIntent = PendingIntent.getActivity(

@@ -17,9 +17,9 @@ data class Variant(val dark: Boolean, val language: String, val size: PhoneSize,
      * Robolectric qualifiers in Android's order: locale with region (weekday order and date formats need one; English
      * as in Britain, like the app's spelling), width, height, night mode, density.
      */
-    fun qualifiers(heightDp: Int = size.heightDp): String {
+    fun qualifiers(heightDp: Int = size.heightDp, widthDp: Int = size.widthDp): String {
         val locale = if (language == "de") "de-rDE" else "en-rGB"
-        return "$locale-w${size.widthDp}dp-h${heightDp}dp-${if (dark) "night" else "notnight"}-xhdpi"
+        return "$locale-w${widthDp}dp-h${heightDp}dp-${if (widthDp > heightDp) "land-" else ""}${if (dark) "night" else "notnight"}-xhdpi"
     }
 
     override fun toString() = name

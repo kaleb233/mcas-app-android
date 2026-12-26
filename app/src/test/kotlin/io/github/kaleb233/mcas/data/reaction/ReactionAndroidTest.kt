@@ -3,9 +3,11 @@ package io.github.kaleb233.mcas.data.reaction
 import android.app.Notification
 import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.XmlResourceParser
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutManager
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.widget.FrameLayout
@@ -36,6 +38,7 @@ import io.github.kaleb233.mcas.ui.EntryKind
 import io.github.kaleb233.mcas.ui.reaction.QuickReactionActivity
 import io.github.kaleb233.mcas.ui.reaction.ReactionTile
 import io.github.kaleb233.mcas.ui.reaction.ReactionWidget
+import io.github.kaleb233.mcas.ui.reaction.Shortcuts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +55,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -147,22 +151,44 @@ class ReactionAndroidTest {
 
     @Test
     fun `the app's icon leads to a reaction, a drink and a meal of this very build`() {
-        val names = "http://schemas.android.com/apk/res/android"
-        val parser = app.resources.getXml(R.xml.shortcuts)
-        val found = mutableMapOf<String, Intent>()
-        var id = ""
-        while (parser.next() != XmlResourceParser.END_DOCUMENT) {
-            if (parser.eventType != XmlResourceParser.START_TAG) continue
-            if (parser.name == "shortcut") id = parser.getAttributeValue(names, "shortcutId")
-            if (parser.name == "intent") found[id] = Intent.parseIntent(app.resources, parser, parser)
-        }
-        assertEquals(setOf("reaction", "drink", "meal"), found.keys)
-        for (intent in found.values) {
+        Shortcuts.set(app)
+        val found = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts.sortedBy { it.rank }
+        assertEquals(listOf("Reaction now", "Drink", "Meal"), found.map { "${it.shortLabel}" })
+        val intents = found.map { assertNotNull(it.intent) }
+        for (intent in intents) {
             assertEquals(app.packageName, intent.component?.packageName)
+            assertNotNull(intent.action, "Android takes none without it")
             assertNotNull(app.packageManager.resolveActivity(intent, 0), "$intent")
         }
-        assertEquals(QuickReactionActivity::class.java.name, found.getValue("reaction").component?.className)
-        assertEquals(listOf(OpenEntry(EntryKind.Drink), OpenEntry(EntryKind.Meal)), listOf("drink", "meal").map { Opening.of(found.getValue(it)) })
+        assertEquals(QuickReactionActivity::class.java.name, intents.first().component?.className)
+        assertEquals(listOf(OpenEntry(EntryKind.Drink), OpenEntry(EntryKind.Meal)), intents.drop(1).map { Opening.of(it) })
+    }
+
+    @Test
+    fun `only while a reaction goes on, the app starts with the phone to say so again`() {
+        val graph = install()
+        val receiver = ComponentName(app, ReactionRestartReceiver::class.java)
+        fun waits() = app.packageManager.getComponentEnabledSetting(receiver) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        assertFalse(waits())
+        scope.launch { graph.reactions.begin() }
+        idle()
+        assertTrue(waits())
+        val id = store.state.value.single().id
+        notifications.cancelAll()
+        ReactionRestartReceiver().onReceive(app, Intent("something.else"))
+        idle()
+        assertNull(shown(id))
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+            notifications.cancelAll()
+            ReactionRestartReceiver().onReceive(app, Intent(action))
+            idle()
+            assertNotNull(shown(id), action)
+        }
+        val asked = app.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MY_PACKAGE_REPLACED), 0).map { it.activityInfo.name }
+        assertTrue(ReactionRestartReceiver::class.java.name in asked, "$asked")
+        scope.launch { graph.reactions.discard(id) }
+        idle()
+        assertFalse(waits())
     }
 
     @Test
@@ -178,7 +204,15 @@ class ReactionAndroidTest {
         going.contentIntent.send()
         assertEquals(OpenToday(), Opening.of(shadowOf(app).nextStartedActivity))
         going.actions[1].actionIntent.send()
-        assertEquals(OpenSymptoms(id, LocalDate.parse(store.state.value.single().day)), Opening.of(shadowOf(app).nextStartedActivity))
+        val day = LocalDate.parse(store.state.value.single().day)
+        assertEquals(OpenSymptoms(id, day), Opening.of(shadowOf(app).nextStartedActivity))
+        // Another tap, of which nobody knows yet whether it is about this one.
+        now += 60_000
+        val tapped = now
+        scope.launch { graph.reactions.begin() }
+        idle()
+        assertNotNull(shown(id)).actions[1].actionIntent.send()
+        assertEquals(OpenSymptoms(id, day, tapped), Opening.of(shadowOf(app).nextStartedActivity))
 
         now += 40 * 60_000
         going.actions[0].actionIntent.send()
@@ -187,6 +221,10 @@ class ReactionAndroidTest {
         val over = assertNotNull(shown(id))
         assertEquals("The end is in your journal.", over.text())
         assertNull(over.actions)
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, app.packageManager.getComponentEnabledSetting(ComponentName(app, ReactionRestartReceiver::class.java)),
+            "nothing goes on that would have to be said again after a restart",
+        )
         assertEquals(emptyList(), store.state.value)
     }
 
@@ -226,12 +264,14 @@ class ReactionAndroidTest {
     @Test
     fun `every way in from outside is told apart`() {
         val day = LocalDate.of(2026, 11, 20)
-        for (opening in listOf(OpenToday(), OpenToday(day), OpenSymptoms("a-b", day), OpenEntry(EntryKind.Meal), OpenCard)) {
+        for (opening in listOf(OpenToday(), OpenToday(day), OpenSymptoms("a-b", day), OpenSymptoms("a-b", day, 1_795_156_215_000), OpenEntry(EntryKind.Meal), OpenCard)) {
             assertEquals(opening, Opening.of(opening.putInto(Intent(app, MainActivity::class.java))))
         }
         assertNull(Opening.of(Intent(Intent.ACTION_MAIN)))
         assertNull(Opening.of(Intent(OpenEntry.ACTION).setData(android.net.Uri.parse("mcas-entry:Nothing"))))
         assertNull(Opening.of(Intent(OpenSymptoms.ACTION)))
+        // Any app can send this.
+        for (odd in listOf("mcas-symptoms://nonsense/x", "mcas-symptoms:x", "mcas-symptoms://2026-11-20")) assertNull(Opening.of(Intent(OpenSymptoms.ACTION).setData(android.net.Uri.parse(odd))), odd)
     }
 
     @Test

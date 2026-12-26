@@ -15,6 +15,9 @@ paths:
 - Compose beobachtet nur, was die Composition selbst liest – ein Zustand, der nur in `SideEffect { }` gelesen wird,
   löst nichts aus. So blieb der Start im Standalone-Modus leer, sobald die Datenbank nach den Einstellungen geladen
   war (`MainActivity`, seit 3c-1; fiel erst im Update-Test auf, jetzt `MainActivityTest`).
+- Hängt eine Seite an der Uhrzeit („zählt um 08:00“), nimmt sie `rememberNow` (`McasApp`): `clock()` in der Composition wird erst beim nächsten
+  Neuzeichnen wieder gelesen, und so blieb die Zeile auch nach ihrer Zeit grau. „Heute“ gehört nie in einen `SavedStateHandle`: Am nächsten Tag
+  ist es ein anderer.
 - `NavController.currentBackStack` ist `@RestrictTo` (Lint): Der markierte Tab ist der, dessen Startseite im Stapel liegt
   (`tabOf`, über `getBackStackEntry`). Ihn sich beim Wechsel zu merken reicht nicht: Von zwei Sprüngen in einem Bild sieht man nur den letzten. Ein ViewModel eines anderen Tabs: `viewModel(nav.getBackStackEntry<TodayRoute>())`.
 - Parallele Anfragen (`async`) immer in `coroutineScope { }` innerhalb von `try`: Ein scheiterndes `async` direkt im

@@ -32,8 +32,9 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           EnergyTap, EveningYes), ReminderStore, ReminderAndroid (AlarmManager, Empfänger,
 │                           WorkManager-Wiederholung)
 ├── Opening.kt              wohin die App von außen geöffnet wird: Heute, Symptome einer Reaktion, neuer Eintrag, Notfallausweis
-├── data/reaction/          QuickReactions (Reaktion mit einem Tipp: erst festhalten, dann fragen, dann speichern), ReactionStore,
-│                           ReactionNotification (mit Empfänger für „Vorbei“)
+├── data/reaction/          QuickReaction (was das Handy über eine Reaktion weiß, und welche ein Tipp meinte: reine Funktionen), QuickReactions
+│                           (Reaktion mit einem Tipp: erst festhalten, dann fragen, dann speichern), ReactionStore, ReactionNotification
+│                           (mit Empfängern für „Vorbei“ und für Neustart oder Update)
 ├── data/backup/            BackupService (von Hand mit SHA-256-Prüfung, täglich mit .partial und Aufbewahrung,
 │                           Prüfen vor dem Einspielen), BackupState (DataStore), BackupWork (WorkManager),
 │                           Documents (SAF)
@@ -51,7 +52,7 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
 │                           Fragen in Worten)
 ├── ui/history/             Monat aus /api/days (ab dem Vortag), Tagesauswahl, „Tag öffnen“ setzt das Heute-ViewModel; Curves (Reihen und Mittel aus
 │                           den Tagen, reine Funktionen), Scale (runde Skalen), CurvesViewModel (Zeitraum, gewählter Tag)
-├── ui/reaction/            das Fenster nach dem Tipp (QuickReactionActivity mit ViewModel), ReactionTile, ReactionWidget
+├── ui/reaction/            das Fenster nach dem Tipp (QuickReactionActivity mit ViewModel), ReactionTile, ReactionWidget, Shortcuts (App-Symbol)
 ├── ui/reactions/           Liste (Zeitraum), Detail mit Vorgeschichte; Verdacht sicher speichern; ReactionMapping
 ├── ui/catalog/             Fünf Kataloge und die üblichen Mahlzeiten: Liste, Entwürfe (Regeln aus core), Blatt mit Archivieren bei
 │                           in_use
@@ -68,7 +69,7 @@ app/src/main/kotlin/io/github/kaleb233/mcas/
                             Mehr, Übliche Mahlzeiten, QuickReactionScreen, Lizenzen, BackupScreens (Standalone-Einrichtung, Daten, nicht lesbar), SyncScreens
                             (Vereinen, Laden, Abgleich, Klären), StandingScreens (Dauermedikation, Seite eines Medikaments), TrialScreens
 app/src/main/res/layout/    die Benachrichtigung der Erinnerung und der Knopf für den Startbildschirm (RemoteViews; Farben in values/, values-night/)
-app/src/main/res/xml/       shortcuts (langer Druck aufs App-Symbol), reaction_widget, Netz, Sprachen, Datensicherung
+app/src/main/res/xml/       reaction_widget, Netz, Sprachen, Datensicherung
 app/src/test/kotlin/…       Fakes (testGraph, standaloneGraph, syncGraph), BackupFakes, ReminderFakes, ReactionFakes, ScreenshotTest
                             (Matrix), Variant, preview/Samples (synthetische DTOs), MainActivityTest (erstes Bild),
                             AppFlowTest (die ganze App, eigener Task), StringsTest, LabelsTest, ViewModel-, Entwurfs-,

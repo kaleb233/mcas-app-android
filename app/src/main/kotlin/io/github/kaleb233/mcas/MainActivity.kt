@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,6 +36,7 @@ import io.github.kaleb233.mcas.ui.McasApp
 import io.github.kaleb233.mcas.ui.Platform
 import io.github.kaleb233.mcas.ui.reaction.ReactionTile
 import io.github.kaleb233.mcas.ui.reaction.ReactionWidget
+import io.github.kaleb233.mcas.ui.reaction.Shortcuts
 import io.github.kaleb233.mcas.ui.screens.LanguageChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -55,7 +57,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         if (savedInstanceState == null) take(intent) else link.value = savedInstanceState.getString(LINK)?.let(PairingLink::parse)
         val graph = (application as McasApplication).graph
+        // Both speak the app's language, which may have changed.
         ReactionWidget.refresh(this)
+        Shortcuts.set(this)
 
         // The first frame waits until settings and data are read, so the setup never flashes up for an app in use.
         val content = findViewById<View>(android.R.id.content)
@@ -139,7 +143,10 @@ class MainActivity : ComponentActivity() {
     private fun addReactionTile() {
         getSystemService(StatusBarManager::class.java).requestAddTileService(
             ComponentName(this, ReactionTile::class.java), getString(R.string.quick_tile), Icon.createWithResource(this, R.drawable.ic_reaction), mainExecutor,
-        ) {}
+        ) { result ->
+            // Then Android asks nothing, and the person would wait in vain.
+            if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Toast.makeText(this, R.string.quick_tile_there, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** The home screen asks the person where to put the button. */

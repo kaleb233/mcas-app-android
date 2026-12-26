@@ -78,7 +78,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        resValues = true
     }
     testOptions {
         unitTests {
@@ -94,12 +93,6 @@ android {
         checkDependencies = true
     }
 }
-
-// For the menu of the app's icon (res/xml/shortcuts.xml): its intents need the package of this very build.
-androidComponents {
-    onVariants { variant -> variant.makeResValueKey("string", "application_id").let { variant.resValues.put(it, com.android.build.api.variant.ResValue(variant.applicationId.get())) } }
-}
-
 
 kotlin {
     compilerOptions {

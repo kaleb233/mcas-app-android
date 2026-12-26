@@ -3,7 +3,9 @@ package io.github.kaleb233.mcas.designsystem.component
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +31,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
@@ -58,13 +62,37 @@ fun GradeButton(grade: Int, label: String, hint: String?, spoken: String, onClic
     }
 }
 
-/** The same as a small tile, for a row of all four. */
+/** What one of the [GradeTiles] says: number, word and, for a screen reader, all of it. */
+data class GradeOption(val grade: Int, val label: String, val spoken: String)
+
+/** All grades as small tiles: in one row where every word fits, otherwise two by two. */
 @Composable
-fun GradeTile(grade: Int, label: String, spoken: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GradeTiles(options: List<GradeOption>, onClick: (Int) -> Unit, modifier: Modifier = Modifier, selected: Int? = null) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodySmall
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val widest = with(LocalDensity.current) { options.maxOf { measurer.measure(it.label, style, softWrap = false, maxLines = 1).size.width }.toDp() }
+        val tile = (maxWidth - Spacing.xs * (options.size - 1)) / options.size
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            maxItemsInEachRow = if (widest + TILE_PADDING * 2 <= tile) options.size else 2,
+        ) {
+            for (option in options) GradeTile(option.grade, option.label, option.spoken, { onClick(option.grade) }, Modifier.weight(1f), selected = option.grade == selected)
+        }
+    }
+}
+
+private val TILE_PADDING = 4.dp
+
+@Composable
+private fun GradeTile(grade: Int, label: String, spoken: String, onClick: () -> Unit, modifier: Modifier, selected: Boolean) {
     val colors = McasTheme.tone(DomainTones.grade(grade))
-    GradeSurface(grade, spoken, onClick, modifier, selected = false) {
-        Column(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("$grade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.onLight)
+    GradeSurface(grade, spoken, onClick, modifier, selected) {
+        Column(Modifier.heightIn(min = 56.dp).padding(horizontal = TILE_PADDING, vertical = Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xxs), verticalAlignment = Alignment.CenterVertically) {
+                Text("$grade", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.onLight)
+                if (selected) Icon(TablerIcons.Check, null, tint = colors.onLight, modifier = Modifier.size(18.dp))
+            }
             Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onLight, maxLines = 1)
         }
     }

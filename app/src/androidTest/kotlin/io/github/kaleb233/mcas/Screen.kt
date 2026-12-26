@@ -37,6 +37,22 @@ class Screen(instrumentation: Instrumentation, private val test: String) {
         return found
     }
 
+    /** Until nothing moves any more: what is being unfolded is found before it has its place. */
+    fun settle() {
+        device.waitForIdle(5_000)
+        SystemClock.sleep(1_000)
+    }
+
+    /** Unfolds the notification with [title]: its own arrow, for others in the shade have one as well. */
+    fun unfold(title: BySelector) {
+        settle()
+        var row: UiObject2? = shown(title)
+        while (row != null) {
+            row.findObject(By.res("android", "expand_button"))?.let { return it.click() }
+            row = row.parent
+        }
+    }
+
     fun gone(what: BySelector): Boolean = device.wait(Until.gone(what), TIMEOUT)
 
     /** “… isn't responding”: an emulator that has just started says so of its own launcher, on top of the app. Not “Wait”, then it comes back. */
@@ -57,7 +73,10 @@ class Screen(instrumentation: Instrumentation, private val test: String) {
 
     fun wakeUp() = device.wakeUp()
 
+    fun back() = device.pressBack()
+
     companion object {
-        const val TIMEOUT = 20_000L
+        /** Longer on an emulator without hardware support: `-e timeoutMs 90000`. */
+        val TIMEOUT: Long = InstrumentationRegistry.getArguments().getString("timeoutMs")?.toLong() ?: 20_000L
     }
 }

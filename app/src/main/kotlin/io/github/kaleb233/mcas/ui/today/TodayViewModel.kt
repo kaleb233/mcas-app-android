@@ -40,6 +40,7 @@ import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.data.ServerStatus
 import io.github.kaleb233.mcas.data.Update
+import io.github.kaleb233.mcas.local.LocalErrors
 import io.github.kaleb233.mcas.ui.standing.RegularMedication
 import io.github.kaleb233.mcas.ui.standing.regularMedications
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
@@ -63,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -72,6 +74,8 @@ import java.util.TreeMap
 data class TodayData(
     val date: LocalDate,
     val today: LocalDate,
+    /** [date] was today when the person came to it. The page stays when midnight passes, and goes on when they come back. */
+    val followsToday: Boolean = date == today,
     val day: DayDetailDto? = null,
     val catalog: CatalogDto? = null,
     val loading: Boolean = true,
@@ -235,8 +239,9 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         if (date > today) return
         val newDay = today != _state.value.today
         openJob?.cancel()
-        handle[DATE] = date.toString()
-        _state.update { it.copy(date = date, today = today, day = null, medications = emptyList(), pendingCheckIn = emptyMap(), checkInProblem = null, eveningForm = null) }
+        // Today is not a day the person chose: tomorrow, after Android has stopped the app, it is another one.
+        if (date == today) handle.remove<String>(DATE) else handle[DATE] = date.toString()
+        _state.update { it.copy(date = date, today = today, followsToday = date == today, day = null, medications = emptyList(), pendingCheckIn = emptyMap(), checkInProblem = null, eveningForm = null) }
         settleEnergy()
         settleEvenings()
         if (newDay) viewModelScope.launch { expectEnergy() }
@@ -247,7 +252,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
     fun shown() {
         val state = _state.value
         // The app stayed open overnight: what was today is over.
-        if (state.date == state.today && state.today != today()) return setDate(today())
+        if (state.followsToday && state.date != today()) return setDate(today())
         settleEnergy()
         settleEvenings()
         when {
@@ -263,6 +268,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
             it.refreshCatalog()
             it.retry()
         }
+        graph.appScope.launch { graph.lookAtReactions() }
         load()
     }
 
@@ -301,10 +307,7 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
                     showEnergy()
                     // On any day of a trial: something severe is often entered for the day before.
                     if (date == today() || day.trials.isNotEmpty()) launch { loadTrials(api) }
-                    if (date == today()) {
-                        launch { loadReactions(api, date) }
-                        launch { loadMedications(date) }
-                    }
+                    if (date == today()) launch { loadMedications(date) }
                     learnEvenings(api, day, recent?.await().orEmpty())
                     showEvenings()
                 }
@@ -343,22 +346,18 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
 
     private fun isOpen(reaction: QuickReaction): Boolean = reaction.grade == null || reaction.waits || reaction.goesOn(graph.clock())
 
-    /** Those of the web app and of other devices, too: what is over or gone there is not asked about here. */
-    private suspend fun loadReactions(api: McasApi, today: LocalDate) {
-        val from = today.minusDays(1)
-        try {
-            graph.reactions.learn(from, today) { api.get(Endpoints.episodeList, query = mapOf("from" to from.toString(), "to" to today.toString())).map { it.episode } }
-        } catch (e: McasException) {
-            // The day says what is wrong; the reactions stay as they were.
-        }
-    }
-
     fun gradeReaction(reaction: QuickReaction, grade: Int) = say { graph.reactions.grade(reaction.id, grade) }
 
     fun overReaction(reaction: QuickReaction) = graph.clock().let { at -> say { graph.reactions.over(reaction.id, at) } }
 
     fun discardReaction(reaction: QuickReaction) {
-        graph.appScope.launch { graph.reactions.discard(reaction.id) }
+        graph.appScope.launch {
+            try {
+                graph.reactions.discard(reaction.id)
+            } catch (e: IOException) {
+                graph.notify(Notice.Failed(LocalErrors.problemOf(e)))
+            }
+        }
     }
 
     /** Goes on when the person leaves the screen. What has not reached the journal says so in its card. */
@@ -366,7 +365,13 @@ class TodayViewModel(private val graph: AppGraph, private val handle: SavedState
         // What is being loaded was read before that.
         loadJob?.cancel()
         graph.appScope.launch {
-            when (what()) {
+            val kept = try {
+                what()
+            } catch (e: IOException) {
+                // The phone's storage is full: what the person said is not even kept here.
+                return@launch graph.notify(Notice.Failed(LocalErrors.problemOf(e)))
+            }
+            when (kept) {
                 Kept.Saved -> graph.notify(Notice.Saved())
                 Kept.Gone -> graph.notify(Notice.GoneMeanwhile)
                 Kept.Waiting, is Kept.Failed -> load(quiet = true)

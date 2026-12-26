@@ -5,6 +5,7 @@ import com.mcas.core.api.SyncPageDto
 import com.mcas.core.merge.FieldValues
 import com.mcas.core.service.TrialService
 import com.mcas.core.store.RowStore
+import com.mcas.core.store.queryOne
 import com.mcas.core.sync.PhoneSync
 import com.mcas.core.sync.SyncAnswer
 import com.mcas.core.sync.SyncContent
@@ -185,6 +186,27 @@ class SyncEngine(
 
     /** Settles every question in favour of [side], if they are still those the person [saw]; refused rows stay. */
     suspend fun answerAll(saw: List<SyncIssue>, side: SyncSide): Decision = decide({ phone.issues().sameAs(saw) }, { phone.answerAll(side) })
+
+    /** Whether the server may know the row [id] of [table]: it came from there, or was on its way there, with or without an answer. */
+    suspend fun mayKnow(table: String, id: String): Boolean {
+        var known = true
+        attempt { known = withContext(io) { database.read { sql -> sql.queryOne("SELECT 1 FROM sync_rows WHERE tbl = ? AND rowId = ?", table, id) { true } ?: false } } }
+        return known
+    }
+
+    /** Whether the server has the row [id] of [table] just as it is on the phone, and nothing of it is on its way. */
+    suspend fun inStep(table: String, id: String): Boolean {
+        var same = false
+        val name = checkNotNull(SyncTables.byName(table)).name
+        attempt {
+            same = withContext(io) {
+                database.read { sql ->
+                    sql.queryOne("SELECT 1 FROM sync_rows s JOIN $name t ON t.id = s.rowId WHERE s.tbl = ? AND t.id = ? AND s.base IS NOT NULL AND s.sent IS NULL AND s.localRev = t.rev", name, id) { true }
+                } ?: false
+            }
+        }
+        return same
+    }
 
     /** The server's data was replaced and the person wants to join it with the phone's: everything is compared anew. */
     suspend fun startOver(): Decision = decide({ true }, { phone.startOver() })

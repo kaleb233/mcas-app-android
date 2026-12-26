@@ -15,9 +15,14 @@ class MemoryReactionStore(kept: List<QuickReaction> = emptyList()) : ReactionSto
     /** Writing fails with it. */
     var failure: IOException? = null
 
+    /** On a phone writing takes a moment, and something else happens meanwhile. */
+    var pause: suspend () -> Unit = {}
+
     override suspend fun update(change: (List<QuickReaction>) -> List<QuickReaction>) {
         failure?.let { throw it }
+        pause()
         state.value = change(state.value)
+        pause()
     }
 }
 

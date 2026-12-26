@@ -358,11 +358,13 @@ keine eigene Seite.
 - **Grad 4** zeigt sofort „Notfall: 112 anrufen“ mit dem einzigen gefüllten roten Knopf der App und dem Weg zum Notfallausweis
   (`quick_emergency`), Grad 3 „Mit Ärztin/Arzt besprechen“ und das Notfall-Labor (`quick_severe`). „Anderer Grad“ führt nach einem Vertipper zurück.
 - **Läuft schon eine Reaktion,** geht es im Fenster um sie: Der Grad ist markiert, dazu „Vorbei“ und „Neue Reaktion“ (`quick_goes_on`).
-- **In „Heute“ steht sie ganz oben** (`today_reaction`): ohne Grad mit vier Kacheln, sonst mit „Vorbei“, „Was war dabei?“ und „Bearbeiten“.
+- **In „Heute“ steht sie ganz oben** (`today_reaction`): ohne Grad mit vier Kacheln (zwei mal zwei, wo ein Wort nicht passt: `grade_tiles`), sonst
+  mit „Vorbei“, „Was war dabei?“ und „Bearbeiten“. Bei Atemwegen oder Kreislauf steht „Mit Ärztin/Arzt besprechen“ bei jedem Grad.
 - **„Was war dabei?“** ist das Blatt „Symptom“ mit ausgefüllter Reaktion und Uhrzeit (`sheet_reaction_symptoms`). „Hattest du zuletzt oft“ steht
   auch im gewöhnlichen Blatt vorn, und der Knopf nennt, wie viele Symptome es werden.
 - **Knopf für den Startbildschirm** (`quick_widget`): ein Wort je Zeile, wo er schmal ist, nie mitten im Wort getrennt.
-- Bei sehr großer Schrift entfallen die Erklärungen der Grade, damit alle vier ohne Scrollen zu sehen sind.
+- Bei sehr großer Schrift entfallen die Erklärungen der Grade, damit alle vier ohne Scrollen zu sehen sind. Im Querformat stehen sie nebeneinander
+  (`quick_landscape`).
 
 **Dauermedikation im Tagesverlauf** (Rückmeldung vom 26.12.2026, `today`, `today_medication`, `sheet_intake_pause`): Die eigene Karte in „Heute“
 ist weg. Jede Einnahme steht als Zeile an ihrer Uhrzeit, wie im Web: lila „zählt als genommen“, grau mit Uhr „zählt um … von selbst als
@@ -371,8 +373,10 @@ von heute. Darüber steht nur, was die Zeilen nicht sagen: heute ausgeschaltet, 
 
 **Abweichungen vom Entwurf (3g-2):**
 
-- Läuft schon eine Reaktion, legt der nächste Tipp keine zweite an, sondern fragt nach ihr; „Neue Reaktion um …“ behält die Uhrzeit des Tipps.
-- Auf dem Sperrbildschirm nennt das Fenster weder Uhrzeit noch Grad einer Reaktion, die schon läuft, nur dass es eine gibt.
+- Läuft schon eine Reaktion, legt der nächste Tipp keine zweite an, sondern fragt nach ihr; „Neue Reaktion um …“ behält die Uhrzeit des Tipps. Hört
+  das Handy erst danach von einer aus dem Web, stellt sich das offene Fenster darauf um, solange noch nichts gesagt ist.
+- Auf dem Sperrbildschirm nennt das Fenster weder Uhrzeit noch Grad einer Reaktion, die schon läuft, nur dass es eine gibt. „War ein Versehen“
+  fehlt dann, weil es deren Beginn verwerfen würde. Geht der Bildschirm aus, schließt sich das Fenster; „112 wählen“ bleibt noch zehn Minuten.
 - „112 wählen“ verlangt dort das Entsperren, einen öffentlichen Weg darum herum gibt es in Android nicht. Das Fenster nennt deshalb „Notruf“ auf dem
   Sperrbildschirm.
 - „Alle“ im Symptom-Blatt bleibt nach Organsystemen gegliedert wie bisher.

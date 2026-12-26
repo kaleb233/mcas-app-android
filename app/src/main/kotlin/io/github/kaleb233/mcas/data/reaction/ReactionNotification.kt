@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.DateFormat
 import io.github.kaleb233.mcas.OpenSymptoms
@@ -52,7 +54,7 @@ object ReactionNotification {
                 } else {
                     setContentIntent(openApp(context, OpenToday()))
                     addAction(action(context, R.string.quick_over, over(context, reaction.id)))
-                    addAction(action(context, R.string.quick_symptoms, openApp(context, OpenSymptoms(reaction.id, LocalDate.parse(reaction.day)))))
+                    addAction(action(context, R.string.quick_symptoms, openApp(context, OpenSymptoms(reaction.id, LocalDate.parse(reaction.day), reaction.doubtful))))
                 }
             }
             .build()
@@ -107,22 +109,55 @@ class AndroidReactionNotifier(
     override val allowed: Boolean
         get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(ReactionNotification.CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
-    override fun show(reaction: QuickReaction, until: Long) = notify(reaction.id, until) { ReactionNotification.build(context, reaction, zone(), it) }
+    override fun show(reaction: QuickReaction, until: Long) {
+        notify(reaction.id, until) { ReactionNotification.build(context, reaction, zone(), it) }
+        restarts(true)
+    }
 
-    override fun over(reaction: QuickReaction, kept: Kept, until: Long) = notify(reaction.id, until) { ReactionNotification.over(context, reaction, kept, zone(), it) }
+    override fun over(reaction: QuickReaction, kept: Kept, until: Long) {
+        notify(reaction.id, until) { ReactionNotification.over(context, reaction, kept, zone(), it) }
+        restarts(others(reaction.id))
+    }
 
     private fun notify(id: String, until: Long, notification: (timeoutMs: Long) -> Notification) {
         ReactionNotification.createChannel(context)
         manager.notify(id, ID, notification((until - clock()).coerceAtLeast(1)))
     }
 
-    override fun remove(id: String) = manager.cancel(id, ID)
+    override fun remove(id: String) {
+        manager.cancel(id, ID)
+        restarts(others(id))
+    }
 
-    override fun removeAll() = manager.activeNotifications.filter { it.id == ID }.forEach { manager.cancel(it.tag, ID) }
+    /** Whether another reaction than [id] goes on, as far as Android shows it. */
+    private fun others(id: String) = manager.activeNotifications.any { it.id == ID && it.tag != id && it.isOngoing }
+
+    override fun removeAll() {
+        manager.activeNotifications.filter { it.id == ID }.forEach { manager.cancel(it.tag, ID) }
+        restarts(false)
+    }
+
+    /** Without a reaction going on, Android need not start the app when the phone starts. */
+    private fun restarts(on: Boolean) {
+        val receiver = ComponentName(context, ReactionRestartReceiver::class.java)
+        val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        if (context.packageManager.getComponentEnabledSetting(receiver) != state) context.packageManager.setComponentEnabledSetting(receiver, state, PackageManager.DONT_KILL_APP)
+    }
 
     internal companion object {
         /** The reminder has the first. */
         const val ID = 2
+    }
+}
+
+/** The phone was started, or the app was updated: Android has forgotten the notification of a reaction that goes on. */
+class ReactionRestartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action in ACTIONS) inBackground(context) { it.reactions.showAgain() }
+    }
+
+    private companion object {
+        val ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
     }
 }
 

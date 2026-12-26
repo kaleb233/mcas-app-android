@@ -1373,6 +1373,7 @@
     <string name="quick_call">Dial 112</string>
     <string name="quick_call_locked">Phone locked? “Emergency” on the lock screen makes emergency calls, too.</string>
     <string name="quick_kept">Kept: reaction since %1$s</string>
+    <string name="quick_kept_locked">Kept</string>
     <string name="quick_kept_over">Kept: over at %1$s</string>
     <string name="quick_over_saved">The end is in your journal.</string>
     <string name="quick_not_kept">Could not be kept</string>
@@ -1388,6 +1389,7 @@
     <string name="quick_add_tile">Add the tile</string>
     <string name="quick_tile_text">In the quick settings: swipe down, tap, done.</string>
     <string name="quick_tile_manual">There is a tile for the quick settings: swipe all the way down, tap the pencil and drag “Reaction” to the top.</string>
+    <string name="quick_tile_there">The tile is in the quick settings already.</string>
     <string name="quick_add_button">Button on the home screen</string>
     <string name="quick_icon_text">Pressing and holding the app’s icon is just as quick.</string>
     <string name="quick_blocked">This way only Today reminds you of a reaction that is going on. With notifications it is there in the shade as well, with “It’s over” to tap.</string>

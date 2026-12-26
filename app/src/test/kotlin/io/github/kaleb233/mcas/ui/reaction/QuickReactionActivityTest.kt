@@ -3,12 +3,15 @@ package io.github.kaleb233.mcas.ui.reaction
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Looper
+import android.os.PowerManager
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.mcas.core.api.Endpoints
@@ -131,22 +134,72 @@ class QuickReactionActivityTest {
         assertEquals(OpenCard, Opening.of(shadowOf(app).nextStartedActivity))
     }
 
-    @Test
-    fun `on a locked phone it tells nobody about the reaction that goes on, and what leads into the app waits for the lock`() {
-        scope.launch { app.graph.reactions.grade(app.graph.reactions.begin()!!.id, 3) }
-        val id = kept.single().id
-        now += 40 * 60_000
+    private fun lock() {
         shadowOf(keyguard).setIsDeviceLocked(true)
         shadowOf(keyguard).setKeyguardLocked(true)
+    }
+
+    private fun count(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
+
+    @Test
+    fun `on a locked phone it tells nobody about the reaction that goes on, and what leads into the app waits for the lock`() {
+        scope.launch { app.graph.reactions.grade(app.graph.reactions.begin()!!.id, 2) }
+        val id = kept.single().id
+        now += 40 * 60_000
+        val tapped = now
+        lock()
         open(QuickReactionActivity.tapped(app, now))
         compose.onNodeWithText("A reaction is going on already").assertExists()
-        assertEquals(0, compose.onAllNodesWithText("07:30", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, count("07:30"))
+        grade("Grade 2").assertIsNotSelected()
         grade("Grade 3").performClick()
+        assertEquals(1 to 0, count("Grade 3") to count("07:30"), "what was said just now, but not since when")
         compose.onNodeWithText("What came with it?").performClick()
         assertNull(shadowOf(app).nextStartedActivity)
         shadowOf(keyguard).setKeyguardLocked(false)
         until { closed }
-        assertEquals(OpenSymptoms(id, LocalDate.of(2026, 11, 20)), Opening.of(shadowOf(app).nextStartedActivity))
+        assertEquals(OpenSymptoms(id, LocalDate.of(2026, 11, 20), tapped), Opening.of(shadowOf(app).nextStartedActivity))
+    }
+
+    @Test
+    fun `on a locked phone neither the question in the notification nor the short message says when it began`() {
+        ShadowToast.reset()
+        scope.launch { app.graph.reactions.begin() }
+        val id = kept.single().id
+        now += 40 * 60_000
+        lock()
+        open(QuickReactionActivity.about(app, id))
+        compose.onNodeWithText("A reaction is going on already").assertExists()
+        assertEquals(0 to 0, count("07:") to count("That was a mistake"))
+        grade("Grade 2").performClick()
+        until { closed }
+        assertEquals("Kept", ShadowToast.getTextOfLatestToast())
+    }
+
+    /** Whoever left it with Home, or whose screen went off, finds it again with the next tap at the latest. */
+    @Test
+    fun `with the screen off the window goes, except for the way to help`() {
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        for ((grade, stays) in listOf("Grade 3" to false, "Grade 4" to true)) {
+            now += 7 * 3_600_000L
+            power.setIsInteractive(true)
+            open(QuickReactionActivity.tapped(app, now))
+            grade(grade).performClick()
+            compose.waitForIdle()
+            power.setIsInteractive(false)
+            scenario!!.moveToState(Lifecycle.State.CREATED)
+            assertEquals(stays, !closed, grade)
+        }
+        lock()
+        now += 5 * 60_000
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("Dial 112").assertExists()
+        compose.onNodeWithText("A reaction is going on already").assertExists()
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        now += 3 * 3_600_000L
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        until { closed }
+        assertEquals(0, count("Dial 112"))
     }
 
     @Test

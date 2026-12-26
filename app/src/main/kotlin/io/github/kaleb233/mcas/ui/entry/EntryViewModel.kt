@@ -108,14 +108,21 @@ class EntryViewModel(
     private val graph: AppGraph,
     private val handle: SavedStateHandle,
     val kind: EntryKind,
-    private val date: LocalDate,
+    openedFor: LocalDate,
     private val entryId: String?,
-    /** The reaction that new symptoms came with. */
+    /** The reaction that new symptoms came with, or the one that the [tap] at that time turns out to be about. */
     private val reactionId: String? = null,
+    private val tap: Long? = null,
 ) : ViewModel() {
     private val zone: ZoneId get() = graph.zone()
     private val api: McasApi? get() = graph.session.connection?.api
     private val today = Instant.ofEpochMilli(graph.clock()).atZone(zone).toLocalDate()
+
+    /** The day of the entry. New symptoms may turn out to belong to a reaction of another day than the one they were opened for. */
+    private var date: LocalDate = handle.get<String>(DAY)?.let(LocalDate::parse) ?: openedFor
+
+    /** The reaction new symptoms are entered for, as far as it is certain which one that is. */
+    private var reaction: String? = handle[REACTION]
 
     private val _state = MutableStateFlow(EntryUiState(kind, date, today, editing = entryId != null))
     val state: StateFlow<EntryUiState> = _state.asStateFlow()
@@ -143,14 +150,17 @@ class EntryViewModel(
 
     private suspend fun start(saved: Draft?) {
         val needsDay = saved == null && entryId != null || kind == EntryKind.Symptom
-        // A reaction begun with one tap may still be on its way into the journal.
-        if (reactionId != null) graph.reactions.deliver()
+        val came = if (saved == null && reactionId != null) cameWith(reactionId) else null
         // Both at once, and before the sheet shows its fields: later, they would move under the finger.
         val (day, often) = coroutineScope {
             val often = if (kind == EntryKind.Symptom && entryId == null) async { frequentSymptoms() } else null
             (if (needsDay) loadDay() ?: return@coroutineScope null else null) to often?.await().orEmpty()
         } ?: return
-        if (day != null) _state.update { state -> state.copy(episodes = day.episodes, forReaction = day.episodes.any { it.id == reactionId }, often = often) }
+        if (day != null) {
+            // It may have begun before midnight.
+            val episodes = if (reaction == null || day.episodes.any { it.id == reaction }) day.episodes else day.episodes + episodesBefore()
+            _state.update { state -> state.copy(episodes = episodes, forReaction = episodes.any { it.id == reaction }, often = often) }
+        }
         val draft = saved ?: if (entryId != null) {
             val found = day?.let(::existing) ?: run {
                 _state.update { it.copy(loadProblem = Problem.Server(404, "not_found")) }
@@ -158,11 +168,27 @@ class EntryViewModel(
             }
             found
         } else {
-            fresh()
+            fresh(came)
         }
         if (saved == null) setDraft(draft)
         if (draft is ReactionDraft) loadSuspects(draft)
         if (draft is MedicationDraft && entryId == null) loadStanding()
+    }
+
+    /**
+     * Finds out what new symptoms are entered for, and when they came if that was not with the beginning. As long as nobody can say which reaction
+     * the tap was about, they are entered for none, at the time of the tap: what is that near to a reaction counts for it all the same.
+     */
+    private suspend fun cameWith(id: String): Long? {
+        val kept = graph.reactionOf(id, tap)
+        val doubtful = kept?.doubtful
+        val came = doubtful ?: tap?.takeIf { kept != null && kept.tappedAt != it }
+        reaction = if (kept == null) id else kept.id.takeIf { doubtful == null }
+        if (kept != null) date = if (came == null) LocalDate.parse(kept.day) else Instant.ofEpochMilli(came).atZone(zone).toLocalDate()
+        handle[REACTION] = reaction
+        handle[DAY] = date.toString()
+        _state.update { it.copy(date = date) }
+        return came
     }
 
     /** What came with several reactions of the last three months. Without an answer the sheet only lists them all. */
@@ -196,6 +222,12 @@ class EntryViewModel(
         }
     }
 
+    private suspend fun episodesBefore(): List<EpisodeDto> = try {
+        api?.get(Endpoints.day, path = mapOf("date" to date.minusDays(1).toString()))?.episodes.orEmpty()
+    } catch (e: McasException) {
+        emptyList()
+    }
+
     /** The entry to edit as a draft (and its rev, the base of the change). */
     private fun existing(day: DayDetailDto): Draft? {
         val id = entryId ?: return null
@@ -215,7 +247,8 @@ class EntryViewModel(
         return draft
     }
 
-    private suspend fun fresh(): Draft {
+    /** A new entry; symptoms that [came] at a known time are entered for that. */
+    private suspend fun fresh(came: Long?): Draft {
         val time = EntryTime.default(date, openedAt, zone)
         return when (kind) {
             EntryKind.Drink -> DrinkDraft(time)
@@ -227,7 +260,11 @@ class EntryViewModel(
                 val morning = date == today && Instant.ofEpochMilli(openedAt).atZone(zone).hour < 12
                 NightDraft(evening = (if (morning) date.minusDays(1) else date).toString())
             }
-            EntryKind.Symptom -> _state.value.episodes.find { it.id == reactionId }?.let { SymptomDraft(EntryTime.of(it.startTime, zone), episodeId = it.id) } ?: SymptomDraft(time)
+            EntryKind.Symptom -> {
+                val episode = _state.value.episodes.find { it.id == reaction }
+                val at = came ?: episode?.startTime
+                SymptomDraft(if (at != null) EntryTime.of(at, zone) else time, episodeId = episode?.id)
+            }
             EntryKind.Reaction -> ReactionDraft(time)
             EntryKind.Vitals -> VitalDraft(time, position = graph.settings.settings.first().vitalPosition)
         }
@@ -301,6 +338,7 @@ class EntryViewModel(
                 api, row, crud.delete, Unit.serializer(), { }, ::persist,
                 path = mapOf("id" to id), query = mapOf("baseRev" to (baseRev ?: 0).toString()),
             )
+            if (kind == EntryKind.Reaction && (result is RowResult.Saved || result == RowResult.Gone)) graph.reactionDeleted(id)
             finish(
                 when (result) {
                     is RowResult.Saved -> Outcome.Done(Notice.Deleted(result.answer.conflicts))
@@ -496,6 +534,8 @@ class EntryViewModel(
         private const val ROWS = "rows"
         private const val BASE_REV = "baseRev"
         private const val OPENED_AT = "openedAt"
+        private const val DAY = "day"
+        private const val REACTION = "reaction"
         private const val MAIN = "main"
         private const val DELETE = "delete"
 

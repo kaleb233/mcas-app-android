@@ -153,6 +153,8 @@ class AppFlowTest {
         network = server.api()
         runBlocking { server.web.create(Endpoints.drinks, drink(250)) }
         graph = syncGraph(folder.root.resolve("phone"), network, scope, MemoryPairingStore(), clock = ::now, reminders = reminders, reactions = reactions)
+        // As AppGraph.create does.
+        graph.followMode()
         compose.activityRule.scenario.onActivity { graph.runWhileVisible(it.lifecycle) }
         scope.launch { graph.session.load() }
         val platform = Platform(openCamera = { true }, deviceName = "Pixel 9", language = { LanguageChoice.System }, setLanguage = null)
@@ -812,6 +814,29 @@ class AppFlowTest {
         until { intakes(server.web) == listOf("08:00" to 10.0) }
         waitFor("Regular medication · counts as taken by itself at 08:00")
         until { compose.onAllNodesWithText("Counts only with an entry.").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `what was planned counts when its time has come, while the page is open and when the person comes back`() {
+        runBlocking {
+            val medication = server.web.create(Endpoints.medications, MedicationDefInput("Cetirizine", id = Ids.newId())).id
+            server.web.create(
+                Endpoints.schedules,
+                ScheduleInput(medication, "2026-11-01", dose = 10.0, times = listOf("08:00", "14:00", "22:00"), countsFrom = TestData.NOW - 3_600_000, id = Ids.newId()),
+            )
+        }
+        setUpWithSync()
+        fun later(time: String) = compose.onAllNodesWithText("Regular medication · counts as taken by itself at $time").fetchSemanticsNodes().size
+        until { listOf("08:00", "14:00", "22:00").map(::later) == listOf(1, 1, 1) }
+        // Half an hour with the page in front of them; nothing is loaded meanwhile.
+        network.down = Problem.Unreachable
+        later = 30 * 60_000L
+        compose.mainClock.advanceTimeBy(60_000)
+        until { listOf("08:00", "14:00", "22:00").map(::later) == listOf(0, 1, 1) }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        later = 7 * 3_600_000L
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        until { listOf("08:00", "14:00", "22:00").map(::later) == listOf(0, 0, 1) }
     }
 
     @Test

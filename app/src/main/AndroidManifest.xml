@@ -40,9 +40,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mcas" android:host="pair" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- A reaction with one tap: the window that asks for the rest, also over the lock screen, and the ways to it. -->
@@ -79,6 +76,16 @@
         <receiver
             android:name=".data.reaction.ReactionReceiver"
             android:exported="false" />
+        <!-- Only while a reaction goes on (AndroidReactionNotifier): Android forgets notifications when the phone starts. -->
+        <receiver
+            android:name=".data.reaction.ReactionRestartReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The reminder's alarm and the taps on its scale. -->
         <receiver

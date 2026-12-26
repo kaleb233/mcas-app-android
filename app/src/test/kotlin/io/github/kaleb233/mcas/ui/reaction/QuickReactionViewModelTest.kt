@@ -133,6 +133,8 @@ class QuickReactionViewModelTest {
         val tapped = now
         // The person takes a moment to think.
         now += 30_000
+        // The button may get two quick taps.
+        later.another()
         later.another()
         advanceUntilIdle()
         assertEquals(tapped to false, later.state.value.let { it.reaction?.start to it.wentOn })
@@ -177,6 +179,51 @@ class QuickReactionViewModelTest {
         advanceUntilIdle()
         val restored = window(graph, SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
         assertEquals(kept.single().id to true, restored.state.value.let { it.reaction?.id to it.told })
+    }
+
+    @Test
+    fun `seen again on a locked phone it says nothing any more, only the way to help stays for a while`() = runTest {
+        val graph = graph()
+        suspend fun left(grade: Int, minutes: Int, locked: Boolean): QuickData {
+            val vm = window(graph)
+            now += 7 * 3_600_000L
+            vm.tapped(now)
+            advanceUntilIdle()
+            vm.grade(grade)
+            advanceUntilIdle()
+            vm.seen(locked)
+            assertEquals(true to null, vm.state.value.let { it.told to it.end }, "it was not left")
+            vm.left()
+            now += minutes * 60_000L
+            vm.seen(locked)
+            assertTrue(vm.state.value.old)
+            return vm.state.value
+        }
+        assertEquals(true to null, left(4, 9, locked = true).let { it.told to it.end })
+        assertEquals(false to QuickEnd.Closed, left(4, 11, locked = true).let { it.told to it.end })
+        assertEquals(false to QuickEnd.Closed, left(3, 1, locked = true).let { it.told to it.end })
+        assertEquals(true to null, left(3, 60, locked = false).let { it.told to it.end })
+    }
+
+    /** The screen went off while it showed the way to help, and much later the next tap opens the same window. */
+    @Test
+    fun `a new tap is not over because the window was left before`() = runTest {
+        val vm = window(graph())
+        vm.tapped(now)
+        advanceUntilIdle()
+        vm.grade(4)
+        advanceUntilIdle()
+        vm.left()
+        now += 7 * 3_600_000L
+        vm.tapped(now)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.old)
+        vm.grade(4)
+        advanceUntilIdle()
+        // The phone is turned, or comes back from the call.
+        vm.seen(locked = true)
+        assertTrue(vm.state.value.emergency)
+        assertNull(vm.state.value.end)
     }
 
     @Test

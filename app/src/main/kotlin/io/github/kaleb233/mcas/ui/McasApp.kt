@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,10 +41,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -104,12 +108,12 @@ import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.CardActions
 import io.github.kaleb233.mcas.ui.screens.CatalogActions
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
+import io.github.kaleb233.mcas.ui.screens.CurvesActions
 import io.github.kaleb233.mcas.ui.screens.DataActions
 import io.github.kaleb233.mcas.ui.screens.DataScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.EveningActions
 import io.github.kaleb233.mcas.ui.screens.HistoryActions
-import io.github.kaleb233.mcas.ui.screens.CurvesActions
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.JoinActions
 import io.github.kaleb233.mcas.ui.screens.JoinScreen
@@ -180,6 +184,7 @@ import io.github.kaleb233.mcas.ui.trials.TrialStartViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialsViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -298,7 +303,14 @@ data class TrialEditRoute(val trialId: String, val ending: Boolean = false)
 
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
-data class EntryRoute(val kind: String, val date: String, val id: String? = null, /** The reaction new symptoms came with. */ val reaction: String? = null)
+data class EntryRoute(
+    val kind: String,
+    val date: String,
+    val id: String? = null,
+    /** The reaction new symptoms came with, or the one that the [tap] at that time turns out to be about. */
+    val reaction: String? = null,
+    val tap: Long? = null,
+)
 
 /** Platform features the screens use, passed in from the activity. */
 class Platform(
@@ -528,7 +540,7 @@ private fun MainFlow(
         }
         when (opening) {
             is OpenToday -> Unit
-            is OpenSymptoms -> nav.navigate(EntryRoute(EntryKind.Symptom.name, opening.day.toString(), reaction = opening.id))
+            is OpenSymptoms -> nav.navigate(EntryRoute(EntryKind.Symptom.name, opening.day.toString(), reaction = opening.id, tap = opening.tap))
             is OpenEntry -> nav.navigate(EntryRoute(opening.kind.name, graph.today().toString()))
             OpenCard -> nav.navigate(EmergencyCardRoute)
         }
@@ -542,7 +554,7 @@ private fun MainFlow(
                 // Never silently: the token stays until the person decides to pair again (ADR 0017).
                 Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs)) {
                     NoticeView(stringResource(R.string.pairing_invalid_title), Tone.Red, TablerIcons.PlugConnectedX, text = stringResource(R.string.pairing_invalid_text))
-                    PrimaryButton(stringResource(R.string.pairing_invalid_action), { scope.launch { graph.session.forget() } }, Modifier.fillMaxWidth().padding(top = Spacing.xs))
+                    PrimaryButton(stringResource(R.string.pairing_invalid_action), { scope.launch { graph.pairAgain() } }, Modifier.fillMaxWidth().padding(top = Spacing.xs))
                 }
             }
             AppScaffold(
@@ -568,7 +580,7 @@ private fun MainFlow(
                         TodayScreen(
                             data,
                             zone = graph.zone(),
-                            now = graph.clock(),
+                            now = rememberNow(graph.clock),
                             actions = TodayActions(
                                 previousDay = vm::previousDay,
                                 nextDay = vm::nextDay,
@@ -596,7 +608,7 @@ private fun MainFlow(
                                     grade = vm::gradeReaction,
                                     over = vm::overReaction,
                                     mistake = vm::discardReaction,
-                                    symptoms = { nav.navigate(EntryRoute(EntryKind.Symptom.name, it.day, reaction = it.id)) },
+                                    symptoms = { nav.navigate(EntryRoute(EntryKind.Symptom.name, it.day, reaction = it.id, tap = it.doubtful)) },
                                     edit = { nav.navigate(EntryRoute(EntryKind.Reaction.name, it.day, it.id)) },
                                     dial = platform.dial,
                                 ),
@@ -983,7 +995,7 @@ private fun MainFlow(
                     dialog<EntryRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<EntryRoute>()
                         val vm: EntryViewModel = viewModel {
-                            EntryViewModel(graph, createSavedStateHandle(), EntryKind.valueOf(route.kind), LocalDate.parse(route.date), route.id, route.reaction)
+                            EntryViewModel(graph, createSavedStateHandle(), EntryKind.valueOf(route.kind), LocalDate.parse(route.date), route.id, route.reaction, route.tap)
                         }
                         val state by vm.state.collectAsStateWithLifecycle()
                         LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
@@ -1212,6 +1224,24 @@ private fun EntryDialog(content: @Composable () -> Unit) {
 private fun PageDialog(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding().statusBarsPadding()) { content() }
 }
+
+/** The time while the page is visible, a new one with every minute: what is due by then says so without anybody touching the page. */
+@Composable
+private fun rememberNow(clock: () -> Long): Long {
+    var now by remember { mutableLongStateOf(clock()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = clock()
+                delay(MINUTE_MS - now % MINUTE_MS)
+            }
+        }
+    }
+    return now
+}
+
+private const val MINUTE_MS = 60_000L
 
 private fun rootOf(destination: Destination): Any = when (destination) {
     Destination.Today -> TodayRoute

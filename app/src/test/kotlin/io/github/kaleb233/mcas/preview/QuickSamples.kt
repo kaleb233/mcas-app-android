@@ -29,7 +29,7 @@ class QuickSamples(private val samples: Samples) {
     /** Opened again from the notification, after the person had said that it began earlier. */
     fun askEarlier() = QuickData(reaction(start = tap - 30 * 60_000L, tappedAt = tap), tap)
 
-    fun goesOn(grade: Int?) = QuickData(reaction(start = samples.at("13:40"), grade = grade), tap, wentOn = true)
+    fun goesOn(grade: Int?) = QuickData(reaction(start = samples.at("13:40"), grade = grade), tap, wentOn = true, old = true)
 
     fun told(grade: Int) = QuickData(reaction(grade = grade), tap, told = true)
 
@@ -40,12 +40,12 @@ class QuickSamples(private val samples: Samples) {
     /** Two that wait for an answer, one from yesterday evening. */
     fun todayAsked(): TodayData = samples.today().copy(reactions = listOf(reaction(), reaction(samples.at("21:15", TODAY.minusDays(1)), day = TODAY.minusDays(1))))
 
-    fun todayGoesOn(grade: Int): TodayData = samples.today().copy(reactions = listOf(reaction(grade = grade)))
+    fun todayGoesOn(grade: Int, critical: Boolean = false): TodayData = samples.today().copy(reactions = listOf(reaction(grade = grade).copy(critical = critical)))
 
-    /** Over without a connection, and one that the journal did not take. */
+    /** Over without a connection, and one of two days ago that the journal has not taken since. */
     fun todayUnsaved(): TodayData {
         val over = reaction(grade = 2, end = samples.at("14:48"), state = RowState.Unknown)
-        val refused = reaction(samples.at("09:10"), grade = 1, state = RowState.Pending)
+        val refused = reaction(samples.at("21:15", TODAY.minusDays(2)), grade = 1, day = TODAY.minusDays(2), state = RowState.Pending)
         return samples.today().copy(reactions = listOf(over, refused), reactionProblems = mapOf(refused.id to Problem.Server(401, "device_revoked")))
     }
 

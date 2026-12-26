@@ -2,12 +2,15 @@ package io.github.kaleb233.mcas.data
 
 import com.mcas.core.api.CatalogDto
 import com.mcas.core.api.Endpoints
+import com.mcas.core.store.queryOne
+import com.mcas.core.sync.SyncTables
 import io.github.kaleb233.mcas.client.LiveEvent
 import io.github.kaleb233.mcas.client.McasApi
 import io.github.kaleb233.mcas.client.get
 import io.github.kaleb233.mcas.local.LocalApi
 import io.github.kaleb233.mcas.local.LocalDatabase
 import io.github.kaleb233.mcas.local.SyncEngine
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.time.ZoneId
+import kotlinx.coroutines.withContext
 
 /** What the visible screens reload after a change somewhere else. */
 sealed interface Update {
@@ -174,7 +177,7 @@ class LocalConnection(
     scope: CoroutineScope,
     clock: () -> Long,
     zone: () -> ZoneId,
-    io: CoroutineDispatcher,
+    private val io: CoroutineDispatcher,
     /** Null in standalone mode. */
     val sync: Sync? = null,
 ) : Connection(scope) {
@@ -203,6 +206,16 @@ class LocalConnection(
                 }
             }
         }
+    }
+
+    /** When the row [id] of [table] was deleted, on this phone or – with sync – elsewhere. Null: it was not, or the phone cannot say. */
+    suspend fun deletedAt(table: String, id: String): Long? = try {
+        val name = checkNotNull(SyncTables.byName(table)).name
+        withContext(io) { database.read { sql -> sql.queryOne("SELECT updatedAt FROM $name WHERE id = ? AND deleted = 1", id) { it.getLong(1) } } }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** The data was replaced (a backup restored, the state before it brought back, or the server's data loaded again). */
