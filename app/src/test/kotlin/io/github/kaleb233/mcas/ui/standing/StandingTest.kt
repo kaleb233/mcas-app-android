@@ -3,6 +3,7 @@ package io.github.kaleb233.mcas.ui.standing
 import com.mcas.core.Rules
 import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.StandingIntakeDto
+import io.github.kaleb233.mcas.TestData
 import io.github.kaleb233.mcas.data.RowSave
 import io.github.kaleb233.mcas.ui.components.nextTime
 import io.github.kaleb233.mcas.ui.screens.StandingActions
@@ -97,13 +98,25 @@ class StandingTest {
     private val draft = PhaseDraft("2026-11-01", null, "m1", "2,5", listOf("08:00", "22:00"), everyDays = "2", rampUp = "28", comment = " abends ")
 
     @Test
-    fun `a new medication counts from the moment it is set up`() {
+    fun `a new medication counts since the moment it is told`() {
         assertTrue(draft.counting(PhaseMode.New, null, today))
-        val input = draft.createInput(row, counting = true, now = 5_000)
+        val input = draft.createInput(row, counting = true, since = 5_000)
         assertEquals(listOf<Any?>("m1", "2026-11-01", null, 2.5, 2, 28, "abends"), listOf(input.medicationDefId, input.startDate, input.endDate, input.dose, input.timesPerDay, input.rampUpDays, input.comment))
         assertEquals(listOf<Any?>(row.id, 1_000L, null), listOf(input.id, input.createdAt, input.baseRev))
         assertEquals(listOf<Any?>(listOf("08:00", "22:00"), 2, 5_000L), listOf(input.times, input.everyDays, input.countsFrom))
-        assertEquals(0L, draft.createInput(row, counting = false, now = 5_000).countsFrom)
+        assertEquals(0L, draft.createInput(row, counting = false, since = 5_000).countsFrom)
+    }
+
+    @Test
+    fun `it counts from the beginning of the day on, but nothing that was entered that day twice`() {
+        fun at(time: String) = today.atTime(LocalTime.parse(time)).atZone(TestData.ZONE).toInstant().toEpochMilli()
+        fun counting(planned: List<String>, vararg entered: String) = planned.filter { at(it) >= countsSince(entered.map(::at), today, TestData.ZONE) }
+        assertEquals(listOf("00:00", "08:00", "22:00"), counting(listOf("00:00", "08:00", "22:00")))
+        assertEquals(listOf("14:00", "22:00"), counting(listOf("08:00", "14:00", "22:00"), "08:05"))
+        assertEquals(listOf("22:00"), counting(listOf("08:00", "14:00", "22:00"), "07:20", "14:10"))
+        // Taken late, or early: it is that intake all the same.
+        assertEquals(listOf("22:00"), counting(listOf("08:00", "22:00"), "11:00"))
+        assertEquals(emptyList(), counting(listOf("08:00", "18:00"), "16:00"))
     }
 
     @Test
@@ -120,14 +133,14 @@ class StandingTest {
     @Test
     fun `correcting keeps when it counts, another last day takes switching off back`() {
         val off = phase(end = "2026-11-18").copy(countsFrom = 7, countsUntil = 9, paused = true)
-        val same = off.toDraft().updateInput(off, counting = true, now = 5_000)
+        val same = off.toDraft().updateInput(off, counting = true, since = 5_000)
         assertTrue(off.says(same))
         assertEquals(listOf<Any?>(7L, 9L, true, 5L), listOf(same.countsFrom, same.countsUntil, same.paused, same.baseRev))
-        val open = off.toDraft().copy(end = null).updateInput(off, counting = true, now = 5_000)
+        val open = off.toDraft().copy(end = null).updateInput(off, counting = true, since = 5_000)
         assertEquals(listOf<Any?>(7L, 0L, false), listOf(open.countsFrom, open.countsUntil, open.paused))
         assertFalse(off.says(open))
-        assertEquals(5_000L, phase().copy(countsFrom = 0).let { it.toDraft().updateInput(it, counting = true, now = 5_000) }.countsFrom)
-        assertEquals(0L, off.toDraft().updateInput(off, counting = false, now = 5_000).countsFrom)
+        assertEquals(5_000L, phase().copy(countsFrom = 0).let { it.toDraft().updateInput(it, counting = true, since = 5_000) }.countsFrom)
+        assertEquals(0L, off.toDraft().updateInput(off, counting = false, since = 5_000).countsFrom)
     }
 
     @Test

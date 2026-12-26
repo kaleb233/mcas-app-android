@@ -9,6 +9,7 @@ import com.mcas.core.api.InfoDto
 import com.mcas.core.api.IntakeExceptionDto
 import com.mcas.core.api.IntakeExceptionInput
 import com.mcas.core.api.MedicationDefInput
+import com.mcas.core.api.MedicationEntryInput
 import com.mcas.core.api.ScheduleChangeInput
 import com.mcas.core.api.ScheduleDto
 import com.mcas.core.api.ScheduleInput
@@ -124,8 +125,30 @@ class StandingViewModelsTest {
         assertEquals(listOf<Notice>(Notice.Saved()), notices)
         val medication = page.state.value.medications.single()
         assertEquals(MedicationState.Running to "Ketotifen", medication.state to page.state.value.name(medication.medicationId))
-        assertEquals(listOf("2026-10-01", 1.0, listOf("22:00"), 2, now), medication.phase.let { listOf(it.startDate, it.dose, it.times, it.everyDays, it.countsFrom) })
+        assertEquals(listOf("2026-10-01", 1.0, listOf("22:00"), 2, today.atStartOfDay(TestData.ZONE).toInstant().toEpochMilli()), medication.phase.let { listOf(it.startDate, it.dose, it.times, it.everyDays, it.countsFrom) })
         assertEquals(emptyList(), graph.intakes(today.minusDays(1)), "earlier days stay as they were entered")
+    }
+
+    @Test
+    fun `set up in the afternoon, today shows it at once, and nothing that was entered already counts twice`() = runTest {
+        val graph = standalone()
+        now += 9 * 3_600_000L
+        suspend fun setUp(name: String, vararg times: String): List<Pair<String, Boolean>> {
+            val medication = graph.medication(name)
+            if (name != "Cetirizine") graph.api.create(Endpoints.medicationEntries, MedicationEntryInput("$today", now - 8 * 3_600_000L, medication))
+            advanceUntilIdle()
+            val vm = PhaseViewModel(graph, SavedStateHandle(), PhaseMode.New)
+            advanceUntilIdle()
+            vm.edit { it.copy(medicationId = medication, times = times.toList()) }
+            vm.save()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.done)
+            return graph.intakes().filter { it.medicationDefId == medication }.map { it.time to it.taken }
+        }
+        assertEquals(listOf("08:00" to true), setUp("Cetirizine", "08:00"))
+        // Entered at half past eight.
+        assertEquals(listOf("14:00" to true, "22:00" to true), setUp("Famotidine", "08:00", "14:00", "22:00"))
+        assertEquals(emptyList(), graph.intakes(today.minusDays(1)))
     }
 
     @Test
@@ -382,6 +405,7 @@ class StandingViewModelsTest {
     private suspend fun TestScope.paired(): AppGraph {
         api.on(Endpoints.scheduleList) { listOf(stored) }
         api.on(Endpoints.scheduleSuggestions) { emptyList<ScheduleSuggestionDto>() }
+        api.on(Endpoints.day) { day(emptyList()) }
         return listen(testGraph(api, appScope(), clock = { now }).also { it.session.load() })
     }
 
@@ -590,6 +614,24 @@ class StandingViewModelsTest {
         advanceUntilIdle()
         assertEquals("schedule_overlap", (vm.state.value.problem as Problem.Server).code)
         assertFalse(vm.state.value.locked)
+    }
+
+    @Test
+    fun `nothing goes out as long as it is not known what was entered today`() = runTest {
+        val graph = paired()
+        api.on(Endpoints.schedules.create) { stored }
+        api.on(Endpoints.day) { McasException(Problem.Unreachable) }
+        val vm = PhaseViewModel(graph, SavedStateHandle(), PhaseMode.New)
+        advanceUntilIdle()
+        vm.edit { it.copy(medicationId = "m1").withTime("22:00") }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(Problem.Unreachable to false, vm.state.value.let { it.problem to it.locked })
+        assertEquals(emptyList(), api.callsTo(Endpoints.schedules.create))
+        api.on(Endpoints.day) { day(emptyList()) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.done)
     }
 
     @Test

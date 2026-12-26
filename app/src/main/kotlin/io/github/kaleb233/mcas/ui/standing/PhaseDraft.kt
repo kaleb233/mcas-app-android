@@ -91,19 +91,19 @@ private val PhaseDraft.perDay: Int? get() = if (times.isEmpty()) int(timesPerDay
 
 private val PhaseDraft.note: String? get() = comment.trim().takeIf { it.isNotEmpty() }
 
-/** A new phase; where its intakes count, they do so from [now] on. */
-fun PhaseDraft.createInput(row: RowSave, counting: Boolean, now: Long) = ScheduleInput(
+/** A new phase; where its intakes count, they do so [since] then. */
+fun PhaseDraft.createInput(row: RowSave, counting: Boolean, since: Long) = ScheduleInput(
     medicationId!!, start, end, parseDecimal(dose), perDay, int(rampUp), note, id = row.id, createdAt = row.createdAt,
-    times = times, everyDays = int(everyDays), countsFrom = if (counting) now else 0,
+    times = times, everyDays = int(everyDays), countsFrom = if (counting) since else 0,
 )
 
 /** The corrected [phase]. Another last day replaces the moment at which it was switched off. */
-fun PhaseDraft.updateInput(phase: ScheduleDto, counting: Boolean, now: Long): ScheduleInput {
+fun PhaseDraft.updateInput(phase: ScheduleDto, counting: Boolean, since: Long): ScheduleInput {
     val reopened = end != phase.endDate
     return ScheduleInput(
         medicationId!!, start, end, parseDecimal(dose), perDay, int(rampUp), note, baseRev = phase.rev,
         times = times, everyDays = int(everyDays),
-        countsFrom = if (!counting) 0 else phase.countsFrom.takeIf { it != 0L } ?: now,
+        countsFrom = if (!counting) 0 else phase.countsFrom.takeIf { it != 0L } ?: since,
         countsUntil = if (reopened) 0 else phase.countsUntil,
         paused = !reopened && phase.paused,
     )

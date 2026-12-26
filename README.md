@@ -72,8 +72,8 @@ anders war. In jedem Modus gleich, auch ohne Verbindung (außer im Client-Modus)
 
 - **Einrichten:** *Mehr → Dauermedikation → Dauermedikation einrichten*: Medikament, seit wann, Dosis, Uhrzeiten und Rhythmus
   (jeden Tag oder alle n Tage). Als Beginn den echten Tag nehmen, auch wenn er lange her ist: Danach richtet sich
-  „Vorher/Nachher“ in der Web-App. Ohne Eintragen zählt es ab dem Moment des Einrichtens; frühere Tage bleiben, wie sie
-  erfasst sind.
+  „Vorher/Nachher“ in der Web-App. Ohne Eintragen zählt es ab heute, auch was heute schon fällig war; was heute schon eingetragen
+  ist, zählt nicht doppelt, und frühere Tage bleiben, wie sie erfasst sind.
 - **In „Heute“** steht je Medikament eine Zeile mit den Uhrzeiten. War etwas anders, antippen und „ausgelassen“ oder „andere
   Dosis“ wählen, auch für frühere Tage.
 - **Ändern:** Der Schalter gilt ab jetzt. „Pausieren …“ geht bis zu einem Tag (danach läuft es von selbst weiter) oder bis auf
