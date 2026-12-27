@@ -80,9 +80,14 @@ data class IntakeUiState(
     val outdated: Boolean = false,
     /** The person tried to save another dose that is none. */
     val checked: Boolean = false,
+    /** It is taken as planned from now on, so it can be paused from here. */
+    val running: Boolean = false,
     val done: Boolean = false,
 ) {
     val locked: Boolean get() = saving || unknown
+
+    /** Not while something is said that is not saved yet: the other sheet takes the place of this one. */
+    val canPause: Boolean get() = running && !locked && intakes?.none { it.changed } == true
 }
 
 /**
@@ -107,6 +112,17 @@ class IntakeViewModel(private val graph: AppGraph, private val handle: SavedStat
                 } catch (e: McasException) {
                     _state.update { it.copy(loadProblem = e.problem) }
                 }
+            }
+        }
+        // Pausing is about now, so only today offers it; and what is tried is ended as a trial.
+        if (date == graph.today()) {
+            viewModelScope.launch {
+                val phases = try {
+                    graph.session.connection?.api?.get(Endpoints.scheduleList)
+                } catch (e: McasException) {
+                    null
+                }
+                _state.update { state -> state.copy(running = phases.orEmpty().any { it.medicationDefId == medicationId && it.isRunning(date) }) }
             }
         }
     }

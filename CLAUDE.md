@@ -49,7 +49,7 @@ Alles im Einzelnen: `docs/structure.md`.
 client/           reines JVM: API-Client (Ktor/OkHttp), Fehlerklassen, Kopplung, Live-Verbindung
 local/            reines JVM: eigene Datenbank (LocalStore, LocalApi), Backup-Regeln, Abgleich (SyncEngine), JoinPreview
 app/…/mcas/       McasApplication, AppGraph (DI von Hand), MainActivity
-├── data/         Session (alle Wechsel des Modus), Connection, ServerLink, Writes; reminder/ (Fragen am Abend), backup/
+├── data/         Session (alle Wechsel des Modus), Connection, ServerLink, Writes; reminder/ (Fragen am Abend), reaction/ (ein Tipp), backup/
 ├── ui/           McasApp (Navigation), je Bereich ein Paket mit ViewModel, Entwurf und Texten
 └── ui/screens/   die Ansichten, zustandslos
 designsystem/     Theme, Farben, Schrift, Icons, Komponenten, Diagramme
@@ -89,6 +89,7 @@ Sie laden von selbst, sobald eine passende Datei gelesen wird. Wer Dateien nur m
 | `evening.md` | Energie jeden Tag, „Alles wie immer“, Erinnerung |
 | `standing-medication.md` | Dauermedikation |
 | `trials.md` | Versuche |
+| `quick-reaction.md` | Reaktion mit einem Tipp: Kachel, Knopf, Fenster, Benachrichtigung |
 | `storage.md` | Standalone, eigene Datenbank, Backups |
 | `sync.md` | Abgleich, eigene Daten mitnehmen, Kopplung, Verbindung |
 | `tests.md` | Tests, Emulatoren, Update-Test, CI |
@@ -140,6 +141,6 @@ Eine neue Regel kommt dorthin, wo sie gebraucht wird, und nur dann hierher, wenn
   - [x] 3f-7 Versuche in der App (kaleb233/mcas-app-android#12)
 - [ ] 3g – Sehen, was war, und festhalten, wann es losgeht (Plan freigegeben 26.12.2026; in der Roadmap des Servers):
   - [x] 3g-1 Kurven im Verlauf (kaleb233/mcas-app-android#14)
-  - [ ] 3g-2 Reaktion mit einem Tipp
+  - [x] 3g-2 Reaktion mit einem Tipp (kaleb233/mcas-app-android#15)
   - [x] 3g-3 Auslöser-Analyse in `core` (kaleb233/mcas-backend#24)
   - [ ] 3g-4 Was auffällt: Auslöser-Hinweise in allen Modi

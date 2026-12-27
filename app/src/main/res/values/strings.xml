@@ -859,9 +859,8 @@
     <!-- Regular medication (3f-3), wording of the web app: therapy, standing -->
     <string name="standing_title">Regular medication</string>
     <string name="standing_all">All</string>
-    <string name="standing_hint">Counts as taken. Tap when something was different.</string>
     <string name="standing_state_taken">counts as taken</string>
-    <string name="standing_state_later">still planned</string>
+    <string name="standing_state_later">counts as taken by itself at %1$s</string>
     <string name="standing_skipped">left out</string>
     <string name="standing_skipped_name">%1$s left out</string>
     <string name="standing_other_dose">another dose</string>
@@ -909,6 +908,7 @@
     <string name="standing_count_now">Count without entries …</string>
     <string name="standing_start_now">Start now</string>
     <string name="standing_take_again">Take again</string>
+    <string name="standing_take_again_open">Take again …</string>
     <string name="standing_history">History</string>
     <string name="standing_history_hint">Tap a phase to correct or delete it.</string>
     <string name="standing_suggestions">Suggestions from your intakes</string>
@@ -1344,4 +1344,64 @@
     <string name="curves_empty">There are no entries in this period.</string>
     <string name="curves_energy_value">energy Ø %1$s</string>
     <string name="curves_wakes_value">woken %1$d× at night</string>
+
+    <!-- A reaction with one tap: tile, home screen, app icon, window, notification -->
+    <string name="quick_title">Reaction with one tap</string>
+    <string name="quick_text">One tap keeps when it started, also without a connection. After that the app only asks how severe it is.</string>
+    <string name="quick_channel">Ongoing reaction</string>
+    <string name="quick_tile">Reaction</string>
+    <string name="quick_tile_hint">Tap: now</string>
+    <string name="quick_button">Reaction now</string>
+    <string name="quick_button_text">Keeps with one tap when a reaction started.</string>
+    <string name="quick_since">Reaction since %1$s</string>
+    <string name="quick_was">Reaction %1$s</string>
+    <string name="quick_goes_on">A reaction is going on already</string>
+    <string name="quick_earlier">Did it start earlier?</string>
+    <string name="quick_now">now</string>
+    <string name="quick_minutes_ago" tools:ignore="PluralsCandidate">%1$d min ago</string>
+    <string name="quick_minutes" tools:ignore="PluralsCandidate">%1$d min</string>
+    <string name="quick_hours" tools:ignore="PluralsCandidate">%1$d h</string>
+    <string name="quick_how">How severe?</string>
+    <string name="quick_how_now">How severe is it by now?</string>
+    <string name="quick_ask">How severe? Tap to enter it</string>
+    <string name="quick_mistake">That was a mistake</string>
+    <string name="quick_later">Later</string>
+    <string name="quick_over">It’s over</string>
+    <string name="quick_symptoms">What came with it?</string>
+    <string name="quick_another">New reaction at %1$s</string>
+    <string name="quick_change_grade">Another grade</string>
+    <string name="quick_call">Dial 112</string>
+    <string name="quick_call_locked">Phone locked? “Emergency” on the lock screen makes emergency calls, too.</string>
+    <string name="quick_kept">Kept: reaction since %1$s</string>
+    <string name="quick_kept_locked">Kept</string>
+    <string name="quick_kept_over">Kept: over at %1$s</string>
+    <string name="quick_over_saved">The end is in your journal.</string>
+    <string name="quick_not_kept">Could not be kept</string>
+    <string name="quick_not_kept_time">Remember the time.</string>
+    <string name="quick_not_kept_space">Free up some space on the phone and try again.</string>
+    <string name="quick_not_kept_again">Try again.</string>
+    <string name="quick_no_journal">Set up the app first</string>
+    <string name="quick_no_journal_text">Before that there is no journal a reaction could go into.</string>
+    <string name="quick_open_app">Open the app</string>
+    <string name="quick_today_ask">Reaction at %1$s: how severe?</string>
+    <string name="quick_today_ask_day">Reaction on %1$s at %2$s: how severe?</string>
+    <string name="quick_edit">Edit</string>
+    <string name="quick_add_tile">Add the tile</string>
+    <string name="quick_tile_text">In the quick settings: swipe down, tap, done.</string>
+    <string name="quick_tile_manual">There is a tile for the quick settings: swipe all the way down, tap the pencil and drag “Reaction” to the top.</string>
+    <string name="quick_tile_there">The tile is in the quick settings already.</string>
+    <string name="quick_add_button">Button on the home screen</string>
+    <string name="quick_icon_text">Pressing and holding the app’s icon is just as quick.</string>
+    <string name="quick_blocked">This way only Today reminds you of a reaction that is going on. With notifications it is there in the shade as well, with “It’s over” to tap.</string>
+    <string name="quick_allow">Allow notifications</string>
+    <string name="symptom_often">You often had lately</string>
+    <plurals name="symptom_save">
+        <item quantity="one">Save %d symptom</item>
+        <item quantity="other">Save %d symptoms</item>
+    </plurals>
+    <string name="grade_word_1">mild</string>
+    <string name="grade_word_2">moderate</string>
+    <string name="grade_word_3">severe</string>
+    <string name="grade_word_4">emergency</string>
+    <string name="grade_hint_4_short">Signs of anaphylaxis (breathing, circulation)</string>
 </resources>

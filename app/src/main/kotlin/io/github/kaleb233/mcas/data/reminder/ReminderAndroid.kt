@@ -83,8 +83,8 @@ class AndroidReminderNotifier(
 
     override fun remove(day: LocalDate) = manager.cancel(day.toString(), ID)
 
-    /** The app has no other notifications. */
-    override fun removeAll() = manager.cancelAll()
+    /** Not those of a reaction (AndroidReactionNotifier). */
+    override fun removeAll() = manager.activeNotifications.filter { it.id == ID }.forEach { manager.cancel(it.tag, ID) }
 
     private companion object {
         const val ID = 1
@@ -121,7 +121,7 @@ class ReminderRestartReceiver : BroadcastReceiver() {
 }
 
 /** Android keeps the app running until the work is done, but no longer than about ten seconds. */
-private fun BroadcastReceiver.inBackground(context: Context, work: suspend (AppGraph) -> Unit) {
+internal fun BroadcastReceiver.inBackground(context: Context, work: suspend (AppGraph) -> Unit) {
     val graph = (context.applicationContext as McasApplication).graph
     val running: BroadcastReceiver.PendingResult? = goAsync()
     graph.appScope.launch {

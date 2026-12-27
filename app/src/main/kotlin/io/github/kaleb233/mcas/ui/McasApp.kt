@@ -9,8 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,10 +41,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -62,16 +64,21 @@ import com.mcas.core.api.ScheduleSuggestionDto
 import com.mcas.core.sync.SyncIssue
 import io.github.kaleb233.mcas.AppGraph
 import io.github.kaleb233.mcas.Notice
+import io.github.kaleb233.mcas.OpenCard
+import io.github.kaleb233.mcas.OpenEntry
+import io.github.kaleb233.mcas.OpenSymptoms
+import io.github.kaleb233.mcas.OpenToday
+import io.github.kaleb233.mcas.Opening
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.data.Connection
 import io.github.kaleb233.mcas.data.Fetch
 import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.RemoteConnection
 import io.github.kaleb233.mcas.data.SessionState
-import io.github.kaleb233.mcas.data.reminder.OpenToday
 import io.github.kaleb233.mcas.designsystem.component.McasSnackbar
 import io.github.kaleb233.mcas.designsystem.component.Notice as NoticeView
 import io.github.kaleb233.mcas.designsystem.component.PrimaryButton
+import io.github.kaleb233.mcas.designsystem.component.takesTaps
 import io.github.kaleb233.mcas.designsystem.icon.TablerIcons
 import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.designsystem.theme.Tone
@@ -101,12 +108,12 @@ import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.CardActions
 import io.github.kaleb233.mcas.ui.screens.CatalogActions
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
+import io.github.kaleb233.mcas.ui.screens.CurvesActions
 import io.github.kaleb233.mcas.ui.screens.DataActions
 import io.github.kaleb233.mcas.ui.screens.DataScreen
 import io.github.kaleb233.mcas.ui.screens.EmergencyCardScreen
 import io.github.kaleb233.mcas.ui.screens.EveningActions
 import io.github.kaleb233.mcas.ui.screens.HistoryActions
-import io.github.kaleb233.mcas.ui.screens.CurvesActions
 import io.github.kaleb233.mcas.ui.screens.HistoryScreen
 import io.github.kaleb233.mcas.ui.screens.JoinActions
 import io.github.kaleb233.mcas.ui.screens.JoinScreen
@@ -122,6 +129,7 @@ import io.github.kaleb233.mcas.ui.screens.ProfileActions
 import io.github.kaleb233.mcas.ui.screens.ProfileScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionActions
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
+import io.github.kaleb233.mcas.ui.screens.ReactionTodayActions
 import io.github.kaleb233.mcas.ui.screens.ReactionsActions
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SettleActions
@@ -176,6 +184,7 @@ import io.github.kaleb233.mcas.ui.trials.TrialStartViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialViewModel
 import io.github.kaleb233.mcas.ui.trials.TrialsViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -294,7 +303,14 @@ data class TrialEditRoute(val trialId: String, val ending: Boolean = false)
 
 /** One entry sheet: a new entry of [kind] on [date], or the entry [id] to edit. */
 @Serializable
-data class EntryRoute(val kind: String, val date: String, val id: String? = null)
+data class EntryRoute(
+    val kind: String,
+    val date: String,
+    val id: String? = null,
+    /** The reaction new symptoms came with, or the one that the [tap] at that time turns out to be about. */
+    val reaction: String? = null,
+    val tap: Long? = null,
+)
 
 /** Platform features the screens use, passed in from the activity. */
 class Platform(
@@ -306,11 +322,15 @@ class Platform(
     /** Opens the phone app with a number (emergency card); never calls by itself. */
     val dial: (String) -> Unit = {},
     val openNotificationSettings: () -> Unit = {},
+    /** Offers the tile for the quick settings; null before Android 13, which lets nobody but the person put it there. */
+    val addReactionTile: (() -> Unit)? = null,
+    /** Offers the button for the home screen; null if it takes none. */
+    val addReactionButton: (() -> Unit)? = null,
 )
 
 /**
  * Setup while neither paired nor standalone, the journal once one of them is ready (ADR 0016), and the pages for data
- * that is being loaded onto this phone or cannot be opened. [openToday]: the reminder was tapped, and where.
+ * that is being loaded onto this phone or cannot be opened. [opening]: where the app was opened from outside.
  */
 @Composable
 fun McasApp(
@@ -318,8 +338,8 @@ fun McasApp(
     link: PairingLink?,
     onLinkUsed: () -> Unit,
     platform: Platform,
-    openToday: OpenToday? = null,
-    onTodayOpened: () -> Unit = {},
+    opening: Opening? = null,
+    onOpened: () -> Unit = {},
 ) {
     val session by graph.session.state.collectAsStateWithLifecycle()
     var last by rememberSaveable { mutableStateOf<AppMode?>(null) }
@@ -337,7 +357,7 @@ fun McasApp(
                     // Just joined: the person sees how it goes on.
                     val joined = remember { last == AppMode.Standalone && mode == AppMode.Sync }
                     LaunchedEffect(Unit) { last = mode }
-                    MainFlow(graph, link, onLinkUsed, platform, openToday, onTodayOpened, openSync = joined)
+                    MainFlow(graph, link, onLinkUsed, platform, opening, onOpened, openSync = joined)
                 }
             }
             is SessionState.Fetching -> LoadFlow(graph, (session as SessionState.Fetching).fetch, onLinkUsed)
@@ -452,8 +472,8 @@ private fun MainFlow(
     link: PairingLink?,
     onLinkUsed: () -> Unit,
     platform: Platform,
-    openToday: OpenToday?,
-    onTodayOpened: () -> Unit,
+    opening: Opening?,
+    onOpened: () -> Unit,
     /** Starts on the page "Sync" instead of Today. */
     openSync: Boolean = false,
 ) {
@@ -507,16 +527,22 @@ private fun MainFlow(
         }
     }
     var toToday by remember { mutableStateOf<OpenToday?>(null) }
-    LaunchedEffect(openToday) {
-        if (openToday == null) return@LaunchedEffect
-        onTodayOpened()
-        // Not away from something the person is typing.
-        if (nav.currentDestination?.let(::isForm) == true) return@LaunchedEffect
-        toToday = openToday
+    LaunchedEffect(opening) {
+        if (opening == null) return@LaunchedEffect
+        onOpened()
+        // Not away from something the person is typing, unless they need the emergency card.
+        if (opening != OpenCard && nav.currentDestination?.let(::isForm) == true) return@LaunchedEffect
+        if (opening is OpenToday) toToday = opening
         if (nav.currentDestination?.hasRoute<TodayRoute>() != true) {
             navigateTo(nav, Destination.Today)
             // A page of Today that is open, now or when the person was there last, would cover it.
             nav.popBackStack(TodayRoute, inclusive = false)
+        }
+        when (opening) {
+            is OpenToday -> Unit
+            is OpenSymptoms -> nav.navigate(EntryRoute(EntryKind.Symptom.name, opening.day.toString(), reaction = opening.id, tap = opening.tap))
+            is OpenEntry -> nav.navigate(EntryRoute(opening.kind.name, graph.today().toString()))
+            OpenCard -> nav.navigate(EmergencyCardRoute)
         }
     }
     // The tab stays marked while a screen of it is open (a reaction, a catalogue, the card from Today).
@@ -528,7 +554,7 @@ private fun MainFlow(
                 // Never silently: the token stays until the person decides to pair again (ADR 0017).
                 Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs)) {
                     NoticeView(stringResource(R.string.pairing_invalid_title), Tone.Red, TablerIcons.PlugConnectedX, text = stringResource(R.string.pairing_invalid_text))
-                    PrimaryButton(stringResource(R.string.pairing_invalid_action), { scope.launch { graph.session.forget() } }, Modifier.fillMaxWidth().padding(top = Spacing.xs))
+                    PrimaryButton(stringResource(R.string.pairing_invalid_action), { scope.launch { graph.pairAgain() } }, Modifier.fillMaxWidth().padding(top = Spacing.xs))
                 }
             }
             AppScaffold(
@@ -554,7 +580,7 @@ private fun MainFlow(
                         TodayScreen(
                             data,
                             zone = graph.zone(),
-                            now = graph.clock(),
+                            now = rememberNow(graph.clock),
                             actions = TodayActions(
                                 previousDay = vm::previousDay,
                                 nextDay = vm::nextDay,
@@ -576,7 +602,16 @@ private fun MainFlow(
                                 retry = vm::refresh,
                                 openCard = { nav.navigate(EmergencyCardRoute) },
                                 openIntakes = { id -> nav.navigate(IntakeRoute(id, data.date.toString())) },
-                                openStanding = { nav.navigate(StandingRoute) },
+                                openMedication = { id -> nav.navigate(StandingItemRoute(id)) },
+                                countMedication = { phase -> nav.navigate(PhaseRoute(PhaseMode.Edit.name, phase.id, count = true)) },
+                                reaction = ReactionTodayActions(
+                                    grade = vm::gradeReaction,
+                                    over = vm::overReaction,
+                                    mistake = vm::discardReaction,
+                                    symptoms = { nav.navigate(EntryRoute(EntryKind.Symptom.name, it.day, reaction = it.id, tap = it.doubtful)) },
+                                    edit = { nav.navigate(EntryRoute(EntryKind.Reaction.name, it.day, it.id)) },
+                                    dial = platform.dial,
+                                ),
                                 openTrial = { id -> nav.navigate(TrialRoute(id)) },
                                 setTrialDay = vm::setTrialDay,
                                 endTrial = { id -> nav.navigate(TrialEditRoute(id, ending = true)) },
@@ -692,6 +727,17 @@ private fun MainFlow(
                                     vm.setReminder(reminder)
                                 },
                                 openNotificationSettings = platform.openNotificationSettings,
+                                addReactionTile = platform.addReactionTile,
+                                addReactionButton = platform.addReactionButton,
+                                allowNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !data.askedToNotify) {
+                                        vm.askedToNotify()
+                                        askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        // Android asks no more once the person has said no: only its settings are left.
+                                        platform.openNotificationSettings()
+                                    }
+                                },
                             ),
                         )
                     }
@@ -949,7 +995,7 @@ private fun MainFlow(
                     dialog<EntryRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<EntryRoute>()
                         val vm: EntryViewModel = viewModel {
-                            EntryViewModel(graph, createSavedStateHandle(), EntryKind.valueOf(route.kind), LocalDate.parse(route.date), route.id)
+                            EntryViewModel(graph, createSavedStateHandle(), EntryKind.valueOf(route.kind), LocalDate.parse(route.date), route.id, route.reaction, route.tap)
                         }
                         val state by vm.state.collectAsStateWithLifecycle()
                         LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
@@ -979,7 +1025,8 @@ private fun MainFlow(
                         val vm: IntakeViewModel = viewModel { IntakeViewModel(graph, createSavedStateHandle(), route.medicationId, LocalDate.parse(route.date)) }
                         val state by vm.state.collectAsStateWithLifecycle()
                         LaunchedEffect(state.done) { if (state.done) nav.popBackStack() }
-                        EntryDialog { IntakeSheet(state, IntakeActions(edit = vm::edit, save = vm::save, close = vm::close)) }
+                        val pause = { nav.navigate(PauseRoute(route.medicationId)) { popUpTo<IntakeRoute> { inclusive = true } } }
+                        EntryDialog { IntakeSheet(state, IntakeActions(edit = vm::edit, save = vm::save, close = vm::close, pause = pause)) }
                     }
                     dialog<PauseRoute>(dialogProperties = SHEET) { entry ->
                         val route = entry.toRoute<PauseRoute>()
@@ -1168,7 +1215,7 @@ private fun EntryDialog(content: @Composable () -> Unit) {
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).imePadding().navigationBarsPadding().statusBarsPadding().padding(top = 32.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) { content() }
+        Box(Modifier.takesTaps()) { content() }
     }
 }
 
@@ -1177,6 +1224,24 @@ private fun EntryDialog(content: @Composable () -> Unit) {
 private fun PageDialog(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding().statusBarsPadding()) { content() }
 }
+
+/** The time while the page is visible, a new one with every minute: what is due by then says so without anybody touching the page. */
+@Composable
+private fun rememberNow(clock: () -> Long): Long {
+    var now by remember { mutableLongStateOf(clock()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = clock()
+                delay(MINUTE_MS - now % MINUTE_MS)
+            }
+        }
+    }
+    return now
+}
+
+private const val MINUTE_MS = 60_000L
 
 private fun rootOf(destination: Destination): Any = when (destination) {
     Destination.Today -> TodayRoute

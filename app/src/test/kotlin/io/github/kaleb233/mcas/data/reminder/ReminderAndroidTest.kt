@@ -37,6 +37,7 @@ import io.github.kaleb233.mcas.FakeSettings
 import io.github.kaleb233.mcas.MainActivity
 import io.github.kaleb233.mcas.McasApplication
 import io.github.kaleb233.mcas.MemoryReminderStore
+import io.github.kaleb233.mcas.OpenToday
 import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.ReminderFakes
 import io.github.kaleb233.mcas.TestData
@@ -100,7 +101,7 @@ class ReminderAndroidTest {
         val reminder = Reminder(
             base.session, base.energy, base.evening, settings, fakes.store, AndroidReminderAlarm(app), AndroidReminderNotifier(app, { now }, { TestData.ZONE }), { now }, { TestData.ZONE },
         )
-        val graph = AppGraph(settings, base.session, base.connectivity, base.pairing, base.backups, base.energy, base.evening, reminder, scope, { now }, { TestData.ZONE }, "test")
+        val graph = AppGraph(settings, base.session, base.connectivity, base.pairing, base.backups, base.energy, base.evening, reminder, base.reactions, scope, { now }, { TestData.ZONE }, "test")
         app.graph = graph
         scope.launch { graph.session.load() }
         idle()

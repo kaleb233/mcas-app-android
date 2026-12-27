@@ -103,9 +103,11 @@ import io.github.kaleb233.mcas.ui.standing.PauseUiState
 import io.github.kaleb233.mcas.ui.standing.PhaseDraft
 import io.github.kaleb233.mcas.ui.standing.PhaseMode
 import io.github.kaleb233.mcas.ui.standing.PhaseUiState
+import io.github.kaleb233.mcas.ui.standing.RegularMedication
 import io.github.kaleb233.mcas.ui.standing.StandingData
 import io.github.kaleb233.mcas.ui.standing.SwitchState
 import io.github.kaleb233.mcas.ui.standing.issues
+import io.github.kaleb233.mcas.ui.standing.regularMedications
 import io.github.kaleb233.mcas.ui.standing.toChangeDraft
 import io.github.kaleb233.mcas.ui.standing.toDraft
 import io.github.kaleb233.mcas.ui.sync.JoinPageState
@@ -571,6 +573,16 @@ class Samples(private val res: Resources) {
         switches = if (switch == null) emptyMap() else mapOf(id("cetirizine") to switch),
     )
 
+    /** Where the regular medication stands today, for what the day itself does not say: one switched off this morning, one that counts with entries only. */
+    fun medicationsToday(): List<RegularMedication> = regularMedications(
+        listOf(
+            phase("famotidine", "2026-07-24", "2026-11-20", 20.0, "08:00", "20:00").copy(countsUntil = at("09:30")),
+            phase("famotidine", "2026-11-27", null, 20.0, "08:00", "20:00"),
+            phase("vitamin-c", "2026-08-10", null, 500.0, counts = false, perDay = 1),
+        ),
+        TODAY,
+    ) { it }
+
     /** The page of the medication that will have another dose for a while. */
     val standingMedication: String get() = id("cetirizine")
 
@@ -578,8 +590,11 @@ class Samples(private val res: Resources) {
     fun intakes(outdated: Boolean = false) = IntakeUiState(
         id("cromoglicate"), TODAY, TODAY,
         day().standing.filter { it.medicationDefId == id("cromoglicate") }.map(IntakeDraft::of).map { if (it.intake.time == "18:00") it.copy(choice = IntakeChoice.Other, dose = "100") else it },
-        catalog(), outdated = outdated,
+        catalog(), outdated = outdated, running = true,
     )
+
+    /** Nothing was different, so it can be paused from here. */
+    fun intakesAsPlanned() = intakes().let { state -> state.copy(intakes = state.intakes?.map { IntakeDraft.of(it.intake.copy(taken = true, dose = it.intake.plannedDose)) }) }
 
     /**
      * Pausing the one that is taken often until a day, or [ending] the one with planned phases, which go with it. On the

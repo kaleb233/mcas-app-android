@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.mcas.core.Rules
@@ -58,6 +59,7 @@ import io.github.kaleb233.mcas.ui.organLabel
 import io.github.kaleb233.mcas.ui.positionLabel
 import io.github.kaleb233.mcas.ui.preparationLabel
 import io.github.kaleb233.mcas.ui.problemText
+import io.github.kaleb233.mcas.ui.screens.LabNotice
 import io.github.kaleb233.mcas.ui.severityLabel
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.standing.countsAlready
@@ -85,7 +87,7 @@ data class EntryActions(
 @Composable
 fun EntrySheet(state: EntryUiState, actions: EntryActions, modifier: Modifier = Modifier, zone: ZoneId = ZoneId.systemDefault()) {
     val locale = currentLocale
-    val title = stringResource(state.kind.label) + " · " +
+    val title = if (state.forReaction) stringResource(R.string.quick_symptoms) else stringResource(state.kind.label) + " · " +
         if (state.editing) stringResource(R.string.entry_edit) else formatDateShort(state.date, locale)
     SheetSurface(
         title,
@@ -139,6 +141,10 @@ private fun SheetButtons(state: EntryUiState, actions: EntryActions) {
         val label = when {
             state.saving -> stringResource(R.string.action_saving)
             state.unknown -> stringResource(R.string.action_send_again)
+            // How many it will be is easily lost in the long list.
+            state.draft is SymptomDraft && !state.editing -> state.draft.picked.count { it.value > 0 && it.key !in state.savedKeys }.let { n ->
+                if (n < 2) stringResource(R.string.action_save) else pluralStringResource(R.plurals.symptom_save, n, n)
+            }
             else -> stringResource(R.string.action_save)
         }
         PrimaryButton(label, actions.save, enabled = !state.saving && state.draft != null)
@@ -409,20 +415,23 @@ private fun SymptomFields(draft: SymptomDraft, state: EntryUiState, zone: ZoneId
             SegmentedPicker((1..3).map { it to severities[it]!! }, severity, { level -> if (!state.locked && id != null) edit { it.copy(picked = mapOf(id to level)) } })
         }
     } else {
+        if (state.forReaction) PartOfReaction(draft, state, zone, edit)
         Text(stringResource(R.string.symptom_pick_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val shown = symptoms.filter { it.isActive || (draft.picked[it.id] ?: 0) > 0 }
+        val often = state.often.mapNotNull { id -> shown.find { it.id == id } }
         val groups = Rules.ORGAN_SYSTEMS.mapNotNull { organ ->
-            symptoms.filter { it.organSystem == organ && (it.isActive || (draft.picked[it.id] ?: 0) > 0) }.sortedBy { it.sortOrder }
-                .takeIf { it.isNotEmpty() }?.let { organ to it }
+            // Each has one place, or its chip would have to change in two.
+            shown.filter { it.organSystem == organ && it !in often }.sortedBy { it.sortOrder }.takeIf { it.isNotEmpty() }?.let { organLabel(organ) to it }
         }
-        for ((organ, items) in groups) {
+        for ((label, items) in listOf(R.string.symptom_often to often).filter { often.isNotEmpty() } + groups) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionLabel(stringResource(organLabel(organ)))
+                SectionLabel(stringResource(label))
                 ChipGroup {
                     for (symptom in items) {
                         val level = draft.picked[symptom.id] ?: 0
                         val saved = symptom.id in state.savedKeys
                         SeverityChip(
-                            symptomName(symptom, res), level, DomainTones.organ(organ),
+                            symptomName(symptom, res), level, DomainTones.organ(symptom.organSystem),
                             onClick = if (state.locked || saved) null else ({ edit { it.copy(picked = it.picked + (symptom.id to (level + 1) % 4)) } }),
                             severityLabel = { severities[it] },
                         )
@@ -440,21 +449,22 @@ private fun SymptomFields(draft: SymptomDraft, state: EntryUiState, zone: ZoneId
         )
     }
     SwitchRow(stringResource(R.string.symptom_time_approx), draft.approximate, { checked -> edit { it.copy(approximate = checked) } }, enabled = !state.locked)
-    if (state.episodes.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            FieldLabel(stringResource(R.string.symptom_episode))
-            ChipGroup {
-                ChoiceChip(stringResource(R.string.symptom_no_episode), draft.episodeId == null, { if (!state.locked) edit { it.copy(episodeId = null) } })
-                for (episode in state.episodes.sortedBy { it.startTime }) {
-                    val start = java.time.Instant.ofEpochMilli(episode.startTime).atZone(zone).toLocalTime()
-                    ChoiceChip("${timeText(start)} · ${stringResource(gradeLabel(episode.grade))}", draft.episodeId == episode.id, {
-                        if (!state.locked) edit { it.copy(episodeId = episode.id) }
-                    }, tone = DomainTones.grade(episode.grade))
-                }
-            }
+    if (state.episodes.isNotEmpty() && !state.forReaction) PartOfReaction(draft, state, zone, edit)
+    NoteField(draft.comment, state) { text -> edit { it.copy(comment = text) } }
+}
+
+@Composable
+private fun PartOfReaction(draft: SymptomDraft, state: EntryUiState, zone: ZoneId, edit: ((SymptomDraft) -> SymptomDraft) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+    FieldLabel(stringResource(R.string.symptom_episode))
+    ChipGroup {
+        ChoiceChip(stringResource(R.string.symptom_no_episode), draft.episodeId == null, { if (!state.locked) edit { it.copy(episodeId = null) } })
+        for (episode in state.episodes.sortedBy { it.startTime }) {
+            val start = java.time.Instant.ofEpochMilli(episode.startTime).atZone(zone).toLocalTime()
+            ChoiceChip("${timeText(start)} · ${stringResource(gradeLabel(episode.grade))}", draft.episodeId == episode.id, {
+                if (!state.locked) edit { it.copy(episodeId = episode.id) }
+            }, tone = DomainTones.grade(episode.grade))
         }
     }
-    NoteField(draft.comment, state) { text -> edit { it.copy(comment = text) } }
 }
 
 // ---- Reaction ------------------------------------------------------------------------------
@@ -509,13 +519,7 @@ private fun ReactionFields(draft: ReactionDraft, state: EntryUiState, edit: ((Re
     }
     if (Rules.discussWithDoctor(draft.grade, emptyList())) {
         DoctorBadge(stringResource(R.string.reaction_doctor))
-        Notice(
-            stringResource(R.string.reaction_lab_title), Tone.Red, TablerIcons.FirstAidKit,
-            lines = listOf(
-                stringResource(R.string.reaction_lab_1), stringResource(R.string.reaction_lab_2),
-                stringResource(R.string.reaction_lab_3), stringResource(R.string.reaction_lab_4),
-            ),
-        )
+        LabNotice()
     }
     // Suspects: offered from the 24 hours before, chosen only by the person (ADR 0008/0012).
     val foods = catalog?.foods.orEmpty().associateBy { it.id }

@@ -108,6 +108,29 @@ class StandingTest {
     }
 
     @Test
+    fun `today names what is taken but counts with entries only, until it is entered`() {
+        val entries = phase().copy(countsFrom = 0, times = emptyList())
+        fun missing(vararg phases: ScheduleDto, known: Set<String> = emptySet()) = withoutEntry(regularMedications(phases.toList(), today) { it }, today, known).map { it.medicationId }
+        assertEquals(listOf("m1"), missing(entries, phase("p2", medication = "m2")))
+        assertEquals(emptyList(), missing(entries, known = setOf("m1")))
+        assertEquals(emptyList(), missing(entries.copy(endDate = "2026-11-19")))
+        assertEquals(emptyList(), missing(entries.copy(countsUntil = 5, paused = true)))
+        assertEquals(emptyList(), missing(entries.copy(startDate = "2026-11-21")))
+        assertEquals(listOf(emptyList(), listOf("m1")), listOf("2026-11-19", "2026-11-18").map { missing(entries.copy(startDate = it, everyDays = 2)) }, "every other day")
+    }
+
+    @Test
+    fun `today names what was switched off today, not what was before`() {
+        fun off(vararg phases: ScheduleDto) = switchedOff(regularMedications(phases.toList(), today) { it }, today, TestData.ZONE).map { it.medicationId }
+        fun at(day: String) = LocalDate.parse(day).atTime(9, 0).atZone(TestData.ZONE).toInstant().toEpochMilli()
+        assertEquals(listOf("m1"), off(phase(end = "2026-11-20").copy(countsUntil = at("2026-11-20"), paused = true)))
+        assertEquals(listOf("m1"), off(phase(end = "2026-11-20").copy(countsUntil = at("2026-11-20")), phase("p2", "2026-11-27")))
+        assertEquals(emptyList(), off(phase(end = "2026-11-12").copy(countsUntil = at("2026-11-12"), paused = true)))
+        assertEquals(emptyList(), off(phase(end = "2026-11-20").copy(countsUntil = at("2026-11-20"))), "ended is not paused")
+        assertEquals(emptyList(), off(phase()))
+    }
+
+    @Test
     fun `it counts from the beginning of the day on, but nothing that was entered that day twice`() {
         fun at(time: String) = today.atTime(LocalTime.parse(time)).atZone(TestData.ZONE).toInstant().toEpochMilli()
         fun counting(planned: List<String>, vararg entered: String) = planned.filter { at(it) >= countsSince(entered.map(::at), today, TestData.ZONE) }

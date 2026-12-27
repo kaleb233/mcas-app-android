@@ -16,4 +16,9 @@
     <color name="reminder_yes">#58DBC6</color>
     <color name="on_reminder_yes">#003830</color>
     <color name="reminder_outline">#89938F</color>
+
+    <color name="widget_card">#1C201F</color>
+    <color name="widget_text">#DEE4E1</color>
+    <color name="widget_red">#FFC9C9</color>
+    <color name="widget_red_light">#532C2C</color>
 </resources>

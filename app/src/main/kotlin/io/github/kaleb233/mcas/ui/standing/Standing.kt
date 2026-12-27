@@ -11,6 +11,7 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 
@@ -67,6 +68,19 @@ fun regularMedications(phases: List<ScheduleDto>, today: LocalDate, name: (Strin
 /** Whether two phases mean the same for the person taking it. */
 fun samePlan(a: ScheduleDto, b: ScheduleDto): Boolean =
     a.dose == b.dose && a.times == b.times && a.timesPerDay == b.timesPerDay && a.everyDays == b.everyDays
+
+/**
+ * What is taken on [date] but counts with entries only and is not [known] to that day: without a word about it, it would look as if it had
+ * never been set up.
+ */
+fun withoutEntry(medications: List<RegularMedication>, date: LocalDate, known: Set<String>): List<RegularMedication> = medications.filter {
+    it.state == MedicationState.Running && it.phase.countsFrom == 0L && it.medicationId !in known &&
+        ChronoUnit.DAYS.between(LocalDate.parse(it.phase.startDate), date) % it.phase.everyDays == 0L
+}
+
+/** What was switched off on [date]: from then on its intakes are missing, and nothing else in the day would say why. */
+fun switchedOff(medications: List<RegularMedication>, date: LocalDate, zone: ZoneId): List<RegularMedication> =
+    medications.filter { it.state == MedicationState.Paused && it.phase.countsUntil != 0L && SchedulePlan.date(it.phase.countsUntil, zone) == date }
 
 /** Whether something was different: left out, or another dose than planned. */
 val StandingIntakeDto.isDifferent: Boolean get() = !taken || dose != plannedDose
@@ -139,35 +153,3 @@ class StandingTexts(private val res: Resources, private val locale: Locale, priv
         return names.joinToString(", ") + if (intakes.none { it.isDifferent }) " · " + t(R.string.standing_as_planned) else ""
     }
 }
-
-// ---- A day ---------------------------------------------------------------------------------
-
-enum class IntakeState { Taken, Later, Skipped, Other }
-
-/** One planned intake of a day; [dose] only where it was another one. */
-data class IntakeMark(val time: String, val state: IntakeState, val dose: String?)
-
-/** The planned intakes of one medication on a day, all of the same dose. */
-data class StandingLine(val medicationId: String, val name: String, val dose: String?, val intakes: List<IntakeMark>)
-
-/**
- * The regular medication of a day, one line per medication and planned dose in the order of their first intake: on the day
- * on which another dose begins, the evening is another one than the morning.
- */
-fun standingLines(intakes: List<StandingIntakeDto>, catalog: CatalogDto?, now: Long, texts: StandingTexts): List<StandingLine> =
-    intakes.sortedBy { it.timestamp }.groupBy { it.medicationDefId to it.plannedDose }.map { (key, list) ->
-        val (id, planned) = key
-        val medication = catalog?.medications?.firstOrNull { it.id == id }
-        StandingLine(
-            id, medication?.name ?: "?", texts.dose(planned, medication?.unit),
-            list.map { intake ->
-                val state = when {
-                    !intake.taken -> IntakeState.Skipped
-                    intake.isDifferent -> IntakeState.Other
-                    intake.timestamp > now -> IntakeState.Later
-                    else -> IntakeState.Taken
-                }
-                IntakeMark(texts.time(intake.time), state, if (state == IntakeState.Other) texts.dose(intake.dose, medication?.unit) else null)
-            },
-        )
-    }

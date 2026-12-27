@@ -9,6 +9,7 @@ import com.mcas.core.api.DailyLogDto
 import com.mcas.core.api.DaySummaryDto
 import com.mcas.core.api.Endpoint
 import com.mcas.core.api.Endpoints
+import com.mcas.core.api.EpisodeSummaryDto
 import com.mcas.core.api.InfoDto
 import com.mcas.core.api.SymptomDefDto
 import com.mcas.core.api.TrialGroupDto
@@ -73,6 +74,7 @@ class FakeApi : McasApi {
         on(Endpoints.info) { INFO }
         on(Endpoints.days) { emptyList<DaySummaryDto>() }
         on(Endpoints.trialList) { emptyList<TrialGroupDto>() }
+        on(Endpoints.episodeList) { emptyList<EpisodeSummaryDto>() }
     }
 
     fun on(endpoint: Endpoint<*, *>, answer: suspend (Call) -> Any?) {
@@ -191,6 +193,7 @@ fun testGraph(
     scheduler: BackupScheduler = FakeScheduler(),
     settings: SettingsStore = FakeSettings(),
     reminders: ReminderFakes = ReminderFakes(),
+    reactions: ReactionFakes = ReactionFakes(),
 ): AppGraph {
     val session = Session(store, local, scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
     val energy = reminders.energy(session, clock)
@@ -204,6 +207,7 @@ fun testGraph(
         energy = energy,
         evening = evening,
         reminder = reminders.reminder(session, energy, evening, settings, clock),
+        reactions = reactions.reactions(session, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -223,6 +227,7 @@ fun standaloneGraph(
     documents: Documents = FileDocuments(),
     scheduler: BackupScheduler = FakeScheduler(),
     reminders: ReminderFakes = ReminderFakes(),
+    reactions: ReactionFakes = ReactionFakes(),
 ): AppGraph {
     val session = Session(
         MemoryPairingStore(),
@@ -245,6 +250,7 @@ fun standaloneGraph(
         energy = energy,
         evening = evening,
         reminder = reminders.reminder(session, energy, evening, settings, clock),
+        reactions = reactions.reactions(session, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },
@@ -269,6 +275,7 @@ fun syncGraph(
     scheduler: BackupScheduler = FakeScheduler(),
     online: Boolean = true,
     reminders: ReminderFakes = ReminderFakes(),
+    reactions: ReactionFakes = ReactionFakes(),
 ): AppGraph {
     val session = Session(store, LocalStore(dir, testDriver, clock), scope, connect = { api }, clock = clock, phoneZone = { TestData.ZONE }, io = Dispatchers.Unconfined)
     val settings = FakeSettings()
@@ -283,6 +290,7 @@ fun syncGraph(
         energy = energy,
         evening = evening,
         reminder = reminders.reminder(session, energy, evening, settings, clock),
+        reactions = reactions.reactions(session, clock),
         appScope = scope,
         clock = clock,
         zone = { TestData.ZONE },

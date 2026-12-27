@@ -14,6 +14,8 @@ import io.github.kaleb233.mcas.ui.organLabel
 import io.github.kaleb233.mcas.ui.positionInlineLabel
 import io.github.kaleb233.mcas.ui.preparationLabel
 import io.github.kaleb233.mcas.ui.severityLabel
+import io.github.kaleb233.mcas.ui.standing.StandingTexts
+import io.github.kaleb233.mcas.ui.standing.isDifferent
 import io.github.kaleb233.mcas.ui.symptomName
 import io.github.kaleb233.mcas.ui.tagCategoryLabel
 import io.github.kaleb233.mcas.ui.trials.TrialTexts
@@ -25,7 +27,7 @@ import java.util.Locale
 
 /**
  * One line of the day's timeline; [id] opens the entry for editing (null: shown only, e.g. a stand test), [trialId] the
- * trial that stands for one.
+ * trial that stands for one, [medicationId] the planned intakes of a medication that counts by itself. [later]: still to come.
  */
 data class TimelineItem(
     val at: LocalDateTime,
@@ -35,6 +37,8 @@ data class TimelineItem(
     val tone: Tone = kind.tone,
     val id: String? = null,
     val trialId: String? = null,
+    val medicationId: String? = null,
+    val later: Boolean = false,
 )
 
 /** A day tag without time (shown above the timeline, as in the web app). */
@@ -53,7 +57,7 @@ fun dayStats(day: DayDetailDto): DayStats {
  * The timeline with the web app's texts (`Timeline.tsx`): every entry with time, kind colour, title and details,
  * sorted by time. Names come from the catalogue; a missing one shows "?".
  */
-fun timeline(day: DayDetailDto, catalog: CatalogDto?, zone: ZoneId, res: Resources, locale: Locale, is24: Boolean = true): List<TimelineItem> {
+fun timeline(day: DayDetailDto, catalog: CatalogDto?, zone: ZoneId, res: Resources, locale: Locale, is24: Boolean = true, now: Long = System.currentTimeMillis()): List<TimelineItem> {
     fun at(ms: Long): LocalDateTime = Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime()
     fun t(id: Int, vararg args: Any) = res.getString(id, *args)
     fun join(vararg parts: String?) = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ").ifEmpty { null }
@@ -95,6 +99,24 @@ fun timeline(day: DayDetailDto, catalog: CatalogDto?, zone: ZoneId, res: Resourc
             val med = medications[entry.medicationDefId]
             val dose = entry.dose?.let { " ${number.format(it)} ${med?.unit.orEmpty()}" }.orEmpty()
             add(TimelineItem(at(entry.timestamp), EntryKind.Medication, "${med?.name ?: "?"}$dose".trim(), entry.comment, id = entry.id))
+        }
+        // The regular medication stands at its times like an entry, although there is none: it counts by itself (ADR 0023).
+        val standing = StandingTexts(res, locale, is24)
+        for (intake in day.standing) {
+            val med = medications[intake.medicationDefId]
+            val later = intake.timestamp > now
+            val state = when {
+                intake.isDifferent -> standing.different(intake, med?.unit)
+                later -> t(R.string.standing_state_later, standing.time(intake.time))
+                else -> t(R.string.standing_state_taken)
+            }
+            add(
+                TimelineItem(
+                    at(intake.timestamp), EntryKind.Medication, listOfNotNull(med?.name ?: "?", standing.dose(intake.dose ?: intake.plannedDose, med?.unit)).joinToString(" "),
+                    join(t(R.string.standing_title), state), if (intake.isDifferent) Tone.Orange else if (later) Tone.Gray else EntryKind.Medication.tone,
+                    medicationId = intake.medicationDefId, later = later,
+                ),
+            )
         }
         for (dayTag in day.dayTags) {
             val timestamp = dayTag.timestamp ?: continue

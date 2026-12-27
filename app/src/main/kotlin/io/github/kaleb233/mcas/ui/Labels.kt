@@ -69,6 +69,15 @@ fun gradeHint(grade: Int): Int = when (grade) {
     else -> R.string.grade_hint_4
 }
 
+/** The grade in one word, where its number stands beside it. */
+@StringRes
+fun gradeWord(grade: Int): Int = when (grade) {
+    1 -> R.string.grade_word_1
+    2 -> R.string.grade_word_2
+    3 -> R.string.grade_word_3
+    else -> R.string.grade_word_4
+}
+
 @StringRes
 fun severityLabel(severity: Int): Int = when (severity) {
     1 -> R.string.severity_1

@@ -126,6 +126,37 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `the server may know a row as soon as it was on its way there, also without an answer`() = syncing({ it.create(Endpoints.drinks, drink(day, 50)) }) { phone ->
+        assertTrue(phone.engine.mayKnow("drink_entries", phone.api.drinks().single().id), "it came from there")
+        val here = phone.api.create(Endpoints.drinks, drink(day, 100))
+        assertFalse(phone.engine.mayKnow("drink_entries", here.id))
+        phone.network.after = { if (it === Endpoints.syncPush) throw McasException(Problem.ConnectionLost) }
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertEquals(2, phone.server.web.drinks().size)
+        assertTrue(phone.engine.mayKnow("drink_entries", here.id))
+        phone.database.close()
+        assertTrue(phone.engine.mayKnow("drink_entries", "x"), "whoever cannot look has to assume it")
+    }
+
+    @Test
+    fun `a row is in step as long as nothing of it is on its way`() = syncing({ it.create(Endpoints.drinks, drink(day, 50)) }) { phone ->
+        val entry = phone.api.drinks().single()
+        assertTrue(phone.engine.inStep("drink_entries", entry.id))
+        phone.network.after = { if (it === Endpoints.syncPush) throw McasException(Problem.ConnectionLost) }
+        phone.api.update(Endpoints.drinks, entry.id, drink(day, 70).copy(baseRev = entry.rev), entry.updatedAt + 1)
+        assertFalse(phone.engine.inStep("drink_entries", entry.id))
+        advanceTimeBy(SyncEngine.BUNDLE_MS + 1)
+        assertEquals(listOf(70), phone.server.web.drinks().map { it.volumeMl })
+        assertFalse(phone.engine.inStep("drink_entries", entry.id), "it is there, but the phone has not heard so")
+        phone.network.after = {}
+        phone.engine.now().join()
+        assertTrue(phone.engine.inStep("drink_entries", entry.id))
+        assertFalse(phone.engine.inStep("drink_entries", "x"))
+        phone.database.close()
+        assertFalse(phone.engine.inStep("drink_entries", entry.id), "whoever cannot look must not rely on it")
+    }
+
+    @Test
     fun `a change during a run is not forgotten`() = syncing { phone ->
         val gate = CompletableDeferred<Unit>()
         phone.network.before = { if (it === Endpoints.syncPush) gate.await() }

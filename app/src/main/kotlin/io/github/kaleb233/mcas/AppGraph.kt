@@ -1,22 +1,21 @@
 package io.github.kaleb233.mcas
 
 import android.content.Context
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import io.github.kaleb233.mcas.client.Pairing
 import io.github.kaleb233.mcas.client.Problem
 import io.github.kaleb233.mcas.client.RemoteApi
-import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.data.AndroidConnectivity
 import io.github.kaleb233.mcas.data.Connection
-import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.Connectivity
 import io.github.kaleb233.mcas.data.DataStoreSettings
 import io.github.kaleb233.mcas.data.EncryptedPairingStore
 import io.github.kaleb233.mcas.data.KeystorePairingKey
+import io.github.kaleb233.mcas.data.LocalConnection
 import io.github.kaleb233.mcas.data.RowBook
 import io.github.kaleb233.mcas.data.ServerLink
 import io.github.kaleb233.mcas.data.Session
@@ -28,6 +27,10 @@ import io.github.kaleb233.mcas.data.backup.AndroidDocuments
 import io.github.kaleb233.mcas.data.backup.BackupService
 import io.github.kaleb233.mcas.data.backup.DataStoreBackupStore
 import io.github.kaleb233.mcas.data.backup.WorkManagerScheduler
+import io.github.kaleb233.mcas.data.reaction.AndroidReactionNotifier
+import io.github.kaleb233.mcas.data.reaction.DataStoreReactionStore
+import io.github.kaleb233.mcas.data.reaction.QuickReaction
+import io.github.kaleb233.mcas.data.reaction.QuickReactions
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderAlarm
 import io.github.kaleb233.mcas.data.reminder.AndroidReminderNotifier
 import io.github.kaleb233.mcas.data.reminder.DailyEnergy
@@ -35,24 +38,34 @@ import io.github.kaleb233.mcas.data.reminder.DailyEvening
 import io.github.kaleb233.mcas.data.reminder.DataStoreReminderStore
 import io.github.kaleb233.mcas.data.reminder.Reminder
 import io.github.kaleb233.mcas.data.reminder.WorkManagerEnergyRetry
+import io.github.kaleb233.mcas.local.LocalStore
 import io.github.kaleb233.mcas.ui.sync.SyncInfo
+import java.io.File
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import java.io.File
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** Messages for the screen the person looks at, e.g. the result of a save that went on after its sheet closed. */
 sealed interface Notice {
@@ -90,6 +103,8 @@ class AppGraph(
     val energy: DailyEnergy,
     val evening: DailyEvening,
     val reminder: Reminder,
+    /** Reactions begun with one tap, until the journal has all of them. */
+    val reactions: QuickReactions,
     /** Saves continue here when their sheet is closed (ADR 0018: a save is never cut off by navigation). */
     val appScope: CoroutineScope,
     val clock: () -> Long = System::currentTimeMillis,
@@ -158,7 +173,10 @@ class AppGraph(
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 session.connection?.start()
-                appScope.launch { deliver() }
+                appScope.launch {
+                    deliver()
+                    lookAtReactions()
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -167,32 +185,98 @@ class AppGraph(
         })
         appScope.launch {
             session.state.collect { state ->
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) (state as? SessionState.Ready)?.connection?.start()
+                if (state is SessionState.Ready && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    state.connection.start()
+                    // Not here: the next state may come before the server has answered.
+                    appScope.launch { lookAtReactions() }
+                }
             }
         }
     }
 
-    /** Saves the answers of the person that wait; false as long as one still has to. */
-    suspend fun deliver(): Boolean {
-        val energy = energy.deliver()
-        return evening.deliver() && energy
+    /** Saves the answers of the person that wait; false as long as one still has to. Each in any case, whatever becomes of the others. */
+    suspend fun deliver(): Boolean = listOf(attempt { reactions.deliver() }, attempt { energy.deliver() }, attempt { evening.deliver() }).all { it }
+
+    /** Looks at what became of the reactions elsewhere. Without anybody looking at the app, only for what the person has tapped or said ([deliver]). */
+    suspend fun lookAtReactions() = attempt {
+        reactions.refresh()
+        true
     }
 
-    /** Answers that wait are saved as soon as there is data to save them in, and forgotten when there is none any more. */
+    /**
+     * What new symptoms belong to that came with the reaction [id], or with the one that the [tap] turns out to be about. Null: the phone does
+     * not keep it any more, so it is the entry with that id.
+     */
+    suspend fun reactionOf(id: String, tap: Long?): QuickReaction? {
+        var kept: QuickReaction? = null
+        attempt {
+            // It may still be on its way into the journal.
+            reactions.deliver()
+            kept = reactions.find(id, tap)
+            true
+        }
+        return kept
+    }
+
+    /** The person has deleted the reaction [id] in its sheet: before anybody looks, or the last tap would be taken for the beginning of another one. */
+    suspend fun reactionDeleted(id: String) {
+        attempt {
+            reactions.deleted(id)
+            true
+        }
+    }
+
+    /** With a full or failing storage all stays as it is until the next time, and so it does if the mode is changed in the middle of a request. */
+    private suspend fun attempt(block: suspend () -> Boolean): Boolean = try {
+        block()
+    } catch (e: IOException) {
+        false
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        false
+    }
+
+    /** The server does not know this phone any more, and the person pairs it anew: a reaction that is not in the journal yet comes along. */
+    suspend fun pairAgain() {
+        attempt {
+            reactions.carryOver()
+            true
+        }
+        session.forget()
+    }
+
+    /**
+     * Answers that wait are saved as soon as there is data to save them in, and forgotten when there is none any more. The notification of a
+     * reaction and the next tap are about what the journal says, wherever and on whichever screen that was entered.
+     */
     internal fun followMode() {
         appScope.launch {
             session.state.collect { state ->
                 when (state) {
                     is SessionState.Ready -> deliver()
-                    SessionState.NotSetUp -> reminder.forget()
+                    SessionState.NotSetUp -> attempt {
+                        reminder.forget()
+                        reactions.forget()
+                        true
+                    }
                     else -> Unit
                 }
             }
+        }
+        appScope.launch {
+            // What the app's own sheets save is told by a notice, and a sync that brings nothing tells that much, too. Of many changes at once, one
+            // look sees them all.
+            val changes = updates.filter { it is Update.All || it is Update.Tables && it.tables.any(REACTION_TABLES::contains) }
+            val synced = fromSync(null) { it.engine.state.map { state -> state.lastSuccess } }.distinctUntilChanged()
+            merge(changes, notices, synced.filterNotNull()).conflate().collect { lookAtReactions() }
         }
         appScope.launch { fromServer(null) { it.status }.collect { status -> status?.let { evening.serverIs(it.info.apiRevision) } } }
     }
 
     companion object {
+        /** What a reaction is made of. */
+        private val REACTION_TABLES = setOf("episodes", "symptom_entries")
+
         fun create(context: Context): AppGraph {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val session = Session(
@@ -211,7 +295,8 @@ class AppGraph(
             val energy = DailyEnergy(session, reminders, retry)
             val evening = DailyEvening(session, reminders, retry)
             val reminder = Reminder(session, energy, evening, settings, reminders, AndroidReminderAlarm(context), AndroidReminderNotifier(context))
-            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, evening, reminder, scope)
+            val reactions = QuickReactions(session, DataStoreReactionStore(context), retry, AndroidReactionNotifier(context))
+            val graph = AppGraph(settings, session, connectivity, Pairing(), backups, energy, evening, reminder, reactions, scope)
             scope.launch {
                 session.load()
                 backups.ensureScheduled()

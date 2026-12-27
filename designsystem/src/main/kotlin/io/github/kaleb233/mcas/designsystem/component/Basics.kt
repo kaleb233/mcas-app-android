@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,7 +129,8 @@ fun StatusBadge(
 }
 
 /**
- * One row of the day timeline (web: time 44 px tabular, 32 px light icon, title semibold, dimmed details).
+ * One row of the day timeline (web: time 44 px tabular, 32 px light icon, title semibold, dimmed details); [faint] for what is still to
+ * come.
  */
 @Composable
 fun TimelineRow(
@@ -138,19 +140,22 @@ fun TimelineRow(
     title: String,
     modifier: Modifier = Modifier,
     details: String? = null,
+    faint: Boolean = false,
+    detailLines: Int = 1,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    val color = if (faint) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
     Row(
         modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Text(time, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
+        Text(time, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
         ToneIcon(icon, tone)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyMedium.wholeWords(), fontWeight = FontWeight.SemiBold, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (details != null) {
-                Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(details, style = MaterialTheme.typography.bodySmall.wholeWords(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = detailLines, overflow = TextOverflow.Ellipsis)
             }
         }
         trailing()

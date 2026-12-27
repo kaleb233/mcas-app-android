@@ -2,27 +2,35 @@ package io.github.kaleb233.mcas.screenshots
 
 import android.app.Notification
 import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mcas.core.sync.SyncSide
+import io.github.kaleb233.mcas.R
 import io.github.kaleb233.mcas.client.LiveState
 import io.github.kaleb233.mcas.client.LocalReason
 import io.github.kaleb233.mcas.client.Problem
@@ -35,11 +43,15 @@ import io.github.kaleb233.mcas.designsystem.catalog.CatalogControls
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogFeedback
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogStructure
 import io.github.kaleb233.mcas.designsystem.catalog.CatalogTypography
+import io.github.kaleb233.mcas.designsystem.component.GradeTiles
+import io.github.kaleb233.mcas.designsystem.component.McasCard
 import io.github.kaleb233.mcas.designsystem.component.OverlayFrame
 import io.github.kaleb233.mcas.designsystem.theme.McasTheme
+import io.github.kaleb233.mcas.designsystem.theme.Spacing
 import io.github.kaleb233.mcas.preview.Samples
 import io.github.kaleb233.mcas.preview.TrialSamples
 import io.github.kaleb233.mcas.preview.curves
+import io.github.kaleb233.mcas.preview.quick
 import io.github.kaleb233.mcas.preview.trials
 import io.github.kaleb233.mcas.ui.AppScaffold
 import io.github.kaleb233.mcas.ui.Destination
@@ -56,6 +68,7 @@ import io.github.kaleb233.mcas.ui.entry.Issue
 import io.github.kaleb233.mcas.ui.entry.MealDraft
 import io.github.kaleb233.mcas.ui.history.CurveRange
 import io.github.kaleb233.mcas.ui.history.CurvesData
+import io.github.kaleb233.mcas.ui.reaction.QuickData
 import io.github.kaleb233.mcas.ui.screens.AppMode
 import io.github.kaleb233.mcas.ui.screens.CatalogScreen
 import io.github.kaleb233.mcas.ui.screens.DataScreen
@@ -70,6 +83,7 @@ import io.github.kaleb233.mcas.ui.screens.MoreScreen
 import io.github.kaleb233.mcas.ui.screens.PairScreen
 import io.github.kaleb233.mcas.ui.screens.ProfileActions
 import io.github.kaleb233.mcas.ui.screens.ProfileScreen
+import io.github.kaleb233.mcas.ui.screens.QuickReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionScreen
 import io.github.kaleb233.mcas.ui.screens.ReactionsScreen
 import io.github.kaleb233.mcas.ui.screens.SettleItemScreen
@@ -85,6 +99,7 @@ import io.github.kaleb233.mcas.ui.screens.TrialScreen
 import io.github.kaleb233.mcas.ui.screens.TrialsScreen
 import io.github.kaleb233.mcas.ui.screens.UnavailableScreen
 import io.github.kaleb233.mcas.ui.screens.UsualMealsScreen
+import io.github.kaleb233.mcas.ui.screens.gradeOptions
 import io.github.kaleb233.mcas.ui.standing.IntakeActions
 import io.github.kaleb233.mcas.ui.standing.IntakeSheet
 import io.github.kaleb233.mcas.ui.standing.PauseActions
@@ -157,6 +172,12 @@ class ScreenshotTest(private val variant: Variant) {
         capture("${name}_full/${variant.name}", variant.qualifiers(height)) { content(it) }
     }
 
+    /** The small phone on its side, for what may come up while it lies there. */
+    private fun landscape(name: String, content: @Composable (Samples) -> Unit) {
+        if (variant.name !in setOf("light_de_small", "dark_en_small")) return
+        capture("${name}_landscape/${variant.name}", variant.qualifiers(PhoneSize.Small.widthDp, PhoneSize.Small.heightDp)) { content(it) }
+    }
+
     @Composable
     private fun Today(samples: Samples) = AppScaffold(Destination.Today, {}) {
         TodayScreen(samples.today(), zone = Samples.ZONE, now = samples.now)
@@ -182,6 +203,11 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun todayFull() = full("today", 1900, largestDp = 4000) { samples ->
         AppScaffold(Destination.Today, {}) { TodayScreen(samples.today(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    /** What the timeline cannot tell by itself: something was switched off, something else counts with entries only. */
+    @Test fun todayMedication() = full("today_medication", 2100, largestDp = 4600) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.today().copy(medications = samples.medicationsToday(), catalog = samples.standing().catalog), zone = Samples.ZONE, now = samples.now) }
     }
 
     @Test fun todayEmptyOffline() = shot("today_empty_offline") { samples, scroll ->
@@ -361,6 +387,87 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun curvesFailed() = full("curves_failed", 640) { Charts(it, it.curves.failed()) }
 
+    // ---- A reaction with one tap ------------------------------------------------------------
+
+    /** The window lies over whatever was on the screen, here a plain lock screen. */
+    @Composable
+    private fun Window(samples: Samples, data: QuickData, locked: Boolean = false, now: Long = samples.quick.tap + 20_000) = Box(Modifier.fillMaxSize().background(Color(0xFF47685E))) {
+        QuickReactionScreen(data, locked = locked, zone = Samples.ZONE, now = now)
+    }
+
+    @Test fun quick() = shot("quick") { samples, _ -> Window(samples, samples.quick.ask()) }
+
+    @Test fun quickFull() = full("quick", 800, 1_500) { Window(it, it.quick.ask()) }
+
+    @Test fun quickLater() = full("quick_later", 800) { Window(it, it.quick.askEarlier(), now = it.quick.tap + 600_000) }
+
+    @Test fun quickGoesOn() = full("quick_goes_on", 800, 1_500) { Window(it, it.quick.goesOn(2)) }
+
+    @Test fun quickGoesOnLocked() = full("quick_goes_on_locked", 800) { Window(it, it.quick.goesOn(3), locked = true) }
+
+    @Test fun quickAskedAgain() = full("quick_asked_again", 800, 1_600) { Window(it, it.quick.goesOn(null)) }
+
+    @Test fun quickAskedAgainLocked() = full("quick_asked_again_locked", 800) { Window(it, it.quick.goesOn(null), locked = true) }
+
+    @Test fun quickEmergency() = shot("quick_emergency") { samples, _ -> Window(samples, samples.quick.told(4)) }
+
+    @Test fun quickEmergencyLocked() = full("quick_emergency_locked", 700, 1_200) { Window(it, it.quick.told(4).copy(old = true), locked = true) }
+
+    @Test fun quickSevere() = full("quick_severe", 700, 1_500) { Window(it, it.quick.told(3)) }
+
+    @Test fun quickLandscape() = landscape("quick") { Window(it, it.quick.ask()) }
+
+    @Test fun quickGoesOnLandscape() = landscape("quick_goes_on") { Window(it, it.quick.goesOn(2)) }
+
+    @Test fun quickEmergencyLandscape() = landscape("quick_emergency") { Window(it, it.quick.told(4)) }
+
+    @Test fun quickSevereLocked() = full("quick_severe_locked", 700) { Window(it, it.quick.told(3).copy(old = true), locked = true) }
+
+    @Test fun quickNoJournal() = full("quick_no_journal", 640) { Window(it, it.quick.noJournal()) }
+
+    @Test fun quickStorageFull() = full("quick_storage_full", 640) { Window(it, it.quick.full()) }
+
+    @Test fun todayReaction() = shot("today_reaction") { samples, scroll ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.quick.todayGoesOn(2), scroll = scroll, zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayReactionAsked() = full("today_reaction_asked", 800, 1_500) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.quick.todayAsked(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun todayReactionEmergency() = full("today_reaction_emergency", 800, 1_500) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.quick.todayGoesOn(4), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    /** Mild, but with short breath. */
+    @Test fun todayReactionCritical() = full("today_reaction_critical", 700) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.quick.todayGoesOn(1, critical = true), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    /** In one row as long as every word fits, whatever the font. */
+    @Test fun gradeTiles() = full("grade_tiles", 780) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            for (font in listOf(1f, 1.15f, 1.3f, 1.6f)) CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
+                McasCard { GradeTiles(gradeOptions(), {}) }
+            }
+        }
+    }
+
+    @Test fun todayReactionUnsaved() = full("today_reaction_unsaved", 900) { samples ->
+        AppScaffold(Destination.Today, {}) { TodayScreen(samples.quick.todayUnsaved(), zone = Samples.ZONE, now = samples.now) }
+    }
+
+    @Test fun reactionSymptomSheet() = sheet("sheet_reaction_symptoms") { it.quick.symptoms() }
+
+    /** As a launcher draws it, in the smallest size and a larger one. */
+    @Test fun quickWidget() = full("quick_widget", 260, 260) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF8FA8A0)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            for ((width, height) in listOf(120 to 56, 250 to 80)) {
+                AndroidView({ context -> LayoutInflater.from(context).inflate(R.layout.reaction_widget, FrameLayout(context), false) }, Modifier.size(width.dp, height.dp))
+            }
+        }
+    }
+
     @Test fun reactions() = shot("reactions", long = true) { samples, scroll ->
         AppScaffold(Destination.Reactions, {}) { ReactionsScreen(samples.reactions(), scroll = scroll, zone = Samples.ZONE) }
     }
@@ -425,7 +532,14 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun more() = shot("more", long = true) { samples, scroll ->
         AppScaffold(Destination.More, {}) {
-            MoreScreen(samples.more(), scroll = scroll, appVersion = "0.1.2", actions = MoreActions(setLanguage = {}))
+            MoreScreen(samples.more(), scroll = scroll, appVersion = "0.1.2", actions = MoreActions(setLanguage = {}, addReactionTile = {}, addReactionButton = {}))
+        }
+    }
+
+    /** The section of the one-tap reaction, on a phone that does not show the app's notifications. */
+    @Test fun moreReaction() = full("more_reaction", 1_900, 3_900) { samples ->
+        AppScaffold(Destination.More, {}) {
+            MoreScreen(samples.more().copy(reactionBlocked = true), appVersion = "0.1.2", actions = MoreActions(setLanguage = {}, addReactionTile = {}, addReactionButton = {}))
         }
     }
 
@@ -694,6 +808,10 @@ class ScreenshotTest(private val variant: Variant) {
 
     @Test fun intakeOutdatedFull() = full("sheet_intake_outdated", 640) { samples ->
         OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakes(outdated = true), IntakeActions()) }
+    }
+
+    @Test fun sheetIntakePause() = full("sheet_intake_pause", 760, largestDp = 1300) { samples ->
+        OverlayFrame({ Today(samples) }) { IntakeSheet(samples.intakesAsPlanned(), IntakeActions()) }
     }
 
     @Test fun medicationCountedSheet() = sheet("sheet_medication_counted") { it.entry(EntryKind.Medication, counted = true) }

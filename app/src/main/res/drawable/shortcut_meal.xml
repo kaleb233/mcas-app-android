@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tabler "tools-kitchen-2" (MIT) in the colour of its tile in the app. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/shortcut_meal" />
+    <foreground>
+        <inset android:drawable="@drawable/shortcut_meal_sign" android:inset="30%" />
+    </foreground>
+</adaptive-icon>
